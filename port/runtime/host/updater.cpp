@@ -260,13 +260,30 @@ bool release_url(const std::string& url) {
          url.rfind("https://github.com/hero88go/melee-unlocked/releases/download/", 0) == 0;
 }
 void rollback_message(const std::string& s) { std::lock_guard<std::mutex> lk(g_mutex); g_rollback_message = s; }
-// The release download for this platform: the Windows zip, or the Linux archive beside it.
+// The release download for this platform: the Windows zip, the Linux archive, or the Mac app's zip for
+// this processor (port/mac/release_mac.py names them).
 #ifdef _WIN32
 constexpr const char* kPlatformAsset = "-win64.zip";
 constexpr bool kWindowsOnlyAssets = true;    // also MeleePort-<v>-win64.zip and the DLSS5-Experimental zip
+#elif defined(__APPLE__) && defined(__aarch64__)
+constexpr const char* kPlatformAsset = "-macos-arm64.zip";
+constexpr bool kWindowsOnlyAssets = false;
+#elif defined(__APPLE__)
+constexpr const char* kPlatformAsset = "-macos-x86_64.zip";
+constexpr bool kWindowsOnlyAssets = false;
 #else
 constexpr const char* kPlatformAsset = "-linux-x86_64.tar.gz";
 constexpr bool kWindowsOnlyAssets = false;
+#endif
+// The releases feed names no files, so its fallback list assumes each release has this platform's
+// download. Every release has the Windows and Linux ones; most have no Mac one, so a Mac assumes none.
+#ifdef __APPLE__
+constexpr bool kFeedAssumesDownload = false;
+// The Mac app is a signed bundle: replacing files inside it breaks its signature, so a Mac update is
+// the release's zip, downloaded and put in place by the player.
+constexpr const char* kMacInstallMessage = "Download the new version from the release page";
+#else
+constexpr bool kFeedAssumesDownload = true;
 #endif
 bool valid_install(const std::filesystem::path& p, bool experimental) {
   std::error_code ec;
@@ -605,9 +622,11 @@ std::string releases_from_feed(const std::string& feed) {
     const size_t c_end = c_open == std::string::npos ? c_open : entry.find("</content>", c_open);
     if (c_end != std::string::npos) notes = notes_from_feed_html(entry.substr(c_open + 1, c_end - c_open - 1));
     const std::string name = "MeleeUnlocked-" + tag.substr(1) + kPlatformAsset;
-    list.push_back({{"tag_name", tag}, {"published_at", updated}, {"body", notes},
-                    {"assets", nlohmann::json::array({{{"name", name},
-                        {"browser_download_url", (test_base().empty() ? std::string("https://github.com") : test_base()) + "/Hero88go/melee-unlocked/releases/download/" + tag + "/" + name}}})}});
+    nlohmann::json assets = nlohmann::json::array();
+    if (kFeedAssumesDownload)
+      assets.push_back({{"name", name},
+                        {"browser_download_url", (test_base().empty() ? std::string("https://github.com") : test_base()) + "/Hero88go/melee-unlocked/releases/download/" + tag + "/" + name}});
+    list.push_back({{"tag_name", tag}, {"published_at", updated}, {"body", notes}, {"assets", assets}});
   }
   return list.empty() ? std::string() : list.dump();
 }
@@ -786,6 +805,11 @@ std::string rollback_message() { std::lock_guard<std::mutex> lk(g_mutex); return
 std::string rollback_folder() { std::lock_guard<std::mutex> lk(g_mutex); return g_rollback_folder; }
 
 bool install_release(const std::string& version, bool experimental, const std::string& install_root) {
+#ifdef __APPLE__
+  (void)experimental; (void)install_root;
+  if (safe_version(version)) rollback_message(kMacInstallMessage);
+  return false;
+#endif
   if (!safe_version(version) || g_rollback_state == RollbackState::Downloading) return false;
   Download chosen; bool found = false;
   {
@@ -1043,6 +1067,10 @@ std::string relaunch_command() {
 
 void download_and_install() {
   if (g_state != State::UpdateAvailable) return;
+#ifdef __APPLE__
+  set_message(kMacInstallMessage);
+  return;
+#endif
   join();
   g_state = State::Downloading;
   set_message("Downloading update...");
