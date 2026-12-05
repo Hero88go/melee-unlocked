@@ -50,7 +50,9 @@ int main() {
   pa.declared_match = pb.declared_match = true;
   Outcome result; result.winner = 0;
   auto report = finish_report(pa, result);
-  CHECK(!report.count("setup") && !report.count("ranking"));
+  CHECK(!report.count("setup"));
+  // A lobby room accepts only a full ranking of the match's players; the teams ride beside it.
+  CHECK(report["ranking"] == json({"pa", "pb", "local:b:1"}));
   CHECK(report["teams"] == json({json({"pa"}), json({"pb", "local:b:1"})}));
   // A different connection cannot supply a seated player's selection.
   auto missing = game("a", "old-a", "home-a", true); missing.observe(welcome("a")); missing.announcement();

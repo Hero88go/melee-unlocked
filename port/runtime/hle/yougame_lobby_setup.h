@@ -491,6 +491,10 @@ inline json finish_report(const Plan& p, const Outcome& o) {
     for (int port : order) ranking.push_back(p.ids[port]);
     json r = head;
     if (p.declared_match) {
+      // Every player in the match, first place first: a lobby room takes only this (game-lobby
+      // normalizeOutcome), a queue room reads `teams` first when it is there.
+      r["ranking"] = json::array();
+      for (int port : order) if (p.port[port].kind == Kind::Human) r["ranking"].push_back(p.ids[port]);
       if (p.rules.teams) {
         json teams = json::array(); std::set<int> seen;
         for (int port : order) {
@@ -501,9 +505,6 @@ inline json finish_report(const Plan& p, const Outcome& o) {
           if (!members.empty()) teams.push_back(members);
         }
         r["teams"] = teams;
-      } else {
-        r["ranking"] = json::array();
-        for (int port : order) if (p.port[port].kind == Kind::Human) r["ranking"].push_back(p.ids[port]);
       }
     } else r["ranking"] = ranking;
     // Doubles: the winning team, by its own field (Rooms teamWinner reads detail.tw first: a CPU at the
