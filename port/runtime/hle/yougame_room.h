@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "yougame_transport.h"
-#include "yougame_doubles_teams.h"
 #include "yougame_lobby_setup.h"
 #ifdef YOUGAME_AGENT_TEST_HOOK
 #include "yougame_agent_input.h"
@@ -67,19 +66,15 @@ template<class Socket> struct RoomState {
   // Four-seat Teams only. Singles rosters also carry team numbers; they do not enable Teams.
   // Room slot n is Slippi player_idx n / controller port n+1, independent of roster order.
   std::array<int, 4> port_teams = {{-1, -1, -1, -1}};
-  // A Doubles match room's lobby (nativeTeams, muDoubles) names every seat's team; it outranks rosters.
-  doubles_teams::Seats doubles;
-  // The match the host's console begin froze (the start frame), which outranks the lobby; settled once
-  // its result came or Rooms reset the room after it: the room plays one match, then closes (4004).
-  doubles_teams::Setup setup;
+  // Declared queued rooms play one match before returning to their party home.
+  bool single_match = false;
   bool settled = false;
   int seat_team(int player_idx) const {
     if (size != 4 || player_idx < 0 || player_idx >= 4) return -1;
-    if (setup.known) return setup.team[player_idx];
-    return doubles.known ? doubles.team[player_idx] : port_teams[player_idx];
+    return port_teams[player_idx];
   }
   // The room teams a result is checked against: the start's when known, else the roster's.
-  const int* result_teams() const { return setup.known ? setup.team.data() : port_teams.data(); }
+  const int* result_teams() const { return port_teams.data(); }
   json pending_team_result;             // legacy socket's complete Teams finish outcome
   bool pending_begin = false;
   uint64_t begin_at = 0;               // when a refused begin may be tried again
@@ -123,9 +118,9 @@ struct RoomIO {
 };
 // A Doubles match room's one match is over: its result, or Rooms ending the room after the start.
 template<class Room> bool settles(const Room& r, const json& m) {
-  if (!r.setup.known || r.settled) return false;
+  if (!r.single_match || r.settled) return false;
   const auto t = str(m, "t");
-  return (t == "result" && str(m, "matchId") == r.setup.match) || (t == "teams-dissolved" && str(m, "reason") == "reset");
+  return (t == "result" && str(m, "matchId") == r.match_id);
 }
 // What the room is waiting for: a begin (the host, once a game starts) and the finish. Decided
 // under the room mutex, sent after it is released (a stalled socket must not hold up the game thread).
@@ -181,7 +176,6 @@ template<class Room> void read_participants(Room& r, const json& m) {
 template<class Room> void read_roster(Room& r, const json& m) {
   read_participants(r, m);
   read_seat_teams(r, m);
-  if (r.size == 4) doubles_teams::read(m, r.doubles);
   if (m.count("host") && m["host"].is_string()) r.host_connection = m["host"].get<std::string>();
   if (m.count("revision") && m["revision"].is_number_integer()) r.revision = m["revision"].get<int>();
 }
@@ -388,9 +382,6 @@ template<class Room> void pump_room(Room* r, std::mutex& mutex, const RoomIO& io
             if (!r->ranked) r->games.receive(m);
             if (str(m, "matchId") == r->match_id) { r->match_id.clear(); r->recovery.result(); }
           }
-        } else if (t == "command-error" && r->setup.known && str(m, "action") == "begin") {
-          // A Doubles begin sent just before the start ("A match is already active or complete"): the match
-          // the start froze is the one being played, so the refusal is expected and nothing is retried.
         } else if (t == "command-error") {
           const auto action = str(m, "action");
           // Human text is bounded plain ASCII for logs only; never a protocol decision.

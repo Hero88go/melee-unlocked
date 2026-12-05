@@ -20,12 +20,8 @@
 //    player_away (someone inside their 5 s lobby grace) is carried through like any refusal.
 //  - Start needs two humans (Rooms refuses fewer, humans_required): greyed out with one human and CPUs.
 //
-// The Doubles home (Profile::Doubles, G2) is the same session on a 2-seat lobby: seat 0 owns the
-// partner seat (CPU 1-9 or open: "find me a partner"; set_rules is refused, the rules are fixed), any
-// seated player presses Start (alone too: Rooms then searches for a partner and opponents together),
-// the start frame carries only the rev, and `cancel` stops the search. While Rooms says `searching`
-// the select is locked (Rooms refuses hover, pick and seat with `searching`). A digest_mismatch that
-// ends a search is the other team's version, not this home's: it reads as `digest_mismatch_teams`.
+// A party home searches as one group in its declared mode. Doubles keeps a two-door presentation;
+// its room still uses the same declaration, seats and Start frames as every other mode.
 #pragma once
 #include "yougame_lobby_wire.h"
 #include <algorithm>
@@ -73,10 +69,12 @@ class Session {
  public:
   struct Options {
     std::string me;                     // this player's room id (welcome/participants id)
-    Profile profile = Profile::Friends4;
+    Profile profile = Profile::FriendsV2;
+    std::string mode = "ffa";
     std::string settings_digest, card_digest;   // hello's; empty = no hello
     int input_delay = 0;                // start's inputDelay, 0 = never sent
-    bool ranked = false;                // Doubles: the Online menu's queue choice (the host's; Rooms' state wins)
+    bool party_home = false;
+    bool ranked = false;                // the Online menu's queue choice; room state wins, Doubles stays casual
     // A call-off carried from this room's earlier socket (call_off() of the session it replaces): the
     // host's room connection closed after a setup that never began, so this session treats that frozen
     // setup as stale and calls it off once this player is the host.
@@ -92,6 +90,11 @@ class Session {
   // Every room message goes through here. True when it was a lobby frame (welcome.muLobby included).
   bool receive(const json& m) {
     if (!m.is_object()) return false;
+    if (m.count("party") && m["party"].is_object()) {
+      const auto q = m["party"].value("queueing", json());
+      search_queue_known_ = q.is_object() && (q.value("queue", json()) == "ranked" || q.value("queue", json()) == "casual");
+      search_queue_ranked_ = search_queue_known_ && q["queue"] == "ranked";
+    }
     if (take_rules_x_ack(m)) return true;
     if (take_rules_x(m)) return true;
     if (take_chat(m)) return true;
@@ -210,7 +213,7 @@ class Session {
   template <class Seats> static bool meleevs_shape(const Seats& seats) {
     int humans = 0, cpus = 0, team_humans[kSeatsMax] = {}, team_cpus[kSeatsMax] = {};
     for (const auto& s : seats) {
-      if (s.kind == Kind::Open) continue;
+      if ((s.kind == Kind::Open || s.kind == Kind::Closed)) continue;
       if (s.pick.team < 0 || s.pick.team >= kSeatsMax) return false;
       if (s.kind == Kind::Human) { ++humans; ++team_humans[s.pick.team]; }
       else if (s.kind == Kind::Cpu) { ++cpus; ++team_cpus[s.pick.team]; }
@@ -365,7 +368,7 @@ class Session {
   bool set_rules(const Rules& r) {
     if (doubles() || !host_can() || !rules_ok(r) || (r.squad && !squad_available()) ||
         (r.meleevs && (r.squad || !meleevs_available()))) return false;   // Doubles: fixed (Rooms: fixed_rules)
-    const std::string mode = opt_.profile == Profile::FriendsV2 ? (r.squad ? "squad" : r.meleevs ? kMeleeVsMode : "ffa") : std::string();
+    const std::string mode = opt_.profile == Profile::FriendsV2 ? (r.squad ? "squad" : r.meleevs ? kMeleeVsMode : r.teams ? "teams" : "ffa") : std::string();
     return shared(rules_frame(r, state_.rev, mode));
   }
   bool set_cpu(int seat, int level) {
@@ -373,26 +376,13 @@ class Session {
     return shared(cpu_seat_frame(seat, level, state_.rev));
   }
   bool open_seat(int seat) {
-    if (!host_can() || !seat_ok(seat) || state_.seats[seat].kind != Kind::Cpu) return false;
+    if (!host_can() || !seat_ok(seat) || state_.seats[seat].kind != Kind::Cpu && state_.seats[seat].kind != Kind::Closed) return false;
     return shared(open_seat_frame(seat, state_.rev));
   }
   // stage 0 = random. Only when can_start() says None. Doubles: the stage is ignored (Rooms draws it)
   // and the frame carries the rev alone.
   bool start(int stage) {
-    if (doubles()) {
-      if (can_start() != StartBlock::None) return false;
-      // Ranked alone (partner "Find online"): YouGame's ranked 2v2 is its public ranked queue, which a player
-      // joins with a plain ranked ticket, as its SDK's party search does (sdk.js startPartyQueue). The home's own
-      // search is casual only (a ranked Start is refused or ignored, production 12-03), and a ranked ticket while
-      // it runs is closed (teams_generation). So no Start goes to the home: this player's game queues itself.
-      if (ranked() && !owns_local() && humans_in_home() == 1) {
-        solo_ranked_ = true;
-        return true;
-      }
-      start_stage_ = 0; start_rev_ = state_.rev; start_delay_sent_ = 0;
-      start_ranked_ = ranked();
-      return push(doubles_start_frame(state_.rev, start_ranked_));
-    }
+    if (doubles() || (opt_.party_home && search_fits())) return start_search(ranked());
     if (can_start() != StartBlock::None || (stage != 0 && !stage_ok(stage))) {
       // Nothing goes out and no refusal comes back, so the guests would stay on the stage select.
       if (state_.stage_select) stage_select(false);
@@ -407,9 +397,26 @@ class Session {
   }
   // Doubles: stop the search (any seated player). Rooms refuses it with match_active once the match is
   // placed, and answers an idle cancel with nothing.
+  bool search_fits() const {
+    const auto* mode = find_friends_mode(state_.friends, state_.mode);
+    if (!mode || !mode->options.count("queueTeams")) return false;
+    int count = 0, cpus = 0;
+    for (const auto& seat : state_.seats) {
+      if (seat.kind != Kind::Open && seat.kind != Kind::Closed) ++count;
+      if (seat.kind == Kind::Cpu) ++cpus;
+    }
+    if (cpus > mode->options.value("gameSeats", 0)) return false;
+    const int teams = mode->options.value("queueTeams", 0);
+    return count <= (teams ? mode->max_players / teams : mode->max_players - 1);
+  }
+  bool start_search(bool ranked) {
+    if (!is_host() || !lobby_open() || !search_fits() || can_start() != StartBlock::None) return false;
+    const auto* mode = find_friends_mode(state_.friends, state_.mode);
+    if (!mode || (ranked && !mode->options.value("ranked", true))) return false;
+    return push(search_frame(state_.rev, ranked));
+  }
   bool cancel() {
-    if (doubles() && solo_ranked_) { solo_ranked_ = false; return true; }   // this player's own ranked search
-    if (!doubles() || my_seat() < 0 || !state_.searching || left_) return false;
+    if (my_seat() < 0 || !state_.searching || left_) return false;
     return push(cancel_frame());
   }
   // Friends (owner's pick KP2): the host removes another person's seat with the room's own kick (sdk.md room.kick,
@@ -444,57 +451,31 @@ class Session {
     return -1;
   }
   // Doubles: seat 0 owns the partner seat, whoever opened the home.
-  bool is_host() const { return my_seat() >= 0 && (doubles() ? my_seat() == 0 : state_.host == my_seat()); }
-  bool doubles() const { return opt_.profile == Profile::Doubles; }
+  bool is_host() const { return my_seat() >= 0 && state_.host == my_seat(); }
+  bool doubles() const { return (known_ ? state_.mode : opt_.mode) == "doubles"; }
   Profile profile() const { return opt_.profile; }
-  bool searching() const { return doubles() && (state_.searching || solo_ranked_); }
-  // Tests: the ranked Start a home would get (the shape/unranked_only refusals it handles below).
-  bool start_ranked_for_test() {
-    start_stage_ = 0; start_rev_ = state_.rev; start_delay_sent_ = 0; start_ranked_ = true;
-    return push(doubles_start_frame(state_.rev, true));
-  }
-  // Ranked Doubles alone: this player's own ranked search (no home Start; yougame_link.cpp opens the ticket).
-  bool solo_ranked() const { return doubles() && solo_ranked_; }
-  void solo_ranked_over() { solo_ranked_ = false; }
+  bool searching() const { return state_.searching; }
   int humans_in_home() const {
     int n = 0;
-    for (int i = 0; i < state_.size && i < kSeatsMax; ++i)
-      if (state_.seats[(size_t)i].kind == Kind::Human || state_.seats[(size_t)i].kind == Kind::Local) ++n;
+    for (const auto& seat : state_.seats) if (seat.kind == Kind::Human || seat.kind == Kind::Local) ++n;
     return n;
   }
-  // Doubles: the ranked queue. Rooms' word when its state names the queue, else this player's own choice.
-  // Rooms' word wins (a guest in a friend's unranked home), except for this player's own ranked Start that
-  // Rooms took without its queue (ranked_by_ticket_): that home's search is ranked by its tickets.
-  bool ranked() const {
-    if (ranked_unavailable_) return false;
-    return doubles() && (ranked_by_ticket_ ? opt_.ranked : state_.ranked_shown ? state_.ranked : opt_.ranked);
-  }
-  // The site took no ranked Doubles search (production 12-03: bad_teams_lobby, only native unranked homes):
-  // this home searches Doubles instead, and the select says ranked is coming (MU_LOBBY_HINT_UNRANKED_ONLY).
-  void ranked_unavailable() {
-    if (ranked_unavailable_) return;
-    ranked_unavailable_ = true; ranked_refused_ = true;
-    refusal_ = "unranked_only"; refusal_action_ = "start"; ++refusal_count_;
-  }
-  // Rooms refused the ranked ask (it has no ranked Doubles yet): START is not offered again on this home.
-  bool ranked_refused() const { return ranked_refused_; }
+  bool ranked() const { return !doubles() && (search_queue_known_ ? search_queue_ranked_ : state_.ranked_shown ? state_.ranked : opt_.ranked); }
+  bool ranked_refused() const { return false; }
   bool lobby_open() const { return known_ && state_.setup.is_null() && !has_setup_ && !left_ && !searching(); }
   StartBlock can_start() const {
     if (my_seat() < 0) return StartBlock::NotSeated;
-    if (doubles()) {
+    if (doubles() || (opt_.party_home && search_fits())) {
       // Any seated player starts, alone too. Rooms checks player_away, digest_missing, digest_mismatch,
       // then pick_required, and refuses a ranked queue (unranked_only).
       if (searching()) return StartBlock::Searching;
       if (!lobby_open()) return StartBlock::MatchActive;
-      // Ranked rates people. Guest 1 (the second controller, Kind::Local) plays on this account's
-      // rank: the result lists local:<connection>:1 and the ticket keeps local_partner. A CPU has none.
-      if (ranked())
-        for (int i = 0; i < kDoublesSeats; ++i)
-          if (state_.seats[i].kind == Kind::Cpu) return StartBlock::RankedHumans;
-      for (int i = 0; i < kDoublesSeats; ++i)
-        if (state_.seats[i].kind != Kind::Open && !state_.seats[i].picked) return StartBlock::PickRequired;
+      if (!is_host()) return StartBlock::NotHost;
+      if (state_.rules.squad && !squad_available()) return StartBlock::SquadCapability;
+      for (int i = 0; i < state_.size; ++i)
+        if (state_.seats[i].kind != Kind::Open && state_.seats[i].kind != Kind::Closed && !state_.seats[i].picked) return StartBlock::PickRequired;
       if (ready_seen_)
-        for (int i = 0; i < kDoublesSeats; ++i)
+        for (int i = 0; i < state_.size; ++i)
           if ((state_.seats[i].kind == Kind::Human || state_.seats[i].kind == Kind::Local) && !state_.seats[i].ready) return StartBlock::NotReady;
       return StartBlock::None;
     }
@@ -503,7 +484,7 @@ class Session {
     if (rules_x_frozen_ok_) return StartBlock::MatchActive;
     if (state_.rules.squad) {
       int humans = 0, filled = 0;
-      for (const auto& s : state_.seats) if (s.kind != Kind::Open) {
+      for (const auto& s : state_.seats) if ((s.kind != Kind::Open && s.kind != Kind::Closed)) {
         ++filled; if (s.kind == Kind::Human) ++humans;
       }
       if (filled != 2 || humans != 2) return StartBlock::SquadTwoPlayers;
@@ -514,13 +495,13 @@ class Session {
     if (state_.rules.meleevs) {
       if (!meleevs_available()) return StartBlock::MeleeVsUnavailable;
       if (!state_.rules.teams) return StartBlock::TeamsRequired;
-      for (const auto& s : state_.seats) if (s.kind != Kind::Open && !s.picked) return StartBlock::PickRequired;
+      for (const auto& s : state_.seats) if ((s.kind != Kind::Open && s.kind != Kind::Closed) && !s.picked) return StartBlock::PickRequired;
       if (!meleevs_shape(state_.seats)) return StartBlock::MeleeVsTwoPlayers;
     }
     int filled = 0, humans = 0, first_team = -1;
     bool one_team = true;
     for (const auto& s : state_.seats) {
-      if (s.kind == Kind::Open) continue;
+      if ((s.kind == Kind::Open || s.kind == Kind::Closed)) continue;
       if (!s.picked) return StartBlock::PickRequired;
       ++filled;
       if (s.kind == Kind::Human) ++humans;
@@ -647,6 +628,14 @@ class Session {
     state_ = s;
     state_.error.clear(); state_.action.clear(); state_.has_refused_seat = false;
     known_ = true;
+    if (doubles() && is_host() && state_.setup.is_null() && !state_.searching) {
+      bool configured = state_.rules == doubles_rules();
+      if (!configured) shared(rules_frame(doubles_rules(), state_.rev, "doubles"));
+      else for (int i = kDoublesSeats; i < state_.size; ++i) if (state_.seats[i].kind == Kind::Open) {
+        json f = open_seat_frame(i, state_.rev); f["kind"] = "closed"; shared(f); break;
+      }
+    }
+
     for (const auto& seat : state_.seats) if (seat.ready_shown) ready_seen_ = true;
     for (const auto& seat : state_.seats)
       if (seat.kind == Kind::Human && seat.id != opt_.me && old_ids[seat.seat] != seat.id) seated_.push_back({seat.seat, seat.id});
@@ -684,22 +673,6 @@ class Session {
         squad_hello_supported_ = false; squad_hello_ = false; hello_seat_ = -1;
         if (my_seat() >= 0) send_hello(my_seat());
       } else hello_supported_ = false;
-      return;
-    }
-    // A Rooms that does not take the queue on Start (shape, fixed_rules: production 12-03 answered "start shape"):
-    // Start again without it. The ranked ask rides this player's queue ticket instead (doubles_queue_ticket:
-    // ranked true, queue "ranked"), which the site checks; the player still chose ranked.
-    if (a == "start" && doubles() && start_ranked_ && !ranked_by_ticket_ && (e == "shape" || e == "fixed_rules")) {
-      ranked_by_ticket_ = true;
-      start_ranked_ = false;
-      push(doubles_start_frame(state_.rev, false));
-      return;
-    }
-    // The ranked ask, refused by name (unranked_only): the ladder is closed. Never sent again as unranked by
-    // itself: the player chose ranked.
-    if (a == "start" && doubles() && (start_ranked_ || ranked_by_ticket_) && e == "unranked_only") {
-      start_ranked_ = false; ranked_refused_ = true;
-      refusal_ = "unranked_only";
       return;
     }
     if (a == "start" && e == "shape" && start_delay_sent_ && !start_squad_) {
@@ -892,9 +865,8 @@ class Session {
   // hello, start, resends
   int hello_seat_ = -1;
   bool hello_supported_ = true, input_delay_supported_ = true, ready_seen_ = false;
+  bool search_queue_known_ = false, search_queue_ranked_ = false;
   int start_stage_ = 0, start_delay_sent_ = 0;
-  bool start_ranked_ = false, ranked_refused_ = false, ranked_by_ticket_ = false, ranked_unavailable_ = false;
-  bool solo_ranked_ = false;
   int64_t start_rev_ = -1;
   json last_shared_;
   int resends_ = 0;
@@ -915,12 +887,13 @@ class Control {
   using Intent = std::function<void(Session&)>;
   // The view carries the profile from the start: before the session first runs, a Doubles select drew
   // the 4-door Friends layout ("Opening the lobby"), then snapped to 2 doors (staging report e22413bd).
-  explicit Control(Profile p = Profile::Friends4, bool ranked = false) : profile_(p), ranked_(ranked && p == Profile::Doubles) {
-    view_.profile = p; view_.ranked = ranked_;
+  explicit Control(Profile p = Profile::FriendsV2, bool ranked = false, std::string mode = "ffa") : profile_(p), ranked_(ranked), mode_(std::move(mode)) {
+    view_.profile = p; view_.ranked = ranked_; view_.mode = mode_;
   }
   // Doubles: the queue the Online menu's slider chose when this home was opened.
   bool ranked_choice() const { return ranked_; }
   Profile profile() const { return profile_; }
+  const std::string& mode() const { return mode_; }
   // Doubles: matchmaking placed the home in a match room (the setup arrives there, not in the home),
   // so the select shows Starting until the match ends and set_matched(false) brings it back.
   void set_matched(bool on) { std::lock_guard<std::mutex> lock(mutex_); matched_ = on; view_.started = view_.started || on; }
@@ -933,7 +906,8 @@ class Control {
     std::string squad_budget;
     bool searching = false;                // Doubles: Rooms is looking for opponents (and a partner)
     bool ranked = false;                   // Doubles: the ranked queue
-    Profile profile = Profile::Friends4;
+    Profile profile = Profile::FriendsV2;
+    std::string mode = "ffa";
     State state;
     int my_seat = -1;
     StartBlock start = StartBlock::NotSeated;
@@ -954,7 +928,7 @@ class Control {
     v.known = s.known(); v.host = s.is_host(); v.unsupported = s.unsupported();
     v.squad_available = s.squad_available(); v.squad_budget = s.squad_budget();
     v.meleevs_available = s.meleevs_available();
-    v.owns_local = s.owns_local(); v.searching = s.searching(); v.profile = profile_;
+    v.owns_local = s.owns_local(); v.searching = s.searching(); v.profile = profile_; v.mode = s.known() ? s.state().mode : mode_;
     v.ranked = s.ranked();
     v.state = s.state(); v.my_seat = s.my_seat(); v.start = s.can_start();
     v.refusal = s.refusal(); v.refusal_action = s.refusal_action(); v.refusal_count = s.refusal_count();
@@ -966,6 +940,7 @@ class Control {
   }
  private:
   Profile profile_;
+  std::string mode_;
   bool ranked_ = false;
   bool matched_ = false;
   mutable std::mutex mutex_;

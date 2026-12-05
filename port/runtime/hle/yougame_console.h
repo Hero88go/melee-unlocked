@@ -5,9 +5,6 @@
 #pragma once
 #include "../abi/mu_host.h"
 #include <cstdint>
-#ifdef MELEE_DOUBLES
-#include <array>
-#endif
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,12 +27,6 @@ struct SessionConfig {
   bool default_card = false;   // Agreed fresh save; survives relaunch against a frozen host digest.
   std::string card_digest;      // Frozen SHA-256 of the host Melee GCI, unless default was agreed.
   std::vector<uint8_t> card_bytes; // Verified host copy, carried only inside this process.
-#ifdef MELEE_DOUBLES
-  bool doubles = false;
-  std::array<int,4> doubles_teams{{-1,-1,-1,-1}};
-  std::array<std::string,4> doubles_seats;
-  int doubles_stage = 31;
-#endif
   std::string settings_digest;  // Frozen settings key; friends1 carries the host CSS fighter/costume/pad.
   // MeleeVS Tag Bind (kTagBind*, 0..11) of every port, index port-1, collected from each seat's
   // candidate message before frame 0. The simulation reads these, never a machine's live setting;

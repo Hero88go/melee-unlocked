@@ -58,6 +58,7 @@ inline PortSource console_source(PortSource source) {
 }
 inline InputDeviceFacts fallback_facts(InputDeviceFacts facts) {
   const auto read = reader.load(std::memory_order_acquire);
+  facts.app_pads = read != nullptr;
   if (read) for (const auto& device : read().devices)
     if (device.family == CaptureDevice::XInputPad && device.index >= 0 && device.index < 4)
       facts.skip_xinput_fallback[device.index] = !device.allow_fallback;

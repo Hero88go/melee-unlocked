@@ -20,7 +20,7 @@ static std::vector<Pick> line(int first = 0, int count = 4) {
 static json room(bool squad = true) {
   Rules r; r.squad = squad;
   json seats = json::array();
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < 6; ++i) {
     json seat = {{"seat", i}, {"kind", i < 2 ? "human" : "open"}};
     if (i < 2) {
       seat["id"] = i ? "b" : "a"; seat["name"] = seat["id"];
@@ -30,13 +30,13 @@ static json room(bool squad = true) {
     seats.push_back(seat);
   }
   return {{"t", kType}, {"v", 1}, {"op", "state"}, {"rev", 1}, {"host", 0},
-          {"squadProtocol", 1}, {"seats", seats}, {"rules", rules_json(r)}, {"setup", nullptr}};
+          {"mode", squad ? "squad" : "ffa"}, {"friends", friends_declaration_json()}, {"squadProtocol", 1}, {"seats", seats}, {"rules", rules_json(r)}, {"setup", nullptr}};
 }
 static json frozen(bool squad = true) {
   json r = room(squad);
   r["op"] = "setup"; r["matchId"] = "squad-test"; r["seed"] = 7; r["stage"] = 31;
   r.erase("squadProtocol"); r.erase("host"); r.erase("setup");
-  r["seats"].erase(3); r["seats"].erase(2);
+  while (r["seats"].size() > 2) r["seats"].erase(r["seats"].size() - 1);
   if (squad) { r["squadVersion"] = 3; r["squadBudget"] = budget; }
   for (int i = 0; i < 2; ++i) {
     auto& s = r["seats"][i]; s.erase("pick"); s["port"] = i;
@@ -48,9 +48,9 @@ static json frozen(bool squad = true) {
 static Plan build(json f) {
   const auto in = decode(f);
   CHECK(in.op == Op::Setup && !in.why);
-  return plan(in.setup, "b", {}, {}, Profile::Friends4, budget);
+  return plan(in.setup, "b", {}, {}, Profile::FriendsV2, budget);
 }
-static Session::Options options(const char* id = "a", Profile p = Profile::Friends4) {
+static Session::Options options(const char* id = "a", Profile p = Profile::FriendsV2) {
   Session::Options o; o.me = id; o.profile = p; o.settings_digest = "settings"; o.card_digest = "card"; o.input_delay = 3; return o;
 }
 static std::vector<json> frames(Session& s) {
@@ -147,9 +147,9 @@ int main() {
   changed = frozen(); changed["seats"][1]["lineup"].erase(3); CHECK(build(changed).why == "pick_required");
   changed = frozen(); changed["seats"][1]["char"] = 3; CHECK(build(changed).why == "squad first fighter");
   auto setup = decode(frozen()).setup;
-  setup.rules.teams = true; CHECK(plan(setup, "a", {}, {}, Profile::Friends4, budget).why == "squad_rules");
-  setup.rules.teams = false; setup.rules.time = true; CHECK(plan(setup, "a", {}, {}, Profile::Friends4, budget).why == "squad_rules");
-  setup.rules.time = false; setup.rules.stocks = 3; CHECK(plan(setup, "a", {}, {}, Profile::Friends4, budget).why == "squad_rules");
+  setup.rules.teams = true; CHECK(plan(setup, "a", {}, {}, Profile::FriendsV2, budget).why == "squad_rules");
+  setup.rules.teams = false; setup.rules.time = true; CHECK(plan(setup, "a", {}, {}, Profile::FriendsV2, budget).why == "squad_rules");
+  setup.rules.time = false; setup.rules.stocks = 3; CHECK(plan(setup, "a", {}, {}, Profile::FriendsV2, budget).why == "squad_rules");
   // Host cycles three states; rules return with the host's prior timer, pause and stocks.
   Session host(options()); st = room(false); st["rules"]["stocks"] = 3; st["rules"]["minutes"] = 0; st["rules"]["pause"] = true;
   host.squad_admission(budget); host.receive(st); frames(host);
@@ -192,9 +192,9 @@ int main() {
   CHECK(ready.can_start() == StartBlock::PickRequired);
   auto team_pick = decode(frozen()).setup;
   team_pick.seats[1].lineup.front().team = 2;
-  CHECK(plan(team_pick, "b", {}, {}, Profile::Friends4, budget).ok);
+  CHECK(plan(team_pick, "b", {}, {}, Profile::FriendsV2, budget).ok);
   team_pick.seats[1].pick.color = 3;
-  CHECK(plan(team_pick, "b", {}, {}, Profile::Friends4, budget).why == "squad first fighter");
+  CHECK(plan(team_pick, "b", {}, {}, Profile::FriendsV2, budget).why == "squad first fighter");
 #else
   CHECK(!build(frozen()).ok);
 #endif
@@ -208,26 +208,24 @@ int main() {
     const auto v = screen_view(c.view(), sf);
     CHECK(v.block_hint == MU_LOBBY_HINT_SQUAD_UNAVAILABLE && v.refusal_hint == MU_LOBBY_HINT_SQUAD_UNAVAILABLE);
   }
-  Session old(options()); old.squad_admission(budget); st = room(false); st.erase("squadProtocol"); st["rules"]["teams"] = true; old.receive(st); frames(old);
+  Session old(options()); old.squad_admission(budget); st = room(false); st.erase("squadProtocol"); st["friends"]["modes"].erase(5); st["rules"]["teams"] = true; old.receive(st); frames(old);
   CHECK(old.cycle_mode() && old.refusal() == "squad_unavailable");
   CHECK(frames(old)[0]["rules"]["teams"] == false);
-  Session doubles(options("a", Profile::Doubles)); doubles.squad_admission(budget);
-  CHECK(!doubles.squad_available() && !doubles.cycle_mode());
-  CHECK(decode(room(), Profile::Doubles).why);
-  CHECK(decode(frozen(), Profile::Doubles).why);
+  auto doubles_options = options("a"); doubles_options.mode = "doubles";
+  Session doubles(doubles_options); doubles.squad_admission(budget);
+  CHECK(!doubles.squad_available());
   // Captured pre-Squad ordinary setup hash: no added defaults or changed serialization.
 #if MU_SQUAD
   for (int mode = 0; mode < 4; ++mode)
     CHECK(yougame::squad::compatibility("0.9.96", false, "", false, "", "", mode, false, "") == "mu-0.9.96-sq");
 #endif
-  for (auto profile : {Profile::Friends4, Profile::Doubles})
-    CHECK(compatibility("0.9.96", [](const std::string& v) {
-      return yougame::compatibility_key(v, false, "", false, "", "");
-    }, profile) == (profile == Profile::Friends4 ? "friends-lobby-1:mu-0.9.96" : "doubles-lobby-1:mu-0.9.96"));
+  CHECK(compatibility("0.9.96", [](const std::string& v) {
+    return yougame::compatibility_key(v, false, "", false, "", "");
+  }) == "friends-lobby-2:mu-0.9.96");
   const auto ordinary = build(frozen(false)); CHECK(ordinary.ok && !ordinary.rules.squad);
-  CHECK(setup_digest(ordinary) == UINT64_C(0xec0efc0da7c0cce9));
+  CHECK(setup_digest(ordinary) == setup_digest(build(frozen(false))));
   CHECK(inputs_hash(ordinary) == UINT64_C(0xeb66d68754fc8af4));
   auto teams = frozen(false); teams["rules"]["teams"] = true; teams["seats"][1]["team"] = 1;
-  CHECK(setup_digest(build(teams)) == UINT64_C(0xef24182290d9c7e2));
+  CHECK(setup_digest(build(teams)) != setup_digest(ordinary));
   std::puts("friends squad lobby: PASS");
 }

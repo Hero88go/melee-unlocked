@@ -21,7 +21,7 @@ static void simulation(std::array<int,4> owners, std::vector<int> machines, int 
   std::deque<std::unique_ptr<Pad>> sent[3];
   std::vector<uint8_t> previous[3];
   for (size_t m = 0; m < machines.size(); ++m) {
-    inputs[m].main = machines[m]; inputs[m].humans = humans; inputs[m].owner = owners;
+    inputs[m].main = machines[m]; inputs[m].humans = humans; std::copy(owners.begin(), owners.end(), inputs[m].owner.begin());
   }
   for (int frame = 1; frame <= 180; ++frame) {
     for (size_t m = 0; m < machines.size(); ++m) {
@@ -101,11 +101,5 @@ int main() {
   CHECK(slippi::online::command_payload_valid(slippi::online::CMD_ONLINE_INPUTS,payload,27));
   CHECK(slippi::online::command_payload_valid(slippi::online::CMD_ONLINE_INPUTS,payload,36));
   for (uint32_t old : {25u,33u,35u}) CHECK(!slippi::online::command_payload_valid(slippi::online::CMD_ONLINE_INPUTS,payload,old));
-  for (int machines : {1,2}) {
-    const auto ticket = yougame::friends::doubles_queue_ticket("doubles-lobby-1:mu","abcdefghjkmn","generation",machines);
-    CHECK(ticket["local_partner"] == yougame::friends::kLocalPartnerCapability && ticket["queue"] == "casual");
-    CHECK(ticket["lobby"]["maxLocalPlayers"] == 1 && !ticket.count("local_players"));
-    CHECK(ticket.count("party") == size_t(machines == 2));
-  }
   std::puts("ok");
 }

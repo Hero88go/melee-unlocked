@@ -310,7 +310,7 @@ class ReviewFixes(unittest.TestCase):
         # The one-argument arm is the Friends profile of the profiled one, which bumps the arm.
         self.assertIn('arm_friends_lobby(room, yougame::lobby::Profile::FriendsV2);',
                       body(self.online, 'void arm_friends_lobby(const std::string& room)'))
-        self.assertIn('++g_lobby_arm;', body(self.online, 'void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked)'))
+        self.assertIn('++g_lobby_arm;', body(self.online, 'void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked, const std::string& mode)'))
         command = body(self.online, 'static bool lobby_command(')
         leave = command[command.index('if (op == MU_LOBBY_OP_LEAVE) {'):]
         self.assertIn('++g_lobby_arm;', leave[:leave.index('return true;')])
@@ -469,10 +469,10 @@ class VerifyFixes(unittest.TestCase):
 
     def test_the_room_decides_lobby_or_1v1(self):
         fm = self.find_match()
-        # Doubles joins get the room-kind check too (review G2 #1): no doubles_home exclusion.
+        # Doubles joins get the room-kind check too.
         self.assertIn('const bool invited = (lobby_route && !search.lobby_room.empty() && !adopted) || friends_mode;', fm)
         self.assertNotIn('!doubles_home && !search.lobby_room.empty()', fm)
-        self.assertIn('const int joined_kind = doubles_home ? friends::kRoomDoubles : lobby_route ? friends::kRoomFriends4 : friends::kRoom1v1;', fm)
+        self.assertIn('const int joined_kind = party_home ? friends::kRoomDoubles : lobby_route ? friends::kRoomFriends4 : friends::kRoom1v1;', fm)
         self.assertIn('bool kind_heard = !invited || friends::events.room_kind(room_code) >= 0;', fm)
         self.assertIn('(t == "welcome" && m.count("muLobby") && m["muLobby"].is_object()) ||', fm)
         self.assertIn('(t == lobby::kType && ranked::str(m, "op") == "state");', fm)
@@ -498,18 +498,12 @@ class VerifyFixes(unittest.TestCase):
 
     def test_g2_fix_kind_refusals_hints_and_last_words(self):
         friends = (ROOT / 'port/runtime/hle/yougame_friends.h').read_text()
-        body = friends[friends.index('inline bool doubles_kind_refusal('):]
-        body = body[:body.index('}') + 1]
-        # 1. teams_home is a gone/busy/full/blocked/other-remix home too: never a kind refusal.
-        self.assertNotIn('teams_home', body)
-        for code in ('teams_lobby_off', 'bad_teams_lobby', 'teams_lobby_branch'):
-            self.assertIn(f'"{code}"', body)
-        # 2. md:1 / mu_doubles:1 marks the join hinted, so mismatch_reroutes and mismatch_next say no.
+        # An invite's size or compatibility is a hint; declared Doubles uses inviteMode.
         hinted = friends[friends.index('pending_hinted_ = pending_players_ != 0 ||'):]
         hinted = hinted[:hinted.index(';') + 1]
-        self.assertIn('value.value("md", json()) == 1 || value.value("mu_doubles", json()) == 1', hinted)
-        # md:1 is strict: no kind refusal reroutes it either (a size or key hint yields to one).
-        self.assertIn('pending_strict_ = value.value("md", json()) == 1 || value.value("mu_doubles", json()) == 1;', friends)
+        self.assertIn('value.count("compatibility")', hinted)
+        self.assertIn('pending_strict_ = false;', friends)
+        self.assertIn('const bool teams_marked = value.value("inviteMode", json()) == "doubles";', friends)
         self.assertIn('bool blocked_locked(bool kind_refusal) const { return join_strict_ || (join_hinted_ && !kind_refusal); }', friends)
         self.assertIn('return !code.empty() && !room_kinds_.count(code) && !blocked_locked(kind_refusal);', friends)
         self.assertIn('if (code.empty() || room_kinds_.count(code) || blocked_locked(kind_refusal) || tried < 0 || tried > 2) return -1;', friends)
@@ -562,7 +556,7 @@ class VerifyFixes(unittest.TestCase):
         self.assertIn('kJoinRefused = "Couldn\'t join your friend\'s game. Try again from their invite.";', friends_h)
         # An invited Doubles guest alone in the home it joined leaves with kRoomGone (r2 Low), before its frames can
         # record the fresh home's kind or reroute: a gone room is never another kind.
-        gone = 'if (t == "welcome" && invited && doubles_home && !home_checked) {'
+        gone = 'if (t == "welcome" && invited && party_home && !home_checked) {'
         self.assertIn(gone, fm)
         block = fm[fm.index(gone):fm.index('return fail(friends::kRoomGone);')]
         self.assertIn('if (lobby::lone_welcome(m)) {', block)
@@ -905,8 +899,8 @@ int main() {
         self.assertIn('lobby_plan->machines != remote_count + 1', runtime)
         self.assertIn('if (g_netplay->IsLocalVirtualPort(i)) continue;', runtime)
         link = read('port/runtime/hle/yougame_link.cpp')
-        self.assertIn('const bool couch = lobby_session->owns_local();', link)
-        self.assertIn('couch ? 1 : party.humans', link)
+        self.assertIn('party.humans, lobby_session->owns_local(), cpus);', link)
+        self.assertIn('next.queued_match.local = lobby_session->owns_local();', link)
         self.assertIn('player_idx = uint8_t(port_inputs_->owner[player_idx]);', net)
 
 

@@ -1942,16 +1942,7 @@ void tick() {
   slippi::online::chat_pump();   // chat (chat.h): every frame, any scene
   report_game_state();
   if (g_bridge && yougame::tournament_active()) g_bridge(MU_TOURNEY_TICK_OP, nullptr, 0);
-#ifdef MELEE_DOUBLES
-  if (g_bridge && current_major()==1) {
-    std::string room; bool search=false; int humans=1;
-    { std::lock_guard<std::mutex> lock(yougame::doubles::ui.mutex);
-      room=std::exchange(yougame::doubles::ui.pending_room,{});
-      search=yougame::doubles::ui.auto_search; humans=yougame::doubles::ui.auto_humans;
-    }
-    if (room.size()>0) { yougame::doubles::entry(room,search,humans); return; }
-  }
-#endif
+
   // Room and picker workers publish state; only this simulation thread touches scenes/CSS.
   auto& friends_lobby = yougame::friends::lobby;
   const bool shared_active = yougame::console::console_active();
@@ -2362,7 +2353,7 @@ void tick() {
     // The couch pair's Doubles fallback: the home closed (yougame::take_doubles_fallback); the YouGame Friends select
     // by code opens, as its row does, and its Lobby takes the pair (or this player alone) to a public 2v2.
     if (major == 1 && g_bridge && yougame::identity().ok)
-      if (const int fallback = g_open_friends_select.exchange(false) ? 3 : yougame::take_doubles_fallback()) {
+      if (const int fallback = g_open_friends_select.exchange(false) ? 3 : 0) {
         if (fallback == 3) host::log("online menu: the Lobbies page's pick: the YouGame Friends select by code opens");
         else host::log("doubles: to a public 2v2 Lobby (%s)", fallback == 1 ? "with Player 2" : "alone");
         yougame::set_menu_service(1);
@@ -2378,7 +2369,6 @@ void tick() {
         g_practice.players[0].character = 0;
         write_event_backup(true);
         if (g_content_bridge) g_content_bridge(2, true);
-        if (fallback != 3) slippi::arena::public_2v2_fallback(fallback == 1);
         request_major(kOnlineMajor);
         return;
       }
@@ -2472,8 +2462,8 @@ void tick() {
         // on another PC), as an accepted invite does.
         const char* join = host::test_env::getenv("MELEE_TEST_DOUBLES_JOIN");
         if (join && *join) host::log("doubles test: joining the friend's Doubles home %s, as an invite does", join);
-        slippi::online::arm_friends_lobby(join && *join ? std::string(join) : std::string(), yougame::lobby::Profile::Doubles,
-                                          slippi::online::doubles_lobby_ranked());
+        slippi::online::arm_friends_lobby(join && *join ? std::string(join) : std::string(), yougame::lobby::Profile::FriendsV2,
+                                          slippi::online::doubles_lobby_ranked(), "doubles");
         request_major(kOnlineMajor);   // the online major opens the 4-door select for an armed lobby
         return;
       }
@@ -2527,13 +2517,7 @@ void tick() {
       }
     }
     if (safe && yougame::identity().ok && yougame::console::entry.available()) {
-#ifdef MELEE_DOUBLES
-      // A join the page marked md:1 opens the Doubles home directly; a plain Friends ticket would be refused.
-      if (yougame::friends::events.doubles_join_pending()) {
-        auto room=yougame::friends::events.take_join(true);
-        if (room.size()>0) { yougame::doubles::entry(room); return; }
-      }
-#endif
+
       auto room = yougame::friends::events.take_join(true);
       if (!room.empty() && yougame::friends::events.join_launcher()) {
         // Relaunch before loading another build's assets. The accepted room code is bounded ASCII.
@@ -2616,8 +2600,8 @@ void tick() {
           g_practice.players[0].character = 0;
           write_event_backup(true);
           if (g_content_bridge) g_content_bridge(2, true);
-          slippi::online::arm_friends_lobby(room, doubles ? yougame::lobby::Profile::Doubles : yougame::lobby::Profile::FriendsV2,
-                                            doubles_host && slippi::online::doubles_lobby_ranked());
+          slippi::online::arm_friends_lobby(room, yougame::lobby::Profile::FriendsV2,
+                                            doubles_host && slippi::online::doubles_lobby_ranked(), doubles ? "doubles" : "ffa");
           request_major(kOnlineMajor);   // the online major opens the 4-door select for an armed lobby
           return;
         }

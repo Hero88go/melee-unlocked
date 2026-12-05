@@ -266,28 +266,17 @@ class ReleaseWiringTest(unittest.TestCase):
         raw = source("port/runtime/hle/yougame_link.cpp")
         find = function(code(raw), "find_match")
         self.assertIn('const std::string compat = compatibility(search.mode);', find)
-        self.assertIn('{"compatibility", compat}', raw)
-        self.assertIn('friends::team_ticket(compat, team_room)', find)
+        self.assertIn('{"compatibility", compatibility}', source('port/runtime/hle/yougame_friends.h'))
+        self.assertIn('friends::team_ticket(lobby_key, team_room)', find)
         self.assertIn('friends::request_ticket(compat, search.friend_room, request,', find)
-        friends = source("port/runtime/hle/yougame_friends.h")
-        # request_ticket and team_ticket, then the 4-player Friends lobby's lobby_hold and lobby_ticket,
-        # and the Doubles home's doubles_lobby and doubles_hold, whose key (lobby_room_key) is built from
-        # the same tagged compatibility_key, and (PR #86) the arena room's arena_ticket.
-        self.assertEqual(friends.count('{"compatibility", compatibility}'), 9)   # + Friends v2's lobby_v2_hold and lobby_v2_ticket
         lobby = function(code(raw), "lobby_room_key")
         self.assertIn('compat_tag_with_test_timer(compat_tag', lobby)
-        self.assertIn('friends::lobby_hold(lobby_key, true, visibility)', find)
-        self.assertIn('friends::lobby_ticket(lobby_key, lobby_room)', find)
-        self.assertIn('friends::lobby_v2_hold(lobby_key, visibility, home)', find)
-        self.assertIn('friends::lobby_v2_ticket(lobby_key, lobby_room)', find)
-        self.assertIn('friends::doubles_hold(lobby_key)', find)
-        self.assertIn('friends::doubles_home_ticket(lobby_key, lobby_room)', find)
-        self.assertIn('friends::doubles_queue_ticket(lobby_key, room_code, queue_generation,', find)
-        self.assertIn('couch ? 1 : party.humans, queue_ranked, couch);', find)
-        # The match room's admission renewals (review G2 #3): a match-admission ticket on the same key, never
-        # the queue's ticket (party_room, partySearch, party).
-        self.assertIn('if (doubles_room) request = friends::doubles_match_ticket(lobby_key, search.doubles_match.ranked, search.doubles_match.local_partner);', find)
-        self.assertNotIn('doubles_match.request', raw)
+        self.assertIn('friends::lobby_v2_hold(lobby_key, visibility, home, mode)', find)
+        self.assertIn('friends::lobby_v2_ticket(lobby_key, lobby_room,', find)
+        self.assertIn('friends::search_ticket(lobby_key, party.mode, queue_ranked, queue_generation,', find)
+        self.assertIn('request["room"] = search.queued_match.room;', raw)
+        self.assertIn('queue_admission["room"] = matched_room;', raw)
+        self.assertNotIn('doubles-lobby-1', raw)
         # The lobby searches in one mode, never retries into a new room, and closes its links uncancelled.
         self.assertIn('search.friends_lobby && (search.mode != lobby::kSearchMode', find)
         self.assertIn('LobbySearch', find)

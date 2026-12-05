@@ -130,6 +130,34 @@ void virtual_fallback() {
   CHECK(source.kind == DeviceKind::XInputPad && source.index == 0);
   controller_relay::install(nullptr);
 }
+// Two pads on one computer are players 1 and 2 when the app owns the controllers; the page keyboard never is.
+void couch_seats() {
+  controller_relay::install(relayed_snapshot);
+  const auto sources = default_port_sources();
+  const auto port = [&](int p) { return effective_port_source(sources, relay_facts(), p); };
+  CHECK(g_relay_state.accept(pads_line(Json::array({relay_pad(0, "xbox", 0, 0), relay_pad(1, "xbox", 1, 0)})), 1));
+  CHECK(port(0).kind == DeviceKind::XInputPad && port(0).index == 0);
+  CHECK(port(1).kind == DeviceKind::XInputPad && port(1).index == 1);
+  CHECK(port(2).kind == DeviceKind::GCAdapter && port(2).index == 2); // no third pad: its own empty adapter port
+  CHECK(port(3).kind == DeviceKind::GCAdapter && port(3).index == 3);
+  // A pad set on port 1 by hand stays there, and port 2 takes the other one.
+  auto explicit_sources = sources;
+  explicit_sources[0] = {DeviceKind::XInputPad, 1};
+  CHECK(effective_port_source(explicit_sources, relay_facts(), 1).kind == DeviceKind::XInputPad &&
+        effective_port_source(explicit_sources, relay_facts(), 1).index == 0);
+  // The page keyboard beside a real pad: the pad is player 1, and player 2 is not the page keyboard.
+  auto keyboard = relay_pad(0, "other", 0, 0);
+  keyboard["id"] = "virtual";
+  CHECK(g_relay_state.accept(pads_line(Json::array({keyboard, relay_pad(1, "xbox", 1, 0)})), 2));
+  CHECK(port(0).kind == DeviceKind::XInputPad && port(0).index == 1);
+  CHECK(port(1).kind == DeviceKind::GCAdapter && port(1).index == 1);
+  // Without the app (standalone), ports 2-4 keep their adapter ports as before.
+  InputDeviceFacts standalone;
+  standalone.xinput[0] = standalone.xinput[1] = true;
+  CHECK(effective_port_source(sources, standalone, 0).kind == DeviceKind::XInputPad);
+  CHECK(effective_port_source(sources, standalone, 1).kind == DeviceKind::GCAdapter);
+  controller_relay::install(nullptr);
+}
 void ps_fixture() {
   auto stream = fixture("ps.jsonl");
   controller_relay::install(relayed_snapshot);
@@ -168,6 +196,7 @@ int main(int argc, char** argv) {
     if (name == "gap") gap_run();
     else if (name == "virtual") virtual_fallback();
     else if (name == "ps-fixture") ps_fixture();
+    else if (name == "couch") couch_seats();
     else CHECK(false);
     std::printf("yougame controller relay %s: %d checks, %d failures\n", argv[1], checks, failures);
     return failures ? 1 : 0;

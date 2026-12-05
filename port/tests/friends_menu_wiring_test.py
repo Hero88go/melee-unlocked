@@ -37,6 +37,18 @@ class FriendsMenuWiringTest(unittest.TestCase):
         self.assertIn("if (g_friend_picker.valid() && (!picker_scene || !safe || !yougame::friends::events.picker_context()))", tick)
         self.assertIn("if (picker_scene && host_friend && !g_friend_picker.valid() && room.empty() && !yougame::console::entry.active())", tick)
 
+    def test_doubles_row_queries_never_read_as_friends_menu_state(self):
+        # The menu asks E6 13 and 14 every frame while the Doubles row is shown; read as menu state, 13 cleared a
+        # Friends press every frame (A on Friends did nothing).
+        online = source("port/runtime/hle/slippi_online.cpp")
+        case = online[online.index("case CMD_YOUGAME_FRIENDS_MENU:"):]
+        state = case.index("g_online_menu_visible = (payload[0] & 4) != 0;")
+        self.assertLess(case.index("if (payload[0] == 13) { q.assign(1, 0); return true; }"), state)
+        self.assertLess(case.index("if (payload[0] == 14) { q.assign({0, 0xFF}); return true; }"), state)
+        menu = source("sourceport/game/shim/mu_slippi_menu.c")
+        self.assertIn("u8 home_query = 13", menu)
+        self.assertIn("u8 teams_query = 14", menu)
+
     def test_source_friends_meets_known_peer_from_local_menus(self):
         # Friends: menus local, picks as messages. Each player keeps their own CSS and the pair
         # meets as known peers in the friend room; the shared-menu console engine stays compiled

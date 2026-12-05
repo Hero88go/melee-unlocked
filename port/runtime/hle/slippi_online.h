@@ -215,7 +215,7 @@ void arm_friends_lobby(const std::string& room);
 void set_doubles_lobby_ranked(bool ranked);   // --open-mode ranked-doubles: the Doubles home searches Ranked
 // The same lobby on a profile: Doubles (G2) is the 2-seat home (me and a partner); its Start searches for
 // opponents through Rooms, and the 4-player match runs in its own room while the home stays parked.
-void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked = false);
+void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked = false, const std::string& mode = "ffa");
 // The queue the last Doubles row press chose (the row's slider: Ranked Doubles or Doubles).
 bool doubles_lobby_ranked();
 // The Doubles row asked for a new Doubles home (CMD_YOUGAME_FRIENDS_MENU 16): true once per press.

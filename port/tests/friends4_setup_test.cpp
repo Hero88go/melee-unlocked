@@ -23,13 +23,14 @@ static json setup_frame(bool teams = false, const char* mode = "stock") {
   seats.push_back({{"seat", 2}, {"port", 0}, {"kind", "human"}, {"id", "human-a"}, {"name", "A"}, {"char", 2}, {"color", 1}, {"team", teams ? 1 : 0}});
   seats.push_back({{"seat", 0}, {"port", 1}, {"kind", "human"}, {"id", "human-b"}, {"name", "B"}, {"char", 2}, {"color", 1}, {"team", teams ? 1 : 0}});
   seats.push_back({{"seat", 1}, {"port", 2}, {"kind", "cpu"}, {"id", "cpu:1"}, {"name", "CPU 2"}, {"char", 9}, {"color", 0}, {"team", teams ? 2 : 0}, {"level", 9}});
-  return {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 12}, {"matchId", "match-1"}, {"seed", 7},
+  return {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 12}, {"matchId", "match-1"}, {"seed", 7},
           {"seats", seats},
           {"rules", {{"teams", teams}, {"friendlyFire", true}, {"mode", mode}, {"stocks", 3}, {"minutes", 5}, {"pause", false}}},
           {"stage", 31}};
 }
 static Setup setup_of(const json& f) {
-  Incoming in = decode(f);
+  json v2 = f; if (!v2.count("mode")) v2["mode"] = "ffa";
+  Incoming in = decode(v2);
   CHECK(in.op == Op::Setup && !in.why);
   return in.setup;
 }
@@ -210,21 +211,21 @@ int main() {
     "matchId":"match-1","rev":12,"op":"setup","v":1,"t":"yg.mu.lobby"})");
   CHECK(setup_digest(p) == setup_digest(plan(setup_of(shuffled), "human-a")));
 
-  // ---- the compatibility key: inside 64, friends-lobby-1 first, versions never share a room ----
+  // ---- the compatibility key: inside 64, friends-lobby-2 first, versions never share a room ----
   auto make = [](const std::string& v) { return "mu-" + v + "-mod-0123456789abcdef"; };
   std::string c = compatibility("0.9.105", make);
-  CHECK(c == "friends-lobby-1:mu-0.9.105-mod-0123456789abcdef");
+  CHECK(c == "friends-lobby-2:mu-0.9.105-mod-0123456789abcdef");
   const std::string c2 = compatibility("1.0.57", make, Profile::FriendsV2);
   CHECK(c2 == "friends-lobby-2:mu-1.0.57-mod-0123456789abcdef");
   const std::string long_a(40, 'a');
   std::string long_b = long_a; long_b.back() = 'b';
   const std::string ca = compatibility(long_a, make), cb = compatibility(long_b, make);
   CHECK(ca.size() <= 64 && cb.size() <= 64 && ca != cb);
-  CHECK(ca.rfind("friends-lobby-1:mu-h", 0) == 0);
+  CHECK(ca.rfind("friends-lobby-2:mu-h", 0) == 0);
   CHECK(ca.size() > 20 && ca.substr(ca.size() - 21) == "-mod-0123456789abcdef");
   auto huge = [](const std::string& v) { return "mu-" + v + std::string(60, 'x'); };
   const std::string ch = compatibility("1", huge);
-  CHECK(ch.size() <= 64 && ch.rfind("friends-lobby-1:mu-k", 0) == 0);
+  CHECK(ch.size() <= 64 && ch.rfind("friends-lobby-2:mu-k", 0) == 0);
   CHECK(compatibility("1", huge) != compatibility("2", huge));
   CHECK(compatibility("1", [](const std::string&) { return std::string(); }).empty());
   for (const std::string& k : {c, c2, ca, cb, ch}) {
@@ -314,9 +315,9 @@ int main() {
 
   // ---- hello's digests: valid on the wire, one per build ----
   {
-    const std::string d = settings_digest("friends-lobby-1:mu-0.9.105");
+    const std::string d = settings_digest("friends-lobby-2:mu-0.9.105");
     CHECK(d.size() == 22 && d.rfind("mu-s1-", 0) == 0);
-    CHECK(d == settings_digest("friends-lobby-1:mu-0.9.105") && d != settings_digest("friends-lobby-1:mu-0.9.106"));
+    CHECK(d == settings_digest("friends-lobby-2:mu-0.9.105") && d != settings_digest("friends-lobby-2:mu-0.9.106"));
     CHECK(!frame_text(hello_frame(d, kCardDigestNative)).empty());
   }
 
@@ -341,7 +342,7 @@ int main() {
                              {"char", chars[k]}, {"color", 0}, {"team", k % 2}, {"level", 9}});
     Plan p6 = plan(setup_of(s6), "h3");
     CHECK(p6.ok && p6.ports == 6 && p6.humans == 4 && p6.local_port == 3 && p6.port[5].kind == Kind::Cpu);
-    CHECK(!plan(setup_of(s6), "h3", {}, {}, Profile::Doubles).ok);   // Doubles is four
+    auto doubles = setup_of(s6); doubles.mode = "doubles"; CHECK(!plan(doubles, "h3").ok);   // Doubles is four
     std::vector<uint8_t> block(kBlock, 0x5A);
     CHECK(apply(p6, block.data(), block.size()));
     CHECK(rec(block, 4)[1] == 1 && rec(block, 5)[1] == 1 && rec(block, 5)[0] == 15 && rec(block, 4)[0xF] == 9);

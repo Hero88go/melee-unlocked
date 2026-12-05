@@ -130,9 +130,6 @@ void Engine::relink_notice() {
   const bool recovering = link_->reconnecting();
   const bool waiting = input_waiting_ || recovering;
   const char* notice = recovering ? kReconnecting : kWaitingForFriend;
-#ifdef MELEE_DOUBLES
-  if (config_.doubles) notice = recovering ? kReconnectingPlayers : kWaitingForPlayers;
-#endif
   const auto now = hooks_.now_ms();
   if (waiting) {
     if (!relink_started_) relink_started_ = now;

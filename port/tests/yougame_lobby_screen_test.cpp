@@ -25,8 +25,9 @@ static json seat_cpu(int s, int level, bool picked = false, int team = 0) {
   return j;
 }
 static json state(int64_t rev, int host, std::vector<json> seats, bool teams = false) {
+  while (seats.size() < 6) seats.push_back(seat_open((int)seats.size()));
   return {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "state"}, {"rev", rev}, {"host", host < 0 ? json() : json(host)},
-          {"seats", seats},
+          {"mode", "ffa"}, {"friends", friends_declaration_json()}, {"seats", seats},
           {"rules", {{"teams", teams}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
           {"setup", nullptr}};
 }
@@ -40,10 +41,10 @@ static Control::View view_of(Session& s, const std::array<LinkInfo, kSeatsMax>& 
 int main() {
   // ---- a Doubles Control draws 2 doors from its first frame, before the session ever runs (e22413bd) ----
   {
-    Control doubles(Profile::Doubles);
-    CHECK(doubles.view().profile == Profile::Doubles);
+    Control doubles(Profile::FriendsV2, false, "doubles");
+    CHECK(doubles.view().mode == "doubles");
     CHECK(doubles.view().my_seat == -1);
-    CHECK(Control().view().profile == Profile::Friends4);
+    CHECK(Control().view().profile == Profile::FriendsV2);
   }
   // ---- every Start block has its hint; the host sees why, a guest what it waits for ----
   {
@@ -165,7 +166,7 @@ int main() {
   {
     Session s(opts("a"));
     s.receive(state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)}));
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 7},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 7},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -194,7 +195,7 @@ int main() {
   // ---- nor keep a closed Doubles home searching: its pad (and B out) would stay taken ----
   {
     Control::View v;
-    v.profile = Profile::Doubles; v.searching = true;
+    v.mode = "doubles"; v.searching = true;
     ScreenFlags f; f.armed = true;
     CHECK(screen_view(v, f).mode & MU_LOBBY_M_SEARCHING);
     f.closed = true;
