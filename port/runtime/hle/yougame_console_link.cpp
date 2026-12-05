@@ -5,7 +5,6 @@
 #include "yougame_console_card.h"
 #include "yougame_console_io.h"
 #include "yougame_update.h"
-#include "yougame_doubles.h"
 #include <array>
 #include <iomanip>
 #include <sstream>
@@ -171,9 +170,6 @@ class Link final : public SessionLink {
   }
   void room_message(const json& m) {
     const auto t = str(m,"t");
-#ifdef MELEE_DOUBLES
-    if (io.doubles && doubles::terminal(m)) { end("doubles: match dissolved",false); return; }
-#endif
     const auto closed = friends::closed_line(m);
     if (!closed.empty()) { end(closed,false); return; }
     if (t == "sessionEnded") {
@@ -704,9 +700,6 @@ std::unique_ptr<SessionLink> start_session(const json& input, SessionConfig& con
     json ticket_request = {{"type","mpTicket"},{"room",code},{"players",players},{"mode","console"},{"ranked",false},
       {"lobby",{{"version",1},{"minPlayers",players},{"maxLocalPlayers",1},{"compatibility",i.compatibility}}}};
     if (i.friends_lobby) ticket_request["queue"] = "private";
-#ifdef MELEE_DOUBLES
-    if (i.doubles) ticket_request = doubles::ticket(i.compatibility,code,4);
-#endif
     step = "ticket";
     const auto ticket = i.request(ticket_request,10000);
     const auto room = friends::room(ticket);
@@ -714,11 +707,6 @@ std::unique_ptr<SessionLink> start_session(const json& input, SessionConfig& con
       i.log("console: ticket for room " + code + " came back " + (room.empty() ? std::string("without a room") : "for room " + room));
       return fail("couldn't open your friend's room");
     }
-#ifdef MELEE_DOUBLES
-    if (!host_new && !i.doubles && i.doubles_home && doubles::home_profile(ticket)) {
-      i.doubles_home(room); return fail("doubles: joining retained home");
-    }
-#endif
     step = "room";
     if (!i.open_room(str(ticket,"ticket"),room,10000)) {
       i.log("console: room " + room + " socket didn't open");
@@ -731,9 +719,6 @@ std::unique_ptr<SessionLink> start_session(const json& input, SessionConfig& con
     Roster r; r.size = players; json start;
     bool seat_logged = false, css_held = false;
     uint64_t next_begin = 0, ping = i.clock();
-#ifdef MELEE_DOUBLES
-    doubles::Consent consent;
-#endif
     // A friend has to accept the invite, launch and boot (a test run: the joiner opened the room 114 s after the
     // host, after the old 30 s wait had closed it). A human host can cancel from the waiting panel sooner.
     const uint64_t seats_until = i.clock() + 300000;
@@ -747,30 +732,14 @@ std::unique_ptr<SessionLink> start_session(const json& input, SessionConfig& con
       json m;
       if (i.next_room(m,i.friends_lobby ? 50 : int(std::min<uint64_t>(50,seats_until-i.clock())))) {
         const auto t = str(m,"t");
-#ifdef MELEE_DOUBLES
-        if (!host_new && !i.doubles && i.doubles_home && t=="welcome" && doubles::home_profile(m)) {
-          i.doubles_home(room); return fail("doubles: joining retained home");
-        }
-#endif
         if (t == "welcome") r.me = str(m,"me");
         transport::read_roster(r,m);
-#ifdef MELEE_DOUBLES
-        if (i.doubles) {
-          consent.observe(m);
-          if (doubles::terminal(m)) return fail("doubles: match dissolved");
-          if (auto ready = consent.ready(valid_roster(r.participants,players,true,true)))
-            if (!i.send_room(*ready)) return fail("doubles: ready failed");
-        }
-#endif
         const auto closed = friends::closed_line(m);
         if (!closed.empty()) return fail(closed.c_str());
         if (i.roster && !r.me.empty()) i.roster(room,r.participants,r.me,r.revision);
         if (t == "command-error" && str(m,"action") == "begin" && str(m,"code") == "console_mixed_builds") {
           i.log("console: command-error console_mixed_builds"); return fail(kMixedBuilds);
         }
-#ifdef MELEE_DOUBLES
-        if (i.doubles && t == "command-error" && (str(m,"action")=="begin" || str(m,"action")=="ready")) continue;
-#endif
         if (t == "error" || t == "ended" || t == "kicked" || t == "command-error") return fail("couldn't start your friend's room");
         if (t == "sessionEnded" && !i.held_reenter && (!rejoin || str(m,"sessionId") == str(request,"sessionId"))) {
           const auto why = friends::text(m,"reason",160);
@@ -806,12 +775,6 @@ std::unique_ptr<SessionLink> start_session(const json& input, SessionConfig& con
       if (!rejoin && !i.previous_session_active() && full && host && (i.friends_lobby ? i.css_ready() : i.confirm_start()) && i.clock() >= next_begin) {
         if (i.friends_lobby && i.css_lock && !css_lock_owned) { i.css_lock(true); css_lock_owned = true; }
         json begin = {{"t","begin"},{"revision",r.revision},{"console",true},{"inputDelay",delay},{"settingsDigest",""}};
-#ifdef MELEE_DOUBLES
-        if (i.doubles) {
-          if (!consent.have_epoch || consent.revision != r.revision) continue;
-          begin = consent.begin(delay);
-        }
-#endif
         if (i.freeze_pick) {
           std::string name;
           for (const auto& p : r.participants) if (str(p,"connectionId") != r.me) { name = friends::text(p,"name",40); break; }
@@ -853,12 +816,6 @@ std::unique_ptr<SessionLink> start_session(const json& input, SessionConfig& con
     SessionConfig c; c.room = room; c.my_port = my_port; c.session_id = s["sessionId"]; c.seed = start_seed;
     c.epoch_ms = s["startedAt"].get<int64_t>(); c.input_delay = s["inputDelay"].get<int>();
     c.settings_digest = s["settingsDigest"].get<std::string>();
-#ifdef MELEE_DOUBLES
-    if (i.doubles) {
-      std::string rejection;
-      if (!doubles::freeze(s,c,rejection)) return fail(rejection.c_str());
-    }
-#endif
     c.card_digest = str(s,"cardDigest");
     if (!c.card_digest.empty() && !card_hash(c.card_digest)) return fail(kCardFailure);
     if (sync_card && c.card_digest.empty()) i.log("console: no shared save in the start; this seat starts with default unlocks");

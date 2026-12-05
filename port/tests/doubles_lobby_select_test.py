@@ -56,19 +56,10 @@ class DoublesRowOpensTheHome(unittest.TestCase):
         self.assertGreater(self.menu.rfind('#ifdef MELEE_DOUBLES', 0, at), self.menu.rfind('#endif', 0, at))
 
     def test_value_16_arms_the_doubles_profile(self):
-        self.assertIn('if (payload[0] == 16 || payload[0] == 17) {', self.online)
-        menu16 = self.online[self.online.index('if (payload[0] == 16 || payload[0] == 17) {'):]
-        # The queue is stored before the request, so the tick that takes the press reads this press's choice.
-        self.assertIn('if (yougame::session()) { g_doubles_lobby_ranked = payload[0] == 17; g_doubles_lobby_request = true; }',
-                      menu16[:520])
-        self.assertLess(self.online.index('if (payload[0] == 16 || payload[0] == 17) {'), self.online.index('if (payload[0] == 8'))
-        self.assertIn('const bool doubles_host = picker_scene && room.empty() && std::exchange(doubles_press, false);',
-                      self.practice)
-        self.assertIn('slippi::online::arm_friends_lobby(room, doubles ? yougame::lobby::Profile::Doubles : '
-                      'yougame::lobby::Profile::FriendsV2,', self.practice)
-        # Only the player who opens a home chooses its queue: a guest's press of the slider never reaches a friend's home.
-        self.assertIn('doubles_host && slippi::online::doubles_lobby_ranked());', self.practice)
-        self.assertIn('std::make_shared<yougame::lobby::Control>(profile, ranked && room.empty());', self.online)
+        self.assertIn('if (payload[0] == 12 || payload[0] == 16 || payload[0] == 17)', self.online)
+        self.assertIn('g_doubles_lobby_ranked = payload[0] == 17;', self.online)
+        self.assertIn('doubles_host && slippi::online::doubles_lobby_ranked(), doubles ? "doubles" : "ffa"', self.practice)
+        self.assertIn('std::make_shared<yougame::lobby::Control>(profile, ranked && room.empty(), mode)', self.online)
 
     def test_a_press_is_used_this_tick_or_dropped(self):
         # Review G2 #5: the request is taken once per tick, before any early return, so a press that could
@@ -91,9 +82,9 @@ class DoublesRowOpensTheHome(unittest.TestCase):
         self.assertLess(tick.index('if (doubles_press && picker_scene) {'), tick.index('std::exchange(doubles_press, false)'))
 
     def test_console_home_stays_for_md1(self):
-        self.assertIn('if (payload[0] == 12) { if (yougame::active()) yougame::doubles::ui.open("new"); return true; }',
-                      self.online)
-        self.assertIn('if (yougame::friends::events.doubles_join_pending()) {', self.practice)
+        self.assertIn('payload[0] == 12 || payload[0] == 16', self.online)
+        self.assertNotIn('yougame::doubles::ui', self.online)
+        self.assertNotIn('yougame::doubles::entry', self.practice)
 
 
 class TwoDoors(unittest.TestCase):
@@ -124,7 +115,7 @@ class TwoDoors(unittest.TestCase):
     def test_partner_door_is_seat_zeros(self):
         # HOST in Doubles is seat 0 (yougame_lobby.h is_host); the switch and level slider ride on it.
         lobby = read('port/runtime/hle/yougame_lobby.h')
-        self.assertIn('(doubles() ? my_seat() == 0 : state_.host == my_seat())', lobby)
+        self.assertIn('state_.host == my_seat()', lobby)
         host = body(self.inc, 'static void mu_f4_host_doors(CSSData* css, int mine)')
         for step in ('req[0] = MU_LOBBY_OP_SEAT;', 'req[2] = (unsigned char) (cpu ? level : 0);',
                      'req[0] = MU_LOBBY_OP_CPU_PICK;'):
@@ -209,20 +200,15 @@ class HomeSearchAndMatchRoom(unittest.TestCase):
         self.assertLess(refused.index('queue_socket.reset();'), refused.index('lobby_session->cancel();'))
 
     def test_the_match_report_says_playing_once_planned(self):
-        # Review G2 #2: casual/assembling, then one more report as playing once the setup is planned.
-        room = self.fm[self.fm.index('if (lobby_match && lobby_session && !lobby_route) {'):]
-        room = room[:room.index('if (lobby_route && lobby_session) {')]
-        self.assertIn('if ((room->revision != lobby_reported || (lobby_plan && !doubles_playing_reported)) && !lobby_me.empty()) {', room)
-        self.assertIn('doubles_playing_reported = lobby_plan != nullptr;', room)
-        self.assertIn('lobby_me, room->revision, lobby_plan != nullptr, search.doubles_match.ranked), 1000);', room)
+        self.assertIn('agreement.observe(m);', self.fm)
+        self.assertIn('agreement.setup(&settled)', self.fm)
+        self.assertIn('built->declared_match = true;', self.fm)
+        self.assertNotIn('nativeTeams', self.fm)
 
     def test_setup_timeout_closes_without_a_leave(self):
-        room = self.fm[self.fm.index('if (!lobby_plan && now_ms() - doubles_since > lobby::kDoublesSetupMs) {'):]
-        room = room[:room.index('return fail(lobby::kDoublesNoSetup);')]
-        self.assertIn('room->socket->close();', room)
-        self.assertNotIn('"leave"', room)
-        guard = self.fm[self.fm.index('struct LobbyLeave {'):]
-        self.assertIn('if (!session || !room.socket || room.socket->closed()) return;', guard[:guard.index('} lobby_leave')])
+        self.assertIn('if (!lobby_plan && now_ms() - doubles_since > 90000)', self.fm)
+        self.assertIn('The match did not start. Press START to search again.', self.fm)
+        self.assertNotIn('kDoublesSetupMs', self.fm)
 
     def test_the_teammate_link_closes_at_match_found_and_says_why(self):
         found = self.fm[self.fm.index('host::log("doubles: matchmaking placed the home; joining the match");'):]

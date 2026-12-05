@@ -35,7 +35,7 @@ class LinksFlagWiring(unittest.TestCase):
                       self.find)
         for sent in ("ticket = ticket_bridge(request, 30000);", "return ticket_bridge(request, (int)std::min<uint64_t>(3000, until - now));",
                      "const json qt = ticket_bridge(queue_request, 15000);", "auto answer = ticket_bridge(q, ms);",
-                     "ticket = ticket_bridge(doubles_home ? friends::doubles_hold(lobby_key) : friends::lobby_hold(lobby_key), 30000);"):
+                     "ticket = ticket_bridge(friends::lobby_v2_hold(lobby_key, visibility, home, mode), 30000);"):
             self.assertIn(sent, self.find)
         # No ticket request leaves the search without it (the plain bridge calls left are directOpen/Close/Attach).
         self.assertIsNone(re.search(r"(?<![_a-z])bridge\((request, |queue_request, |doubles_home \? )", self.find))
@@ -43,8 +43,7 @@ class LinksFlagWiring(unittest.TestCase):
         self.assertIn("auto answer = ticket_bridge(q, ms);", picker[:picker.index("cancelled,")])
 
     def test_console_tickets_never_carry_it(self):
-        for path in ("port/runtime/hle/yougame_console_link.cpp", "port/runtime/hle/yougame_friends.h",
-                     "port/runtime/hle/yougame_doubles.h"):
+        for path in ("port/runtime/hle/yougame_console_link.cpp", "port/runtime/hle/yougame_friends.h"):
             self.assertNotIn("links_flag", read(path), path)
 
 

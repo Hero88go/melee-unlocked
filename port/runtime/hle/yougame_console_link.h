@@ -68,10 +68,6 @@ struct SessionIO {
   css_join::Begin css_begin;
   std::function<void()> css_relaunch;
   std::function<void()> css_adopted;
-#ifdef MELEE_DOUBLES
-  bool doubles = false;
-  std::function<void(const std::string&)> doubles_home; // authoritative invite profile, before ordinary Friends setup
-#endif
   bool friends_lobby = false; // Human Friends waits in local CSS without a seat deadline/START gate.
   bool handoff_join = false; // Only Friends entry opts in; defaults preserve all other callers.
   handoff_join::Info handoff_info;

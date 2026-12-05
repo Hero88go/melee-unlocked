@@ -6452,25 +6452,6 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       ImGui::PopTextWrapPos();
       ImGui::End();
     }
-#ifdef MELEE_DOUBLES
-    // The Doubles home's own box, larger than the pill and over the picture's middle: what is happening,
-    // then what each button does. While it shows, the home owns the pads, so it hides nothing playable.
-    if (const auto doubles_line = yougame::doubles::ui.shown(now, slippi::online::is_online_match());
-        !doubles_line.empty()) {
-      const float picture = std::min(screen.y, screen.x / std::max(0.1f, g_overlay_game_aspect));
-      const float font = std::max(12.0f, picture * 0.042f);
-      ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.5f + picture * 0.12f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-      ImGui::SetNextWindowBgAlpha(0.88f);
-      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(font * 0.9f, font * 0.6f));
-      ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, font * 0.4f);
-      ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * font / ImGui::GetFontSize());
-      ImGui::Begin("##yougame_doubles_home", nullptr, passive_flags);
-      ImGui::TextUnformatted(doubles_line.c_str());
-      ImGui::End();
-      ImGui::PopFont();
-      ImGui::PopStyleVar(2);
-    }
-#endif
     // Online menu/CSS visibility alone must not create an empty or version-only pill.
     // The room's paused line (a lone standalone seat, a test build's pool) replaces a YouGame-only search
     // line, plain "searching" included; "Searching Slippi + YouGame" keeps its own line (Slippi may still find one).

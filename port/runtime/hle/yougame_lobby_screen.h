@@ -17,7 +17,7 @@ inline unsigned block_hint(const Control::View& v, bool armed) {
   if (v.unsupported) return MU_LOBBY_HINT_UNSUPPORTED;
   if (!v.known || v.my_seat < 0) return MU_LOBBY_HINT_OPENING;
   if (v.started) return MU_LOBBY_HINT_STARTING;
-  if (v.profile == Profile::Doubles) {
+  if (v.mode == "doubles") {
     // Either player starts the search; an open seat (seat 1 for the host, seat 0 for a guest left alone when
     // the host left) means Rooms finds the partner too.
     switch (v.start) {
@@ -130,7 +130,7 @@ inline MuLobbyView screen_view(const Control::View& v, const ScreenFlags& f) {
   out.flags = (f.armed ? MU_LOBBY_F_ARMED : 0) | (v.known ? MU_LOBBY_F_KNOWN : 0) | (v.host ? MU_LOBBY_F_HOST : 0) |
               (v.started ? MU_LOBBY_F_STARTED : 0) | (v.unsupported ? MU_LOBBY_F_UNSUPPORTED : 0) |
               (f.inviting ? MU_LOBBY_F_INVITING : 0) | (f.guest ? MU_LOBBY_F_GUEST : 0);
-  const bool doubles = v.profile == Profile::Doubles;
+  const bool doubles = v.mode == "doubles";
   // A closed room's last state can't keep it searching either: Rooms never sends the search's end once the
   // room is gone, and the select takes the player's whole pad while it searches (mu_lobby_pads, its B a
   // cancel the closed lobby refuses), so "Lobby closed. Hold B to exit" could not be left (11-18).

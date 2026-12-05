@@ -27,7 +27,6 @@
 #include "yougame_ranked.h"
 #include "yougame_friends.h"
 #include "yougame_friends_lobby.h"
-#include "yougame_doubles.h"
 #include "yougame_slippi_link.h"
 #include <atomic>
 #include <future>
@@ -363,7 +362,8 @@ bool g_arena_ffa_next = false;   // the next search is an arena free-for-all (ar
 // two drops in a row with the same reason both show.
 struct FriendsLobby {
   bool armed = false, guest = false, closed = false, dropped = false;
-  yougame::lobby::Profile profile = yougame::lobby::Profile::FriendsV2;   // Doubles: the 2-seat home (G2)
+  yougame::lobby::Profile profile = yougame::lobby::Profile::FriendsV2;
+  std::string mode = "ffa";   // Doubles: the 2-seat home (G2)
   std::string room, note;
   uint8_t note_seq = 0;
   std::shared_ptr<yougame::lobby::Control> control;
@@ -383,14 +383,6 @@ std::array<uint8_t, MU_LOBBY_CHARS> g_lobby_costumes = [] {
   for (unsigned i = 0; i < MU_LOBBY_CHARS; ++i) n[i] = (uint8_t)mu_lobby_costumes_melee(i);
   return n;
 }();
-#ifdef MELEE_DOUBLES
-// YouGame Doubles on the 4-peer Teams client: the Doubles home's match room is this Teams search's room
-// (yougame_doubles_teams.h). Games started in it, so later games mix their index into the stage.
-uint32_t g_doubles_games = 0;
-bool doubles_route() {
-  return yougame::doubles_teams::match_search((int)g_last_search.mode, !g_last_search.friend_room.empty());
-}
-#endif
 yougame::slippi_linking::Flow g_slippi_link(yougame::slippi_linking::presentation);
 uint32_t g_link_scene = 0;
 bool g_link_menu = false;
@@ -1188,12 +1180,6 @@ void handle_online_inputs(const uint8_t* payload, uint32_t size, std::vector<uin
     // Repeated frame 1 polls are deduplicated by the host worker's atomic edge counter.
     if (!is_disconnected()) yougame::online_match_state(true);
     if (!g_summary.active && !is_disconnected()) {
-#ifdef MELEE_DOUBLES
-      if (doubles_route()) {
-        ++g_doubles_games;   // all four start each game together
-        yougame::doubles::ui.teams_game();   // the home's match has begun for this seat
-      }
-#endif
       g_summary.begin((int)g_last_search.mode, yougame::active() &&
           !g_last_search.friend_room.empty());
       yg_enet_mirror_active(1);
@@ -1438,6 +1424,14 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
   if (search.mode == Matchmaking::DIRECT && g_direct_entry.at && time_ms() - g_direct_entry.at < 5000)
     sj = std::move(g_direct_entry.sjis);
   g_direct_entry = {};
+  if (yougame::session() && search.mode == Matchmaking::TEAMS && !sj.empty() && friend_room.empty()) {
+    std::string folded, room;
+    if (!yougame::friends::direct_code_from_game(sj, &folded) || !yougame::friends::team_room_code(folded, &room)) {
+      g_forced_error = yougame::friends::kTeamCodeError; return;
+    }
+    arm_friends_lobby(room, yougame::lobby::Profile::FriendsV2, false, "teams"); return;
+  }
+
   const ArenaNext arena = std::move(g_arena_next);
   g_arena_next = ArenaNext{};
   search.arena_ffa = g_arena_ffa_next || arena.ffa;
@@ -1645,12 +1639,9 @@ void handle_name_entry_load(const uint8_t* payload, std::vector<uint8_t>& q) {
 // The CSS toggle is left visible; room teams own both the outgoing selection and match.
 // Also used on first connection, since a character may have been locked before matchmaking.
 // Doubles keeps the toggle's value: there the room owns the pairs and team_id is the colour the player
-// chose (doubles_teams::team_colors), which the Teams select starts on the room team's.
+// chose (lobby::doubles_colors), which the Teams select starts on the room team's.
 bool lock_room_team_selection() {
   if (!yougame::session() || g_last_search.mode != Matchmaking::TEAMS || !g_matchmaking) return false;
-#ifdef MELEE_DOUBLES
-  if (doubles_route()) return false;
-#endif
   const int team = yougame::seat_team(g_matchmaking->LocalPlayerIndex());
   if (team < 0) return false;
   const bool changed = g_local_selections.team_id != team;
@@ -2323,17 +2314,6 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
       stage_id = static_cast<uint16_t>(Matchmaking::local_peer.test_stage);
       host::log("slippi: local regression match stage %u", stage_id);
     }
-#ifdef MELEE_DOUBLES
-    // Doubles v1 has no stage select: every seat locks in random, and the match's seed (its start's, else
-    // the room's) picks a legal doubles stage (no Fountain of Dreams), the same on all four.
-    const bool doubles = doubles_route();
-    yougame::DoublesRoom doubles_room;
-    if (doubles) {
-      doubles_room = yougame::doubles_room();
-      stage_id = yougame::doubles_teams::stage(doubles_room.seed, g_doubles_games);
-      alt_stage_mode = 0;
-    }
-#endif
     // A selection can arrive marked "stage picked" with stage 0, which is no stage (B-528: game 3 of a set; the stage
     // load found no music for it and stopped at ground.c). Both games then take the same legal stage, chosen by the
     // rng offset both sides already agree on, instead of starting a match on nothing.
@@ -2413,35 +2393,6 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     room_teams.fill(-1);
     std::array<int, 2> team_color{{0, 1}};   // Doubles: the colour each room team wears (team_colors)
     bool room_teams_known = teams && yougame::session();
-#ifdef MELEE_DOUBLES
-    if (doubles) {
-      // The room owns the teams (its start's, else its seats'). A room that named none, a peer whose 0x82
-      // says otherwise, or a roster whose seats sit in other slots is not this room's match: refuse to
-      // start, on screen.
-      std::array<int, 4> room_team{{-1, -1, -1, -1}}, sent{{-1, -1, -1, -1}};
-      unsigned present = 0;
-      for (auto* s : ordered) {
-        if (!s->is_character_selected || s->player_idx >= 4) continue;
-        present |= 1u << s->player_idx;
-        room_team[s->player_idx] = doubles_room.team[s->player_idx];
-        sent[s->player_idx] = s->team_id;
-      }
-      const char* refusal = !doubles_room.open ? yougame::doubles_teams::kTeamMismatch
-          : doubles_room.refusal ? doubles_room.refusal
-          : !doubles_room.consistent ? yougame::doubles_teams::kTeamMismatch
-          : yougame::doubles_teams::team_conflict(room_team, sent, present);
-      if (refusal) {
-        if (doubles_room.refusal) host::log("doubles: the room named no teams; not starting");
-        else host::log("doubles: teams disagree with the room (sent %d %d %d %d); not starting", sent[0], sent[1], sent[2], sent[3]);
-        cleanup_connection();
-        g_forced_error = refusal;
-        prepare_online_match_state(q); return;
-      }
-      for (int i = 0; i < 4; ++i) room_teams[i] = room_team[i];
-      room_teams_known = true;
-      team_color = yougame::doubles_teams::team_colors(room_team, sent, present);
-    } else
-#endif
     if (room_teams_known) for (auto* s : ordered) {
       if (!s->is_character_selected) continue;
       const int team = yougame::seat_team(s->player_idx);
@@ -2478,9 +2429,6 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
       uint8_t team = teams ? s->team_id : 0;
       if (room_teams_known) team = (uint8_t)room_teams[s->player_idx];
       else if (teams && all_same_team) team = team_assign[s->player_idx];
-#ifdef MELEE_DOUBLES
-      if (doubles) team = (uint8_t)team_color[room_teams[s->player_idx]];   // checked 0 or 1 above
-#endif
       block[0x60 + s->player_idx * 0x24] = s->character_id;
       block[0x63 + s->player_idx * 0x24] = s->character_color;
       // Direct against Slippi Dolphin plays the retail game (build_verdict), but the select showed the
@@ -2539,10 +2487,6 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
       static std::string last_setup;
       if (last_setup != setup) { last_setup = setup; host::log("slippi: match setup %s", setup); }
       for (int i = 0; i < 4; ++i) g_game_facts.teams[i] = teams ? block[0x69 + i * 0x24] : -1;
-#ifdef MELEE_DOUBLES
-      // The result names the room's teams, not the colours they wore (room_team_outcome compares them).
-      if (doubles) for (int i = 0; i < 4; ++i) g_game_facts.teams[i] = room_teams[i];
-#endif
       g_game_facts.stage = stage_id;
       g_game_facts.rng = rng_offset;
       g_game_facts.characters[0] = block[0x60];
@@ -3515,7 +3459,7 @@ bool doubles_lobby_ranked() { return g_doubles_lobby_ranked.load(); }
 void set_doubles_lobby_ranked(bool ranked) { g_doubles_lobby_ranked = ranked; }
 
 void arm_friends_lobby(const std::string& room) { arm_friends_lobby(room, yougame::lobby::Profile::FriendsV2); }
-void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked) {
+void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked, const std::string& mode) {
   auto& lobby = g_friends_lobby;
   if (lobby.invite_stop) lobby.invite_stop->store(true);
   lobby = FriendsLobby{};
@@ -3523,10 +3467,10 @@ void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile,
   lobby.armed = true;
   lobby.guest = !room.empty();
   lobby.room = room;
-  lobby.profile = profile;
+  lobby.profile = profile; lobby.mode = mode;
   // Only the player who opens a home chooses its queue; a guest takes the home's (Rooms' state says).
-  lobby.control = std::make_shared<yougame::lobby::Control>(profile, ranked && room.empty());
-  const bool doubles = profile == yougame::lobby::Profile::Doubles;
+  lobby.control = std::make_shared<yougame::lobby::Control>(profile, ranked && room.empty(), mode);
+  const bool doubles = mode == "doubles";
   host::log("%s: %s", doubles ? "doubles" : "friends lobby",
             lobby.guest ? (doubles ? "joining a friend's Doubles home" : "joining a friend's lobby")
                         : (doubles ? (lobby.control->ranked_choice() ? "opening a Ranked Doubles home" : "opening a Doubles home")
@@ -3947,7 +3891,6 @@ void init() {
   std::error_code ec;
   std::filesystem::create_directories(g_config.user_dir, ec);
   g_direct_codes = std::make_unique<DirectCodes>(g_config.user_dir + "/direct-codes.json");
-  yougame::set_doubles_fallback_file(g_config.user_dir + "/doubles-fallback-off");
   g_teams_codes = std::make_unique<DirectCodes>(g_config.user_dir + "/teams-codes.json");
   g_local_selections.Reset();
   Savestate::force_init = true;
@@ -4244,15 +4187,9 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
       host::log("friends lobby: a connection dropped before the match%s%s", lobby.closed ? "; the lobby closed" : "; back to the select",
                 lobby.note.empty() ? "" : (" (" + lobby.note + ")").c_str());
     }
-    if (op == MU_LOBBY_OP_READ && lobby.profile == lb::Profile::Doubles && !lobby.closed && yougame::take_doubles_fallback_close()) {
-      // The couch pair's fallback (yougame::take_doubles_fallback): the home closes; the main menu opens the Lobby.
-      ++lobby.note_seq;
-      lobby.note = "Finding a 2v2 in a public Lobby";
-      lobby.closed = true;
-      host::log("doubles: the home closes for the public 2v2 Lobby");
-    }
+    if (lobby.control && lobby.control->view().known) lobby.mode = lobby.control->view().mode;
     bool failed = lobby.armed && g_matchmaking && g_matchmaking->GetMatchmakeState() == Matchmaking::ERROR_ENCOUNTERED;
-    if (op == MU_LOBBY_OP_READ && failed && lobby.profile == lb::Profile::Doubles && !lobby.closed && yougame::lobby_parked()) {
+    if (op == MU_LOBBY_OP_READ && failed && !lobby.closed && yougame::lobby_parked()) {
       // The Doubles match room failed before its setup (a player never came, the queue closed, the setup
       // timed out): the home stayed parked (close_room keeps it for a match room), so take it back and say
       // why; Start searches again.
@@ -4263,7 +4200,7 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
       if (failed) lobby.closed = true;
       host::log("doubles: the match fell through before it started%s", failed ? "; the home closed" : "; back to the home");
     }
-    if (failed && lobby.profile == lb::Profile::Doubles && lobby.note.empty() && !g_forced_error.empty() && !yougame::lobby_parked()) {
+    if (failed && lobby.mode == "doubles" && lobby.note.empty() && !g_forced_error.empty() && !yougame::lobby_parked()) {
       // The home itself never opened (YouGame refused its ticket): the select says why on its red line, short
       // enough to read there (about 30 letters); the whole reason is in the log. Before, it said "Waiting for
       // players" for good while START only buzzed (a player's 1.0.34 log, 11-27).
@@ -4319,7 +4256,7 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
     switch (op) {
 #if MU_SQUAD
       case MU_LOBBY_OP_SQUAD_ADMISSION: {
-        if ((lobby.profile != lb::Profile::Friends4 && lobby.profile != lb::Profile::FriendsV2) || g_squad_budget.size() != 64) break;
+        if (g_squad_budget.size() != 64) break;
         std::string over; bool mod = false;
         if (!squad_standards(nullptr, &over, &mod)) break;
         post([budget = g_squad_budget](lb::Session& s) { s.squad_admission(budget); });
@@ -4376,7 +4313,7 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
         break;
       }
       case MU_LOBBY_OP_CANCEL: {   // Doubles: stop the search (Rooms answers match_active once placed)
-        if (lobby.profile != lb::Profile::Doubles) break;
+        // A seated member can cancel any declared-mode search.
         // ...or take back the partner invite: the bridge closes the friend list (yougame_link.cpp bridge()).
         if (lobby.inviting->load() && lobby.invite_stop) lobby.invite_stop->store(true);
         post([](lb::Session& s) { s.cancel(); });
@@ -4395,15 +4332,13 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
       case MU_LOBBY_OP_INVITE: {
         const std::string room = lobby.control->view().room;
         if (room.empty() || lobby.inviting->load() ||
-            (lobby.profile == lb::Profile::Doubles && lobby.control->view().state.seats[1].kind != lb::Kind::Open)) break;
+            (lobby.mode == "doubles" && lobby.control->view().state.seats[1].kind != lb::Kind::Open)) break;
         lobby.inviting->store(true);
         lobby.invite_stop = std::make_shared<std::atomic<bool>>(false);
-        const bool doubles = lobby.profile == lb::Profile::Doubles;   // the picker's invite names the Doubles home
         const int seats = lobby.control->view().state.size;           // a six-seat room invites up to five
-        std::thread([room, doubles, seats, inviting = lobby.inviting, stop = lobby.invite_stop, none = lobby.invite_no_picker] {
+        std::thread([room, seats, inviting = lobby.inviting, stop = lobby.invite_stop, none = lobby.invite_no_picker] {
           try {
-            if (doubles) yougame::doubles_invite(room, [stop] { return stop->load(); });
-            else yougame::lobby_invite(room, [stop] { return stop->load(); }, seats);
+            yougame::lobby_invite(room, [stop] { return stop->load(); }, seats);
           } catch (const std::exception& e) {   // logged there
             if (std::string(e.what()) == "Enter a connect code") none->store(true);
           } catch (...) {}
@@ -4525,24 +4460,6 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
     case CMD_GET_MATCH_STATE: prepare_online_match_state(q); return true;
     case CMD_FIND_OPPONENT:
       g_unranked_opponent_left = g_unranked_left_in_game = false;   // a new search: the last leave is old news
-#ifdef MELEE_DOUBLES
-      // The Doubles CSS's search (mu_slippi_css.c): no code, it joins the home's match room.
-      if (payload[0] == Matchmaking::TEAMS && yougame::active()) {
-        // A room plays one match: after its result the select never searches it again (the home re-queues).
-        if (yougame::doubles::ui.teams_over()) {
-          host::log("doubles: the match is over; not searching its room again");
-          return true;
-        }
-        const std::string room = yougame::doubles::ui.teams_search_room();
-        if (!room.empty()) {
-          host::log("doubles: joining the match room on the 4-peer Teams client");
-          g_doubles_games = 0;
-          uint8_t find[19] = {};   // no connect code: whatever the name entry last held is not this search's
-          find[0] = payload[0];
-          start_find_match(find, room); return true;
-        }
-      }
-#endif
       if (yougame::unranked::keep_css(yougame::active(), payload[0]))
         host::log("yougame: new search (Start)");
       start_find_match(payload); return true;
@@ -4699,23 +4616,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
     case CMD_YOUGAME_FRIENDS_MENU:
       // Query only: the menu checks the local app-granted Slippi account before entry.
       // Do not publish Friends state, wait for identity, or contact either service.
-#ifdef MELEE_DOUBLES
-      if (payload[0] == 12) { if (yougame::active()) yougame::doubles::ui.open("new"); return true; }
-      if (payload[0] == 14) { // the home's match: open the Teams character select once, with this seat's team
-        const bool idle = yougame::session() && session_mode() < 0;   // the app, or a YouGame row under the launcher
-        const auto entry = yougame::doubles::ui.take_teams_entry(idle);
-        if (entry[0]) host::log("doubles: opening the Teams character select (team %d)", entry[1] == 0xFF ? -1 : entry[1]);
-        q.assign(entry.begin(), entry.end());
-        return true;
-      }
-      if (payload[0] == 13) { // the Doubles home is on screen: the menu puts its cursor on Doubles
-        std::lock_guard<std::mutex> lock(yougame::doubles::ui.mutex);
-        const auto& ui = yougame::doubles::ui;
-        q.assign(1, yougame::session() && ui.active && ui.foreground && !ui.playing ? 1 : 0);
-        return true;
-      }
-#endif
-      if (payload[0] == 16 || payload[0] == 17) { // the Doubles row (G2): open the 2-seat Doubles home's select (native_practice arms it)
+      if (payload[0] == 12 || payload[0] == 16 || payload[0] == 17) { // the Doubles row (G2): open the 2-seat Doubles home's select (native_practice arms it)
         // 17: the row's slider says Ranked Doubles. Stored before the request so its taker reads this press's choice.
         if (yougame::session()) { g_doubles_lobby_ranked = payload[0] == 17; g_doubles_lobby_request = true; }
         return true;

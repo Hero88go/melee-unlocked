@@ -106,7 +106,6 @@
 #include "yougame_memcard.h"
 #include "yougame_console_engine.h"
 #include "yougame_console_entry.h"
-#include "yougame_doubles.h"
 #include "yougame_friends_lobby.h"
 #ifdef YOUGAME_AGENT_TEST_HOOK
 #include "yougame_agent_fight.h"
@@ -171,15 +170,9 @@ yougame::console::Pads console_hardware() {
   // Its UI snapshot skips ordinary Friends input; restore Z/B only after lockstep ends.
   if (!yougame::console::console_active()) for (int port = 0; port < 4; ++port) {
     if (
-#ifdef MELEE_DOUBLES
-        yougame::doubles::ui.poll(port,raw[port].err == 0 && !host::window_input_captured(),raw[port].button) ||
-#endif
         yougame::console::entry.poll(port,raw[port].err == 0 && !host::window_input_captured(),raw[port].button)) {
       const auto err = raw[port].err; raw[port] = {}; raw[port].err = err;
     }
-#ifdef MELEE_DOUBLES
-    else raw[port].button &= static_cast<uint16_t>(~yougame::doubles::ui.carried_over(port));
-#endif
   }
 #ifdef YOUGAME_AGENT_TEST_HOOK
   host::input_console_script(raw,yougame::console::console_engine().config().my_port);
@@ -302,17 +295,9 @@ struct CssOriginRuntime {
   uint64_t fresh_hash = 0;
 #endif
 } g_css_origin;
-#ifdef MELEE_DOUBLES
-CssOriginRuntime g_doubles_origin;
-#endif
 bool g_origin_card_readonly = false;
 void origin_mount_card(const std::vector<uint8_t>& bytes);
 int css_origin_tick();
-#ifdef MELEE_DOUBLES
-int doubles_tick();
-int doubles_checkpoint();
-std::shared_ptr<yougame::doubles::Launch> g_doubles_launch;
-#endif
 int css_join_tick();
 int32_t h_console_origin(int32_t operation);
 unsigned g_handoff_disc_depth = 0;
@@ -1755,9 +1740,6 @@ int32_t h_console_has_save() {
 }
 int32_t h_console_frame_begin() {
   try {
-#ifdef MELEE_DOUBLES
-    if (doubles_tick()==-51) return -51;
-#endif
     if (css_join_tick() == -50) return -50;
     if (css_origin_tick() == -50) return -50; // return to C before discarding its old scene stack
     if (yougame::console::friends_handoff_join_enabled()) {
@@ -3062,19 +3044,6 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
   // Console capture/load bypass Slippi dispatch altogether. A failed load never resumes as if
   // it succeeded; the shim exits this session with an explicit epoch/body diagnostic.
   auto& console = yougame::console::console_engine();
-#ifdef MELEE_DOUBLES
-  if (command==0xE6 && payload_size==1 && payload[0]==11) {
-    if(response_size) *response_size=0;
-    if(!console.active() || !console.config().doubles || response_capacity<10) return 0;
-    const yougame::doubles::Rules rules;
-    response[0]=uint8_t(rules.stocks); response[1]=uint8_t(rules.minutes);
-    response[2]=uint8_t(rules.items); response[3]=uint8_t(rules.friendly_fire);
-    response[4]=uint8_t(console.config().doubles_stage>>8); response[5]=uint8_t(console.config().doubles_stage);
-    for(int i=0;i<4;++i) response[6+i]=uint8_t(console.config().doubles_teams[i]);
-    if(response_size) *response_size=10;
-    return 0;
-  }
-#endif
   if (command == 0xE6 && payload_size == 1 && payload[0] == 10) {
     if (response_size) *response_size = 0;
     const auto pick = yougame::friends::css_pick(console.config().settings_digest);
@@ -4483,9 +4452,6 @@ void css_origin_disarm() {
   // A failed capture/bookkeeping operation must also release logically freed boot blocks.
   for (const auto& a : g_css_origin.boot_allocations)
     if (!g_css_origin.live_allocations.count(a.first)
-#ifdef MELEE_DOUBLES
-        && !g_doubles_origin.boot_allocations.count(a.first)
-#endif
        ) std::free(a.first);
   g_css_origin = {};
   origin_end_card_session();
@@ -4493,9 +4459,6 @@ void css_origin_disarm() {
 
 int32_t h_console_origin(int32_t operation) {
   auto& run = g_css_origin;
-#ifdef MELEE_DOUBLES
-  if (operation==64) return doubles_checkpoint();
-#endif
   if (operation == 16) return yougame::console::css_join::locked.load(std::memory_order_acquire);
   if (operation == 32) return run.join_boot;
   if (operation == 0) {
@@ -4881,9 +4844,6 @@ int css_origin_tick() {
   return 0;
 }
 
-#ifdef MELEE_DOUBLES
-#include "doubles_boot.inc"
-#endif
 
 int32_t h_card_probe(int32_t chan, int32_t* mem_size, int32_t* sector_size) {
   if (card_slot_missing(chan)) return CARD_NOCARD;
@@ -5107,11 +5067,6 @@ void* h_native_alloc(uint32_t size) {
   return ptr;
 }
 void h_native_free(void* ptr) {
-#ifdef MELEE_DOUBLES
-  if(g_doubles_origin.boot_allocations.count(ptr)) {
-    g_css_origin.live_allocations.erase(ptr); return;
-  }
-#endif
   if (!g_css_origin.armed) { std::free(ptr); return; }
   g_css_origin.live_allocations.erase(ptr);
   if (!g_css_origin.boot_allocations.count(ptr)) std::free(ptr);
@@ -5923,22 +5878,6 @@ int32_t h_replay_stock_steal(int32_t frame, int32_t port) {
 }
 
 void h_replay_event(uint8_t command, const uint8_t* payload, uint32_t size) {
-#ifdef MELEE_DOUBLES
-  if (command==0x39 && !g_replaying) {
-    const auto& c=yougame::console::console_engine().config();
-    static std::string reported;
-    if (c.doubles && reported!=c.session_id) {
-      reported=c.session_id;
-      int best[2]={255,255};
-      if(size>=6) for(int port=0;port<4;++port)
-        best[c.doubles_teams[port]]=std::min(best[c.doubles_teams[port]],int(payload[2+port]));
-      // Time, elimination or (every Doubles stock win) team elimination; anything else is no contest.
-      const bool invalid=size<6 || payload[0]<1 || payload[0]>3;
-      const bool draw=!invalid && best[0]==best[1];
-      yougame::doubles::report(c,best[1]<best[0]?1:0,draw,invalid);
-    }
-  }
-#endif
 #ifdef YOUGAME_AGENT_TEST_HOOK
   if (command == 0x36)
     g_agent_fight_match = !g_replaying && size >= 0x2F8 && (payload[0x1A3] == 0x08 || payload[0x2BD] != 0);
@@ -7059,9 +6998,6 @@ int run(void (*shutdown)(int)) {
   // A mismatch is a partly updated install (one report: a 0.8.95 program with an older library
   // left in place), so the stop says what to do; the start of the line is kept for grouping.
   if ((yougame::console::friends_handoff_join_enabled()
-#ifdef MELEE_DOUBLES
-       || true
-#endif
       ) && !g_console_boot && !g_replaying &&
       g_online_test_mode < 0 && !source_p2p::requested() && slippi::online::session_mode() < 0) {
     g_css_origin.card = console_host_save(); css_origin_arm();

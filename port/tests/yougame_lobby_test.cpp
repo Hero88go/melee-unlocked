@@ -24,8 +24,9 @@ static json seat_cpu(int s, int level, bool picked = false, int team = 0) {
   return j;
 }
 static json state(int64_t rev, int host, std::vector<json> seats, bool teams = false) {
+  while (seats.size() < 6) seats.push_back(seat_open((int)seats.size()));
   return {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "state"}, {"rev", rev}, {"host", host < 0 ? json() : json(host)},
-          {"seats", seats},
+          {"mode", "ffa"}, {"friends", friends_declaration_json()}, {"seats", seats},
           {"rules", {{"teams", teams}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
           {"setup", nullptr}};
 }
@@ -223,7 +224,7 @@ int main() {
     accepted_ack = ack[0]; accepted_ack["from"] = "conn-b";
     host.receive(accepted_ack);
     CHECK(host.can_start() == StartBlock::None && host.start(0));
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m-rules"}, {"seed", 5},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m-rules"}, {"seed", 5},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -476,7 +477,7 @@ int main() {
   {
     Session s(opts("a", false));
     s.receive(state(4, 0, {seat_human(0, "a", true), seat_cpu(1, 5, true), seat_open(2), seat_open(3)}));
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 99},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 99},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "cpu"}, {"id", "cpu:1"}, {"name", "CPU 2"}, {"char", 9}, {"color", 1}, {"team", 0}, {"level", 5}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -508,7 +509,7 @@ int main() {
   // ---- a refused setup: a guest ends that match in the room once; the host never sends it here ----
   {
     json st = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -542,7 +543,7 @@ int main() {
     Session s(opts("a", false));
     json st = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
     s.receive(st);
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -585,7 +586,7 @@ int main() {
     Session s(opts("a", false));
     json st = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
     s.receive(st);
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 0}, {"pause", false}}},
@@ -618,7 +619,7 @@ int main() {
     Session s(opts(host ? "a" : "b", false));
     json st = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
     s.receive(st);
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -652,7 +653,7 @@ int main() {
   // ---- the call-off survives a host who moves before frame 1, and a re-joined socket ----
   {
     json st = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -843,7 +844,7 @@ int main() {
     // A four-seat room: seats 4 and 5 are nobody's, as before.
     Session s(opts("a"));
     CHECK(s.receive(state(1, 0, {seat_human(0, "a"), seat_open(1), seat_open(2), seat_open(3)})));
-    CHECK(s.size() == kSeats && s.is_host());
+    CHECK(s.size() == kSeatsMax && s.is_host());
     CHECK(!s.set_cpu(4, 3) && !s.set_cpu(5, 3) && s.set_cpu(3, 3));
   }
   {

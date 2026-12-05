@@ -19,7 +19,7 @@ inline constexpr const char* compat_tag = YOUGAME_COMPAT_TAG;
 // state or its inputs, the ranked rules handshake. One N for Windows, Mac and Linux (a Mac-only change to online code
 // bumps it too), which forces all three to flip together. When unsure, bump: a needless bump costs one set flip, a
 // missed one is 88 vs 92. 1 = build 94. 2 = build 96: a Doubles 0x82 team_id is the player's team colour, and
-// the match maps the room's pairs to colours (lobby::doubles_colors, doubles_teams::team_colors).
+// the match maps the room's pairs to colours (lobby::doubles_colors).
 inline constexpr int kOnlineProtocol = 2;
 inline std::string online_version(const std::string& version) {
   return version + "-p" + std::to_string(kOnlineProtocol);

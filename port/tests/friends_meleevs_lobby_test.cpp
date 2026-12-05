@@ -59,7 +59,7 @@ int main() {
   const auto d = native_friends_declaration();
   const FriendsMode* m = find_friends_mode(d, kMeleeVsMode);
   CHECK(m && m->min_players == 4 && m->max_players == 4 && m->teams && !m->squad);
-  CHECK(friends_declaration_json()["modes"].size() == 3);
+  CHECK(friends_declaration_json()["modes"].size() == 6);
   CHECK(!rules_json(meleevs_rules()).count("meleevs"));
   CHECK(valid_outgoing(rules_frame(meleevs_rules(), 0, kMeleeVsMode), Profile::FriendsV2));
   { Rules both = meleevs_rules(); both.squad = true; CHECK(!mode_rules_ok(d, "squad", meleevs_rules()) && !mode_rules_ok(d, kMeleeVsMode, both)); }
@@ -79,8 +79,6 @@ int main() {
     CHECK(in.why || !plan(in.setup, "b", {}, {}, Profile::FriendsV2).ok); }   // 3 seats: Rooms' mode seats or ours
   { auto s = decode(frozen(), Profile::FriendsV2).setup; s.rules.teams = false;
     CHECK(plan(s, "b", {}, {}, Profile::FriendsV2).why == "meleevs_two_players"); }
-  { auto s = decode(frozen(), Profile::FriendsV2).setup;
-    CHECK(plan(s, "b", {}, {}, Profile::Friends4).why == "meleevs_unavailable"); }
 
   // The host's cycle: Normal > Teams > Squad Strike > MeleeVS > Normal (Squad Strike only with its admission).
   {

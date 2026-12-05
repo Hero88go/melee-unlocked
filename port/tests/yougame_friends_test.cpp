@@ -97,8 +97,8 @@ int main() {
     CHECK(search_code(3, "\x82\x6B\x82\x60\x82\x68\x82\x6D\x81\x94\x82\x54\x82\x4F\x82\x53", &code));
     CHECK(team_room_code(code, &room) && room == "mutlain504");
     const json expected_team = {
-      {"type", "mpTicket"}, {"players", 4}, {"mode", "teams"}, {"room", room}, {"ranked", false},
-      {"lobby", {{"version", 1}, {"minPlayers", 4}, {"maxLocalPlayers", 1}, {"compatibility", "mu-build"}}}
+      {"type", "mpTicket"}, {"players", 6}, {"mode", "teams"}, {"queue", "private"}, {"room", room}, {"ranked", false},
+      {"lobby", {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 2}, {"compatibility", "mu-build"}, {"friends", yougame::lobby::friends_declaration_json()}}}
     };
     CHECK(team_ticket("mu-build", room) == expected_team);
     CHECK(team_room_code("EC", &room) && room == "mutec0");
@@ -188,11 +188,11 @@ int main() {
   CHECK(own.take_join(true) == "Size6Room" && own.join_players() == 6 && !own.mismatch_reroutes("Size6Room"));
   CHECK(own.push({{"type","join"},{"room","Size0Room"}},15));
   CHECK(own.take_join(true) == "Size0Room" && own.join_players() == 0 && !own.join_doubles());   // bare: 1v1 first
-  CHECK(own.push({{"type","join"},{"room","CompatRoom"},{"compatibility","mu:friends-lobby-1"}},16));
+  CHECK(own.push({{"type","join"},{"room","CompatRoom"},{"compatibility","mu:friends-lobby-2"}},16));
   CHECK(own.take_join(true) == "CompatRoom" && own.join_players() == 4);
   CHECK(own.push({{"type","join"},{"room","OtherCompat"},{"compatibility","mu-0.9.105"}},17));
   CHECK(own.take_join(true) == "OtherCompat" && own.join_players() == 0);
-  CHECK(own.push({{"type","join"},{"room","Size2Room"},{"players",2},{"compatibility","friends-lobby-1"}},18));
+  CHECK(own.push({{"type","join"},{"room","Size2Room"},{"players",2},{"compatibility","friends-lobby-2"}},18));
   CHECK(own.take_join(true) == "Size2Room" && own.join_players() == 2);   // the page's size wins
   // The room decides lobby or 1v1: nothing heard is -1; a room the search joined the wrong way queues its
   // join again with its kind (even a room retired or tracked as current), and its kind stays known.
@@ -212,7 +212,7 @@ int main() {
   CHECK(own.take_join(true) == "Mm2Room" && !own.mismatch_reroutes("Mm2Room"));
   CHECK(own.push({{"type","join"},{"room","MmKeyRoom"},{"compatibility","mu-0.9.105"}},20));
   CHECK(own.take_join(true) == "MmKeyRoom" && own.join_players() == 0 && !own.mismatch_reroutes("MmKeyRoom"));
-  CHECK(own.push({{"type","join"},{"room","Mm4Room"},{"compatibility","mu:friends-lobby-1"}},21));
+  CHECK(own.push({{"type","join"},{"room","Mm4Room"},{"compatibility","mu:friends-lobby-2"}},21));
   CHECK(own.take_join(true) == "Mm4Room" && !own.mismatch_reroutes("Mm4Room"));
   CHECK(own.push({{"type","join"},{"room","MmBareRoom"}},22));
   CHECK(own.take_join(true) == "MmBareRoom" && own.mismatch_reroutes("MmBareRoom"));
@@ -290,12 +290,6 @@ int main() {
   six_seat_hello.hello({{"room","sixroom12345"},{"players",6}});
   CHECK(six_seat_hello.take_join(true)=="sixroom12345" && six_seat_hello.join_players()==6 &&
         !six_seat_hello.mismatch_reroutes("sixroom12345"));
-  LobbySeatAttempt refused_six;
-  CHECK(refused_six.asks_six());
-  refused_six.retry_with_four();
-  CHECK(!refused_six.asks_six());
-  LobbySeatAttempt next_room;
-  CHECK(next_room.asks_six());  // a prior room's fallback does not cap this invite
   Events running_launcher_invite;
   CHECK(running_launcher_invite.push({{"type","join"},{"room","m3abcd234567"},{"inviteMode","mu-launcher"}},100));
   CHECK(running_launcher_invite.take_join(true)=="m3abcd234567");

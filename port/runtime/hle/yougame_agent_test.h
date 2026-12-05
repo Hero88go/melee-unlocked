@@ -48,7 +48,6 @@
 #include "yougame_agent_pad_trace.h"
 #include "yougame_agent_keys.h"
 #include "yougame_agent_friends.h"
-#include "yougame_doubles.h"
 #include "yougame_agent_present.h"
 #include "yougame_box_present.h"
 #include "yougame_net_test.h"
@@ -132,9 +131,6 @@ struct Settings {
   bool open_settings_video = false;
   UiClick ui_click;
   nlohmann::json console_request;
-#ifdef MELEE_DOUBLES
-  std::string doubles_room; bool doubles_search=false; int doubles_humans=1;
-#endif
   Handoff handoff;
   bool friends_handoff_join = false; // Source-only opt-in; independent of gate-1 save/load.
   bool boot_match = false;           // Source-only, with match: VS straight from the main menu
@@ -779,14 +775,8 @@ inline Settings load(bool active, const char* data_dir, Engine engine = Engine::
       );
   out.agent_file = true;
 #ifdef YOUGAME_AGENT_TEST_HOOK
-#ifdef MELEE_DOUBLES
-  if (!out.doubles_room.empty()) doubles::ui.open(out.doubles_room,out.doubles_search,out.doubles_humans);
-#endif
   if (!out.console_request.is_null()) console::requests.push(out.console_request);
   const bool active_session =
-#ifdef MELEE_DOUBLES
-      !out.doubles_room.empty() ||
-#endif
 #if MU_SQUAD
       out.squad_lineup_set ||
 #endif

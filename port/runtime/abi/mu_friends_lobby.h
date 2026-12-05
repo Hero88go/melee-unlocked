@@ -7,7 +7,7 @@
  * A lobby match plays a setup the room froze, with CPUs and rules every machine builds on its own,
  * then compares by setup hash before frame 1. A peer without this bit (or without the setup hash)
  * would build another match without knowing it: it is refused, never played. The room's
- * compatibility key (friends-lobby-1) keeps such a build out of the room in the first place; this is
+ * compatibility key (friends-lobby-2) keeps such a build out of the room in the first place; this is
  * the second lock, on the peer link itself.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

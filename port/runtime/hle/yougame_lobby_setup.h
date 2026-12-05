@@ -16,7 +16,7 @@
 // on seats 2i and 2i+1 with pick.team i (matchmaking assigns the real team, whatever the home picked),
 // humans first then CPUs by port, CPUs "cpu:<seat>" named "CPU n", the fixed rules, input delay 2, and
 // the stage kDoublesStages[seed % 5] (or Rooms' old pair until it moves: friendly fire off with
-// kRandomStages[seed % 6]). plan(..., Profile::Doubles) holds a setup to exactly that.
+// kRandomStages[seed % 6]). The game agrees queued selections before play.
 #pragma once
 #include "yougame_lobby_wire.h"
 #if MU_SQUAD
@@ -75,6 +75,7 @@ struct PortSpec {
 };
 struct Plan {
   bool ok = false;
+  bool declared_match = false;
   std::string why;                      // for the log when !ok
   std::string match_id;
   uint32_t seed = 0;
@@ -112,7 +113,7 @@ inline Plan refuse(const char* why) { Plan p; p.why = why; return p; }
 // froze for this machine's own seat must be the one this machine has (Rooms compared every seat's
 // with each other; this compares them with what this game actually runs).
 inline Plan plan(const Setup& s, const std::string& me, const std::string& settings_digest = {},
-                 const std::string& card_digest = {}, Profile profile = Profile::Friends4, const std::string& squad_budget = {}) {
+                 const std::string& card_digest = {}, Profile profile = Profile::FriendsV2, const std::string& squad_budget = {}) {
   if (profile == Profile::FriendsV2) {
     const auto friends = native_friends_declaration();
     if (!mode_rules_ok(friends, s.mode, s.rules)) return refuse("mode rules");
@@ -140,7 +141,7 @@ inline Plan plan(const Setup& s, const std::string& me, const std::string& setti
 #if !MU_SQUAD
     return refuse("squad_capability");
 #else
-    if ((profile != Profile::Friends4 && profile != Profile::FriendsV2) || s.seats.size() != 2) return refuse("squad_two_players");
+    if (s.seats.size() != 2) return refuse("squad_two_players");
     if (s.rules.teams || s.rules.time || s.rules.stocks != 4) return refuse("squad_rules");
     if (s.squad_version != 3 || s.squad_budget.empty() || squad_budget.empty()) return refuse("squad_capability");
     if (s.squad_budget != squad_budget) return refuse("squad_budget");
@@ -158,18 +159,11 @@ inline Plan plan(const Setup& s, const std::string& me, const std::string& setti
 #endif
   }
   // A Friends room seats up to six (Triples); Doubles' match room always four.
-  const int seat_max = profile == Profile::Doubles ? kSeats : kSeatsMax;
+  const int seat_max = s.mode == "doubles" ? kSeats : kSeatsMax;
   if (s.seats.size() > size_t(seat_max)) return refuse("too many ports");
   if (s.seats.size() < 2) return refuse("fewer than 2 players");
-  if (profile == Profile::Doubles) {
-    if (s.seats.size() != (size_t)kSeats) return refuse("doubles needs 4 seats");
-    const bool new_rules = s.rules == doubles_rules();
-    if (!new_rules && s.rules != doubles_rules_old()) return refuse("doubles rules");
-    if (s.input_delay && s.input_delay != kInputDelayDefault) return refuse("doubles input delay");
-    if (s.stage != (new_rules ? kDoublesStages[s.seed % kDoublesStages.size()] : kRandomStages[s.seed % kRandomStages.size()]))
-      return refuse("doubles stage");
-    for (const auto& x : s.seats)
-      if (x.seat < 0 || x.seat >= kSeats || x.pick.team != x.seat / 2) return refuse("doubles team");
+  if (s.mode == "doubles") {
+    if (s.seats.size() != (size_t)kSeats || s.rules != doubles_rules()) return refuse("doubles rules or seats");
   }
   if (!stage_ok(s.stage)) return refuse("stage");
   if (!rules_ok(s.rules)) return refuse("rules");
@@ -181,12 +175,15 @@ inline Plan plan(const Setup& s, const std::string& me, const std::string& setti
   bool cpus = false;
   for (size_t i = 0; i < s.seats.size(); ++i) {
     const SetupSeat& x = s.seats[i];
-    if (profile == Profile::Doubles && i && x.kind == s.seats[i-1].kind && x.seat < s.seats[i-1].seat)
+    if (s.mode == "doubles" && i && x.kind == s.seats[i-1].kind && x.seat < s.seats[i-1].seat)
       return refuse("doubles seat order");
     if (x.port != (int)i) return refuse("ports not in order");
     if (x.seat < 0 || x.seat >= seat_max || (seen & (1u << x.seat))) return refuse("seat repeated");
     seen |= 1u << x.seat;
     if (x.kind == Kind::Cpu) {
+      const auto declaration = native_friends_declaration();
+      const auto* mode = find_friends_mode(declaration, s.mode);
+      if (mode && !mode->options.value("cpus", !mode->squad)) return refuse("mode cpus");
       if (x.local_index != 0 || !x.connection_id.empty()) return refuse("cpu connection");
       cpus = true;
       if (x.id != "cpu:" + std::to_string(x.seat)) return refuse("cpu id");
@@ -209,11 +206,10 @@ inline Plan plan(const Setup& s, const std::string& me, const std::string& setti
             owner.connection_id != x.connection_id || x.id != "couch:" + x.connection_id)
           return refuse("couch owner");
       } else if (x.local_index == 1) {
-        if (profile != Profile::Doubles || i == 0 || x.connection_id.empty() || x.settings_digest.empty() || x.card_digest.empty()) return refuse("local outside doubles or no owner");
+        if (i == 0 || x.connection_id.empty() || x.settings_digest.empty() || x.card_digest.empty()) return refuse("local outside doubles or no owner");
         const auto& owner = s.seats[i - 1];
         if (owner.kind != Kind::Human || owner.local_index != 0 || owner.connection_id != x.connection_id ||
-            x.seat != owner.seat + 1 || owner.seat % 2 || owner.pick.team != x.pick.team ||
-            x.id != "local:" + x.connection_id + ":1" ||
+            x.seat != owner.seat + 1 || owner.pick.team != x.pick.team ||
             x.settings_digest != owner.settings_digest || x.card_digest != owner.card_digest)
           return refuse("local owner or team");
       } else {
@@ -243,7 +239,7 @@ inline Plan plan(const Setup& s, const std::string& me, const std::string& setti
     out.settings_digest = x.settings_digest; out.card_digest = x.card_digest;
     p.ids.push_back(x.id);
   }
-  if (profile == Profile::Doubles && p.machines < 2) return refuse("doubles needs 2 machines");
+  if (s.mode == "doubles" && p.machines < 2) return refuse("doubles needs 2 machines");
   if (p.humans < 1) return refuse("no human");
   if (p.local_port < 0) return refuse("this player is not in the setup");
   if (s.rules.teams) {
@@ -265,7 +261,7 @@ inline Plan plan(const Setup& s, const std::string& me, const std::string& setti
   p.ports = (int)s.seats.size();
   p.input_delay = s.input_delay ? s.input_delay : kInputDelayDefault;
   p.frozen = s.frozen;
-  p.doubles = profile == Profile::Doubles;
+  p.doubles = s.mode == "doubles";
   return p;
 }
 
@@ -463,7 +459,8 @@ struct Outcome {
 // - Anything else (a No Contest after a disconnect in a bigger match, a desync, no result at all):
 //   void, with no ranking (Rooms refuses an empty one and settles a void neutral). Never an invented order.
 inline json finish_report(const Plan& p, const Outcome& o) {
-  const json head = {{"t", "finish"}, {"matchId", p.match_id}, {"setup", p.frozen}};
+  json head = {{"t", "finish"}, {"matchId", p.match_id}};
+  if (!p.declared_match) head["setup"] = p.frozen;
   json out = head;
   out["void"] = true;
   if (!p.ok || (int)p.ids.size() != p.ports || p.ports < 1 || p.ports > kSeatsMax) return out;
@@ -493,7 +490,22 @@ inline json finish_report(const Plan& p, const Outcome& o) {
     json ranking = json::array();
     for (int port : order) ranking.push_back(p.ids[port]);
     json r = head;
-    r["ranking"] = ranking;
+    if (p.declared_match) {
+      if (p.rules.teams) {
+        json teams = json::array(); std::set<int> seen;
+        for (int port : order) {
+          const int team = p.port[port].pick.team;
+          if (!seen.insert(team).second) continue;
+          json members = json::array();
+          for (int i : order) if (p.port[i].pick.team == team && p.port[i].kind == Kind::Human) members.push_back(p.ids[i]);
+          if (!members.empty()) teams.push_back(members);
+        }
+        r["teams"] = teams;
+      } else {
+        r["ranking"] = json::array();
+        for (int port : order) if (p.port[port].kind == Kind::Human) r["ranking"].push_back(p.ids[port]);
+      }
+    } else r["ranking"] = ranking;
     // Doubles: the winning team, by its own field (Rooms teamWinner reads detail.tw first: a CPU at the
     // top of the ranking has no connection to look up).
     if (p.doubles && !order.empty() && !((forfeit >> order[0]) & 1u)) r["detail"] = {{"tw", p.port[order[0]].pick.team}};
@@ -522,19 +534,16 @@ inline json finish_report(const Plan& p, const Outcome& o) {
   return out;
 }
 
-// The room's compatibility key for the lobby: "friends-lobby-1:" (the Doubles home: "doubles-lobby-1:",
-// the same length) ahead of the game's own key, inside the
+// The declared lobby marker precedes the game's own key, inside the
 // 64 characters the desktop app and the ticket route take. The game's key keeps its build identity at
 // its end (engine, mod, rules, tag) and truncates the version first; when the tag would push it past 64,
 // the version is replaced by a hash of itself (never cut: two versions that differ only at the end must
 // not share a room), and if even that is too long, the whole key by its hash. `make(version)` builds the
 // game's key for a version; empty when it can't.
-inline constexpr const char* kFriendsTag = "friends-lobby-1:";
 inline constexpr const char* kFriendsV2Tag = "friends-lobby-2:";
-inline constexpr const char* kDoublesTag = "doubles-lobby-1:";
-inline const char* tag_of(Profile p) { return p == Profile::Doubles ? kDoublesTag : p == Profile::FriendsV2 ? kFriendsV2Tag : kFriendsTag; }
+inline const char* tag_of(Profile) { return kFriendsV2Tag; }
 template <class Make>
-std::string compatibility(const std::string& version, Make make, Profile profile = Profile::Friends4) {
+std::string compatibility(const std::string& version, Make make, Profile profile = Profile::FriendsV2) {
   const std::string kTag = tag_of(profile);
   std::string key = make(version);
   if (key.empty()) return {};

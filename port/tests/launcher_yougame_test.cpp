@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "launcher_yougame.h"
 #include "launcher_yougame_app.h"
+#include "../runtime/hle/yougame_friends.h"
 #include <nlohmann/json.hpp>
 #include <cstdio>
 #include <cstdlib>
@@ -330,7 +331,7 @@ int main(int argc, char** argv) {
     const json sent2 = json::parse(f.last_ticket);
     CHECK(sent2["queue"] == "casual" && sent2["direct"] == "FRND#7" && sent2["after_match"] == "stay");
     const std::string friends_v2 = R"({"teams":3,"fighters":4,"modes":[{"id":"ffa","min":2,"max":6,"teams":true},{"id":"squad","min":2,"max":2,"teams":true,"squad":true}]})";
-    const json v2_ticket = call(f, post(std::string(R"({"type":"mpTicket","players":6,"mode":"singles","ranked":false,"room":"abcdefghjkmn","lobby":{"version":1,"minPlayers":2,"maxLocalPlayers":1,"compatibility":"friends-lobby-2:mu","friends":)") + friends_v2 + "}}"));
+    const json v2_ticket = call(f, post(std::string(R"({"type":"mpTicket","players":6,"ranked":false,"room":"abcdefghjkmn","lobby":{"version":1,"minPlayers":2,"maxLocalPlayers":1,"compatibility":"friends-lobby-2:mu","friends":)") + friends_v2 + "}}"));
     CHECK(v2_ticket["ok"] == true);
     const json sent_v2_ticket = json::parse(f.last_ticket);
     CHECK(sent_v2_ticket["players"] == 6 && sent_v2_ticket["lobby"]["friends"] == json::parse(friends_v2));
@@ -346,25 +347,21 @@ int main(int argc, char** argv) {
   {
     CHECK(new_room_code().size() == 12 && new_room_code() != new_room_code());
     for (char c : new_room_code()) CHECK((c >= 'a' && c <= 'z') || (c >= '2' && c <= '9'));
-    // This release is not on the page (the test build is 1.0.0). With no listing at all the launcher
-    // refuses and sends no ticket. When the page is handing out some other build, Doubles uses that
-    // record so the home can open before this release is listed.
-    const std::string before = f.last_ticket;
-    const json home = call(f, post(R"({"type":"mpFriend","hold":true,"players":2,"compatibility":"doubles-lobby-1:mu"})"));
-    if (home["ok"] == false) {
-      CHECK(home["error"].get<std::string>().find("opens once YouGame lists") != std::string::npos);
-      CHECK(f.last_ticket == before);
-    } else {
-      const json sent_home = json::parse(f.last_ticket);
-      CHECK(sent_home["mu_doubles"] == 1 && sent_home["teams_lobby"] == 1 && sent_home["players"] == 4);
-      CHECK(sent_home["native_build"].is_string() && !sent_home["native_build"].get<std::string>().empty());
+    const std::string compatibility = "friends-lobby-2:mu";
+    const auto hold = ::yougame::friends::lobby_v2_hold(compatibility, -1, {}, "doubles");
+    CHECK(call(f, post(hold.dump()))["ok"] == true);
+    auto sent = json::parse(f.last_ticket);
+    CHECK(sent["mode"] == "doubles" && sent["players"] == 6 && sent["queue"] == "private");
+    CHECK(sent["lobby"]["friends"] == ::yougame::lobby::friends_declaration_json() && !sent.count("public"));
+    for (bool ranked : {false, true}) {
+      const auto search = ::yougame::friends::search_ticket(compatibility, "doubles", ranked, "generation", 2, true, 1);
+      CHECK(call(f, post(search.dump()))["ok"] == true);
+      sent = json::parse(f.last_ticket);
+      for (const char* key : {"friends_mode", "party", "local_players", "game_seats", "queue"}) CHECK(sent[key] == search[key]);
+      CHECK(sent["lobby"] == search["lobby"] && sent["mode"] == "doubles");
     }
-    json sent;
-    const json lobby = call(f, post(R"({"type":"mpFriend","hold":true,"players":4,"compatibility":"friends-lobby-1:mu"})"));
-    CHECK(lobby["ok"] == true);
-    sent = json::parse(f.last_ticket);
-    CHECK(sent["mode"] == "singles" && !sent.count("teams_lobby") && sent["players"] == 4 && sent["queue"] == "private" &&
-          sent["lobby"]["minPlayers"] == 2);
+    CHECK(call(f, post(::yougame::friends::lobby_v2_ticket(compatibility, "abcdefghjkmn").dump()))["ok"] == true);
+    CHECK(!json::parse(f.last_ticket).count("mode"));
     const std::string friends_v2 = R"({"teams":3,"fighters":4,"modes":[{"id":"ffa","min":2,"max":6,"teams":true},{"id":"squad","min":2,"max":2,"teams":true,"squad":true}]})";
     const json v2_hold = call(f, post(std::string(R"({"type":"mpFriend","hold":true,"players":6,"compatibility":"friends-lobby-2:mu","public":false,"friends":)") + friends_v2 + "}"));
     CHECK(v2_hold["ok"] == true);

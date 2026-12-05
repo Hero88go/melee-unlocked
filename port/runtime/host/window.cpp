@@ -2705,21 +2705,12 @@ struct UiSnapshot {
         // when the menu does. With background input off an unfocused window reads as unplugged, so a
         // button held while focus comes back must be released first.
         if (
-#ifdef MELEE_DOUBLES
-            yougame::doubles::ui.poll(i, pads[i].err == 0 && home_input, menu_buttons) ||
-#endif
             yougame::console::entry.poll(i, pads[i].err == 0 && home_input, menu_buttons)) {
           const auto err = pads[i].err;
           pads[i] = {}; pads[i].err = err;
           g_ui_navigation_pads[i] = pads[i];
           menu_buttons = 0;
         } else {
-#ifdef MELEE_DOUBLES
-          if (const uint16_t carried = yougame::doubles::ui.carried_over(i)) {
-            pads[i].button &= static_cast<uint16_t>(~carried);
-            menu_buttons &= static_cast<uint16_t>(~carried);
-          }
-#endif
           yougame::friends::events.poll_pad(i, pads[i].err == 0, menu_buttons);  // the game's menu takes this A unfocused too
         }
       }

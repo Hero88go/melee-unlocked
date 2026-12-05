@@ -143,9 +143,10 @@ inline json team_ticket(const std::string& compatibility, const std::string& cod
     throw std::runtime_error(kTeamCodeError);
   for (char c : code)
     if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) throw std::runtime_error(kTeamCodeError);
-  return {{"type", "mpTicket"}, {"players", 4}, {"mode", "teams"},
+  return {{"type", "mpTicket"}, {"players", 6}, {"mode", "teams"}, {"queue", "private"},
           {"room", code}, {"ranked", false},
-          {"lobby", {{"version", 1}, {"minPlayers", 4}, {"maxLocalPlayers", 1}, {"compatibility", compatibility}}}};
+          {"lobby", {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 2}, {"compatibility", compatibility},
+                      {"friends", yougame::lobby::friends_declaration_json()}}}};
 }
 
 inline std::string text(const json& value, const char* key, size_t max) {
@@ -195,7 +196,7 @@ inline json ticket(const std::string& compatibility, const std::string& code) {
 // The 4-player Friends lobby (yougame_lobby.h). The host holds a room (the desktop app turns this into
 // the room's ticket, with a 12-character code), reports it with mpRoom, then invites up to three
 // friends at once; a guest joins the code its invite carries with lobby_ticket. The compatibility
-// key carries friends-lobby-1 (yougame_lobby_setup.h compatibility()), at most 64 characters.
+// key carries friends-lobby-2 (yougame_lobby_setup.h compatibility()), at most 64 characters.
 inline bool compatibility_chars(const std::string& c) {
   if (c.empty() || c.size() > 64) return false;
   for (unsigned char ch : c)
@@ -205,117 +206,27 @@ inline bool compatibility_chars(const std::string& c) {
 }
 inline bool lobby_compatibility(const std::string& c) {
   if (!compatibility_chars(c)) return false;
-  for (const std::string tag : {"friends-lobby-1", "friends-lobby-2"})
-    for (size_t at = c.find(tag); at != std::string::npos; at = c.find(tag, at + 1))
-      if ((at == 0 || c[at - 1] == ':') && (at + tag.size() == c.size() || c[at + tag.size()] == ':')) return true;
+  const std::string tag = "friends-lobby-2";
+  for (size_t at = c.find(tag); at != std::string::npos; at = c.find(tag, at + 1))
+    if ((at == 0 || c[at - 1] == ':') && (at + tag.size() == c.size() || c[at + tag.size()] == ':')) return true;
   return false;
 }
 inline bool lobby_v2_compatibility(const std::string& c) {
   static const std::string tag = "friends-lobby-2:";
   return compatibility_chars(c) && c.size() > tag.size() && c.compare(0, tag.size(), tag) == 0;
 }
-// The Doubles home (G2, rooms MU-DOUBLES-R2): every call's compatibility STARTS with doubles-lobby-1:
-// (the held adapter refuses a tail-only marker), the same key for the home, the queue and the match.
-inline bool doubles_compatibility(const std::string& c) {
-  static const std::string tag = "doubles-lobby-1:";
-  return compatibility_chars(c) && c.size() > tag.size() && c.compare(0, tag.size(), tag) == 0;
-}
-inline json doubles_lobby(const std::string& compatibility, int min_players) {
-  return {{"version", 1}, {"minPlayers", min_players}, {"maxLocalPlayers", 1}, {"compatibility", compatibility}};
-}
-// Hold this player's own 2-seat home (the desktop app makes it a private teams/teamsLobby:1 ticket).
-inline json doubles_hold(const std::string& compatibility) {
-  if (!doubles_compatibility(compatibility)) throw std::runtime_error("Invalid Doubles compatibility");
-  return {{"type", "mpFriend"}, {"hold", true}, {"players", 2}, {"compatibility", compatibility}};
-}
-// Invite one partner (Teams invites are single-friend: no multi).
-inline json doubles_invite(const std::string& code) {
-  if (room(json{{"room", code}}).empty()) throw std::runtime_error("Invalid YouGame friends room");
-  return {{"type", "mpFriend"}, {"mode", "teams"}, {"teamsLobby", 1}, {"room", code}, {"players", 2}};
-}
-// A partner joining the home its invite names (or this player's home again after a match).
-inline json doubles_home_ticket(const std::string& compatibility, const std::string& code) {
-  if (room(json{{"room", code}}).empty()) throw std::runtime_error("Invalid YouGame friends room");
-  if (!doubles_compatibility(compatibility)) throw std::runtime_error("Invalid Doubles compatibility");
-  return {{"type", "mpTicket"}, {"mode", "teams"}, {"teamsLobby", 1}, {"players", 2}, {"room", code},
-          {"ranked", false}, {"lobby", doubles_lobby(compatibility, 2)}};
-}
-// The home's search, one per human: the generation lobby.party.queueing names (partySearch), and for a
-// friend pair (n 2) the party that keeps them on one team. A CPU partner is never a local player: the
-// server reads that seat from the frozen home.
-inline constexpr int kLocalPartnerCapability = 1;
-// Ranked Doubles: the same tickets on the ranked queue (ranked true, queue "ranked"). A search with
-// Guest 1 keeps local_partner, so that seat is in the rated match (local:<connection>:1, this account's
-// rank). A search with no second controller drops it, as it always did.
-inline void doubles_ranked(json& t, bool queue, bool local_partner) {
-  t["ranked"] = true;
-  if (queue) t["queue"] = "ranked";
-  if (!local_partner) t.erase("local_partner");
-}
-inline json doubles_queue_ticket(const std::string& compatibility, const std::string& home, const std::string& generation,
-                                 int humans, bool ranked = false, bool local_partner = false) {
-  if (room(json{{"room", home}}).empty()) throw std::runtime_error("Invalid YouGame friends room");
-  if (!doubles_compatibility(compatibility)) throw std::runtime_error("Invalid Doubles compatibility");
-  if (generation.empty() || generation.size() > 128) throw std::runtime_error("Invalid Doubles search");
-  json t = {{"type", "mpTicket"}, {"mode", "teams"}, {"teamsLobby", 1}, {"ranked", false}, {"players", 4},
-            {"party_room", home}, {"partySearch", generation}, {"queue", "casual"},
-            {"local_partner", kLocalPartnerCapability}, {"lobby", doubles_lobby(compatibility, 4)}};
-  if (humans == 2) t["party"] = {{"id", generation}, {"n", 2}};
-  if (ranked) {
-    // Ranked is the site's four-player search profile, not a native Teams home ticket (production 12-03: with
-    // teamsLobby it was refused, bad_teams_lobby "Teams needs a native unranked home or four-player search
-    // profile"; without the home's search generation the home closed it, teams_generation). So it keeps the
-    // home's search (party_room, partySearch) and drops only the native-home marker.
-    t.erase("teamsLobby");
-    doubles_ranked(t, true, local_partner);
-    return t;
-  }
-  // The unranked search is the site's native Doubles ticket (native-teams.ts requires mu_doubles). Without it the
-  // site looks up an ordinary Teams home: unranked answered that the home changed, and ranked was refused
-  // (production 12-03: "bad_teams_lobby, Teams needs a native unranked home or four-player search profile").
-  t["mu_doubles"] = 1;
-  return t;
-}
-// Ranked Doubles alone: YouGame's public ranked 2v2 queue, a plain ranked ticket with no home in it (the web SDK's
-// party search sends the same: players, mode, ranked, lobby with one player per device).
-inline json doubles_ranked_solo_ticket(const std::string& compatibility) {
-  if (!doubles_compatibility(compatibility)) throw std::runtime_error("Invalid Doubles compatibility");
-  return {{"type", "mpTicket"}, {"mode", "teams"}, {"players", 4}, {"ranked", true}, {"queue", "ranked"},
-          {"lobby", doubles_lobby(compatibility, 4)}};
-}
-// The match room's admission, and its renewals (rooms MU-DOUBLES-R2-REPORT: "a freshly minted match-admission
-// ticket can also use normal Teams mode/teamsLobby, players 4, casual and the same min4/maxLocal1 lobby, with
-// no room or party fields"). The queue's own ticket names the home (party_room, partySearch, party), which a
-// renewal in the match room must not.
-inline json doubles_match_ticket(const std::string& compatibility, bool ranked = false, bool local_partner = false) {
-  if (!doubles_compatibility(compatibility)) throw std::runtime_error("Invalid Doubles compatibility");
-  json t = {{"type", "mpTicket"}, {"mode", "teams"}, {"teamsLobby", 1}, {"players", 4}, {"ranked", false},
-            {"local_partner", kLocalPartnerCapability}, {"lobby", doubles_lobby(compatibility, 4)}};
-  if (ranked) {
-    doubles_ranked(t, false, local_partner);
-    t.erase("teamsLobby");   // ranked is YouGame's public ranked 2v2 queue: a plain ranked ticket (sdk.js)
-  }
-  return t;
-}
 // Room kinds (Events::room_kind): what a joined room turned out to be. kRoomArena is only ever an invite's
 // own word (inviteMode "arena"): the arena's 8-seat room (slippi_arena.cpp under YouGame) is joined as itself,
 // never tried as another kind and never reached by a retry of one.
 inline constexpr int kRoom1v1 = 0, kRoomFriends4 = 1, kRoomDoubles = 2, kRoomArena = 3, kRoomLauncher = 4;
-// The launch invite the page hands over for a Teams invite (Player.tsx hello, /api/multiplayer/teams):
-// nativeTeamsInvite {v, room, mode:"teams", md?}. Without md it is a Teams home this build's Doubles select
-// may be (tried first; the room decides); md:1 is the legacy console Doubles path (MELEE_DOUBLES).
-inline bool doubles_hint(const json& invite) {
-  return invite.is_object() && invite.value("mode", json()) == "teams" && !invite.count("md");
-}
 // The kind an accepted invite opens, from the page's inviteMode (Player.tsx hello reply and join push, PR 2280):
 // "singles" (MU's 1v1 picker) kRoom1v1, "default" (an invite with no mode: MU's 4-player Friends lobby)
-// kRoomFriends4, "teams" (a Teams invite; its push also has teamsLobby:1) kRoomDoubles, "arena" (an invite into an
 // arena's room, players 8) kRoomArena. -1 when absent (not from an invite) or anything else (unknown): the older
 // hints (players, compatibility, Teams marks) then decide as before.
 inline int invite_mode_kind(const json& value) {
   if (!value.is_object() || !value.count("inviteMode") || !value["inviteMode"].is_string()) return -1;
   const auto& mode = value["inviteMode"].get_ref<const std::string&>();
-  return mode == "singles" ? kRoom1v1 : mode == "default" ? kRoomFriends4 : mode == "teams" ? kRoomDoubles
+  return mode == "singles" ? kRoom1v1 : mode == "default" ? kRoomFriends4 : (mode == "teams" || mode == "doubles") ? kRoomDoubles
        : mode == "arena" ? kRoomArena : mode == "mu-launcher" ? kRoomLauncher : -1;
 }
 // The arena's room under YouGame: one private room of kArenaSeats for the whole arena (Hero's room limit), keyed
@@ -343,74 +254,49 @@ inline json arena_invite(const std::string& code, bool multi) {
 // the site's words (invite_room_full), an update, YouGame not open.
 inline constexpr const char* kArenaOpenFailed = "Couldn't open the arena. Try again.";
 inline constexpr const char* kArenaInviteFailed = "Couldn't send the invite. Press Z to try again.";
-// The ticket route's refusals of a Doubles home ticket that mean "not a Doubles home for this build", not "gone"
-// (web/src/app/api/multiplayer/ticket/route.ts): teams_lobby_off 403 (Teams is off on this site), bad_teams_lobby
-// 400/403 (no Teams for this listing or room), teams_lobby_branch 409 (a test build without Teams). Since build 94
-// no ticket refusal tries another kind: find_match shows these words and goes back to the
-// menu like any other refusal; only the room's own kind refusal over the socket may reroute (mismatch_next).
-// teams_home 409 is never one: the route also answers it for a friend's home that is gone (teams_invite:1 with no
-// home), busy, full, blocked or on another remix, and a 1v1 try after it would make rooms open a fresh, empty
-// 1v1 room under the dead code. Its words show at once. An expired or missing room is never one either: rooms
-// answers those over the socket (host_gone 410, teams_home_expired / teams_invite_expired 409), and a Doubles
-// guest that lands alone in a home leaves (kRoomGone).
-inline bool doubles_kind_refusal(const std::string& code) {
-  return code == "teams_lobby_off" || code == "bad_teams_lobby" || code == "teams_lobby_branch";
-}
-// Six seats (Triples): the hold and the ticket also ask for "seats": 6 (the hold at its top, the ticket in
-// its lobby). A YouGame that seats six makes the room's Friends lobby six seats (its state then has six); one
-// that does not either leaves the key alone (the room stays four, as before) or refuses the request, and
-// the game then asks once more without it (yougame_link.cpp) and keeps to four for the rest of the run.
-inline constexpr int kLobbySeatsSix = 6;
-// Capacity fallback belongs to one ticket attempt. A refusal for one room must not change what a later
-// invite asks for in the same process.
-class LobbySeatAttempt {
- public:
-  bool asks_six() const { return six_; }
-  void retry_with_four() { six_ = false; }
- private:
-  bool six_ = true;
-};
-inline json lobby_hold(const std::string& compatibility, bool six = false, int visibility = -1) {
-  if (!lobby_compatibility(compatibility)) throw std::runtime_error("Invalid Friends lobby compatibility");
-  json q = {{"type", "mpFriend"}, {"hold", true}, {"players", 4}, {"compatibility", compatibility}};
-  if (six) q["seats"] = kLobbySeatsSix;
-  if (visibility == 0 || visibility == 1) q["public"] = visibility == 1;
-  return q;
-}
 // home: the player's own room code (friends_room_contract::home_room), asked of Melee Unlocked's launcher, which
 // picks a held room's code itself; empty under the app, whose hold picks its own.
-inline json lobby_v2_hold(const std::string& compatibility, int visibility = -1, const std::string& home = {}) {
+inline json lobby_v2_hold(const std::string& compatibility, int visibility = -1, const std::string& home = {}, const std::string& mode = "ffa") {
   if (!lobby_v2_compatibility(compatibility)) throw std::runtime_error("Invalid Friends v2 compatibility");
   json q = {{"type", "mpFriend"}, {"hold", true}, {"players", 6}, {"compatibility", compatibility},
-            {"friends", yougame::lobby::friends_declaration_json()}, {"public", visibility == 1}};
+            {"friends", yougame::lobby::friends_declaration_json()}, {"mode", mode}};
+  if (visibility == 0 || visibility == 1) q["public"] = visibility == 1;
   if (!room(json{{"room", home}}).empty()) q["room"] = home;
   return q;
 }
 // players: the room's seats (the picker offers that many less one).
-inline json lobby_invite(const std::string& code, int players = 4) {
+inline json lobby_invite(const std::string& code, int players = 6) {
   if (room(json{{"room", code}}).empty()) throw std::runtime_error("Invalid YouGame friends room");
-  return {{"type", "mpFriend"}, {"room", code}, {"players", players == kLobbySeatsSix ? kLobbySeatsSix : 4}, {"multi", true}};
+  return {{"type", "mpFriend"}, {"room", code}, {"players", players}, {"multi", true}};
 }
-inline json lobby_ticket(const std::string& compatibility, const std::string& code, bool six = false) {
-  if (room(json{{"room", code}}).empty()) throw std::runtime_error("Invalid YouGame friends room");
-  if (!lobby_compatibility(compatibility)) throw std::runtime_error("Invalid Friends lobby compatibility");
-  json q = {{"type", "mpTicket"}, {"players", 4}, {"mode", "singles"},
-          {"room", code}, {"ranked", false},
-          // minPlayers 2: YouGame takes 1 only from a server game that fills its own seats (refused
-          // "server_lobby" since 11-23, so the room never opened).
-          {"lobby", {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 1}, {"compatibility", compatibility}}}};
-  if (six) q["lobby"]["seats"] = kLobbySeatsSix;
-  return q;
-}
-inline json lobby_v2_ticket(const std::string& compatibility, const std::string& code) {
+inline json lobby_v2_ticket(const std::string& compatibility, const std::string& code, const std::string& mode = {}) {
   if (room(json{{"room", code}}).empty()) throw std::runtime_error("Invalid YouGame friends room");
   if (!lobby_v2_compatibility(compatibility)) throw std::runtime_error("Invalid Friends v2 compatibility");
-  const auto declaration = yougame::lobby::native_friends_declaration();
-  const std::string mode = declaration.modes.empty() ? std::string() : declaration.modes.front().id;
-  return {{"type", "mpTicket"}, {"players", 6}, {"mode", mode}, {"room", code}, {"ranked", false},
-          {"lobby", {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 1}, {"compatibility", compatibility},
+  json q = {{"type", "mpTicket"}, {"players", 6}, {"queue", "private"}, {"room", code}, {"ranked", false},
+          {"lobby", {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 2}, {"compatibility", compatibility},
                       {"friends", yougame::lobby::friends_declaration_json()}}}};
+  if (!mode.empty()) q["mode"] = mode;
+  return q;
 }
+// Queue tickets repeat the declared mode exactly; the home owns the search generation.
+inline json search_ticket(const std::string& compatibility, const std::string& mode_id, bool ranked,
+                          const std::string& generation = {}, int computers = 1, bool local = false, int cpus = 0) {
+  const auto declaration = yougame::lobby::native_friends_declaration();
+  const auto* mode = yougame::lobby::find_friends_mode(declaration, mode_id);
+  if (!lobby_v2_compatibility(compatibility) || !mode || computers < 1 || computers > 6 || cpus < 0 ||
+      cpus > mode->options.value("gameSeats", 0) || (computers >= 2 && generation.empty()) ||
+      (ranked && !mode->options.value("ranked", true))) throw std::runtime_error("Invalid lobby search");
+  json q = {{"type", "mpTicket"}, {"mode", mode_id}, {"players", mode->max_players},
+            {"queue", ranked ? "ranked" : "casual"}, {"ranked", ranked},
+            {"friends_mode", yougame::lobby::friends_mode_json(*mode)},
+            {"lobby", {{"version", 1}, {"minPlayers", mode->min_players}, {"maxLocalPlayers", ranked ? 1 : 2},
+                        {"compatibility", compatibility}}}};
+  if (computers >= 2) q["party"] = {{"id", generation}, {"n", computers}};
+  if (local) q["local_players"] = 2;
+  if (cpus) q["game_seats"] = cpus;
+  return q;
+}
+
 inline bool native_ready(bool yougame, int, const std::string&, const std::string& invite) {
   return !(yougame && !invite.empty());
 }
@@ -475,31 +361,13 @@ class Events {
     const auto code = room(value);
     if (pending_.empty() && code != current_room_ && !retired_.count(code)) {
       pending_ = code;  // a newer push wins over the launch invite
-      // A Teams invite (nativeTeamsInvite, mode teams, no md) tries the Doubles home first, then 1v1, then the
-      // Friends lobby (mismatch_next); anything else tries 1v1 first (then the Friends lobby, then Doubles), as
-      // before. Hints only: the room decides.
-      // The page's hello also names the room's size when it knows it (Player.tsx nativeRoomSeats: 2 for a
-      // 1v1 friend room, 4 for the Friends lobby), as an invite push does: the Friends lobby then goes first and
-      // a refusal means another build, not another kind. Without it a launch into a Friends lobby tried 1v1, then
-      // the Doubles home, whose teams_home answer stops the tries before the Friends lobby (11-08).
-      const auto inv = value.is_object() ? value.value("nativeTeamsInvite", json()) : json();
       pending_players_ = value.is_object() ? hinted_players(value) : 0;
       pending_hinted_ = pending_players_ != 0;
       pending_strict_ = false;
-      // A Teams invite outranks the seat count: the page checked the home (/api/multiplayer/teams), while a
-      // 4-seat Doubles home also reads as players 4.
-      pending_first_ = doubles_hint(inv) && room(inv) == code ? kRoomDoubles
-                     : ::yougame::friends_room_contract::friends_lobby_seats(pending_players_) ? kRoomFriends4 : kRoom1v1;
-      // The page's inviteMode outranks both (invite_mode_kind); a legacy md:1 Teams invite keeps its own path.
-      if (!(inv.is_object() && inv.value("md", json()) == 1 && room(inv) == code))
-        invite_mode_locked(invite_mode_kind(value));
+      pending_first_ = ::yougame::friends_room_contract::friends_lobby_seats(pending_players_) ? kRoomFriends4 : kRoom1v1;
+      invite_mode_locked(invite_mode_kind(value));
       pending_doubles_ = pending_first_ == kRoomDoubles;
       tried_.erase(code);
-#ifdef MELEE_DOUBLES
-      // The page marks a launch invite into a Doubles home; rooms still checks the profile.
-      const auto invite = value.is_object() ? value.value("nativeTeamsInvite",json()) : json();
-      doubles_join_ = invite.is_object() && invite.value("md",json())==1 && room(invite)==code;
-#endif
     }
   }
   bool push(const json& value, uint64_t now) {
@@ -527,35 +395,27 @@ class Events {
       retired_.erase(code); fresh_invite_ = false; invite_room_.clear();
       pending_ = code;
       // The invite's room size when the page says (a 1v1 friend room 2, the Friends lobby 4); 0 unknown,
-      // or 4 when the invite names the Friends lobby (compatibility friends-lobby-1). Only a hint for which
+      // or 4 when the invite names the Friends lobby (compatibility friends-lobby-2). Only a hint for which
       // way to try first (and to draw the screen): the room decides (room_kind, room_decided).
       pending_players_ = hinted_players(value);
       // Whether the invite said anything about its room (a size or any compatibility key): a refusal then
       // means a different build or remix, not the other kind of room (mismatch_reroutes).
-      // md:1 (or mu_doubles:1, the legacy console Doubles path) is a hint too: that join never tries another
       // kind, or a build without MELEE_DOUBLES would cycle through "another Doubles profile", teams_home and
       // the Friends lobby before showing anything.
       pending_hinted_ = pending_players_ != 0 || (value.count("compatibility") && value["compatibility"].is_string() &&
-                                                  !value["compatibility"].get<std::string>().empty()) ||
-                        value.value("md", json()) == 1 || value.value("mu_doubles", json()) == 1;
-      pending_strict_ = value.value("md", json()) == 1 || value.value("mu_doubles", json()) == 1;
-      // Which kind goes first. A push marked teamsLobby:1 (the page's Teams invite) tries the Doubles home first.
+                                                  !value["compatibility"].get<std::string>().empty());
+      pending_strict_ = false;
       // A push that names nothing ({type:"join", room}) tries 1v1 first, as before G2: tournament bracket pushes
       // (Player.tsx tournamentPush) and 1v1 / Friends invites whose seat lookup missed send exactly that, and so
       // may an older page's Teams invite, which then reaches Doubles after two refusals (mismatch_next: 1v1,
       // Friends lobby, Doubles). md:1 is the legacy console Doubles path (MELEE_DOUBLES), never this one.
-      const bool teams_marked = value.value("teamsLobby", json()) == 1 && !value.count("md") &&
-                                value.value("mu_doubles", json()) != 1;
+      const bool teams_marked = value.value("inviteMode", json()) == "doubles";
       pending_first_ = ::yougame::friends_room_contract::friends_lobby_seats(pending_players_) ? kRoomFriends4 :
                        teams_marked ? kRoomDoubles : kRoom1v1;
       // The page's inviteMode outranks the size and the Teams mark (invite_mode_kind). Not for md:1 /
-      // mu_doubles:1: that legacy join keeps its own strict path.
       if (!pending_strict_) invite_mode_locked(invite_mode_kind(value));
       pending_doubles_ = pending_first_ == kRoomDoubles;
       tried_.erase(code);
-#ifdef MELEE_DOUBLES
-      doubles_join_ = value.value("md",json())==1 || value.value("mu_doubles",json())==1;
-#endif
       return true;
     }
     if (type == "notice" && version_reason(value)) {
@@ -597,9 +457,6 @@ class Events {
   }
   // A join waiting in a menu scene: the guest's panel shows it and Z cancels it. In a match
   // it stays a toast, so a grab never cancels the invite.
-#ifdef MELEE_DOUBLES
-  bool doubles_join_pending() const { std::lock_guard<std::mutex> lock(mutex_); return !pending_.empty() && doubles_join_; }
-#endif
   bool join_pending() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return !pending_.empty() && menu_scene_;
@@ -637,7 +494,6 @@ class Events {
   // A kind refusal (rooms' teams_protocol / doubles_profile: "another Teams protocol", "another Doubles
   // profile") means a room of another kind, so it reroutes a join hinted by a size or key too: a seat count
   // can't tell a 1v1 room from a 2-seat Teams home, or a Friends lobby from a 4-seat Doubles home. Not an
-  // md:1 / mu_doubles:1 join (join_strict_): there "another Doubles profile" is a build without MELEE_DOUBLES.
   bool mismatch_reroutes(const std::string& code, bool kind_refusal = false) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return !code.empty() && !room_kinds_.count(code) && !blocked_locked(kind_refusal);
@@ -801,9 +657,6 @@ class Events {
   InviteEdge edges_[4];
   std::string trigger_;
   bool menu_scene_ = false;
-#ifdef MELEE_DOUBLES
-  bool doubles_join_ = false;
-#endif
   bool online_menu_ = false, friend_entry_ = false, version_notice_ = false, version_logged_ = false;
   bool hello_seen_ = false, host_requested_ = false, picker_open_ = false;
   std::set<std::string> retired_; // Retired room pushes need a fresh invite acceptance.
@@ -812,7 +665,7 @@ class Events {
   std::string invite_room_, pending_, toast_, current_room_, picker_error_;
   int pending_players_ = 0, join_players_ = 0;
   bool pending_hinted_ = false, join_hinted_ = false;
-  bool pending_strict_ = false, join_strict_ = false;   // md:1 / mu_doubles:1: never another kind (mismatch_reroutes)
+  bool pending_strict_ = false, join_strict_ = false;
   // Whether the taken join may not try another kind after this refusal (mutex_ held).
   bool blocked_locked(bool kind_refusal) const { return join_strict_ || (join_hinted_ && !kind_refusal); }
   bool pending_doubles_ = false, join_doubles_ = false;

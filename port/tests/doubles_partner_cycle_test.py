@@ -389,11 +389,11 @@ int main() {
     def test_b_takes_the_invite_back_in_the_runtime(self):
         runtime = read(RUNTIME)
         cancel = body(runtime, 'case MU_LOBBY_OP_CANCEL: {')
-        self.assertIn('if (lobby.profile != lb::Profile::Doubles) break;', cancel)
         self.assertIn('if (lobby.inviting->load() && lobby.invite_stop) lobby.invite_stop->store(true);', cancel)
+        self.assertIn('s.cancel();', cancel)
         link = read('port/runtime/hle/yougame_link.cpp')
-        invite = body(link, 'void doubles_invite(const std::string& room, const std::function<bool()>& cancelled)')
-        self.assertIn('bridge(friends::doubles_invite(room), friends::kPickerTimeout, cancelled)', invite)
+        invite = body(link, 'void lobby_invite(')
+        self.assertIn('bridge(friends::lobby_invite(room, seats), friends::kPickerTimeout, cancelled)', invite)
         self.assertIn('if (cancelled()) { close(); break; }', link)
 
 
@@ -404,23 +404,9 @@ class TeamsInvite(unittest.TestCase):
     def test_the_doubles_invite_op_is_a_teams_invite(self):
         runtime = read(RUNTIME)
         op = body(runtime, 'case MU_LOBBY_OP_INVITE: {')
-        self.assertIn('const bool doubles = lobby.profile == lb::Profile::Doubles;', op)
-        self.assertIn('if (doubles) yougame::doubles_invite(room, [stop] { return stop->load(); });', op)
-        source = r'''#include <cassert>
-#include <string>
-#include "yougame_friends.h"
-int main() {
-    const auto j = yougame::friends::doubles_invite("abcdefghjkmn");
-    assert(j["mode"] == "teams");
-    assert(j["teamsLobby"] == 1);
-    assert(j["type"] == "mpFriend" && j["room"] == "abcdefghjkmn" && j["players"] == 2);
-    assert(!j.count("multi"));   // one partner, never the Friends multi-invite
-    return 0;
-}
-'''
-        compile_and_run(self, source, 'doubles-teams-invite-',
-                        ['port/runtime/hle', 'port/third_party', 'port/runtime/abi', 'port/runtime/host',
-                         'sourceport/game/include', 'port/app'])
+        self.assertIn('yougame::lobby_invite(room, [stop] { return stop->load(); }, seats);', op)
+        self.assertNotIn('doubles_invite', op)
+        self.assertNotIn('teamsLobby', read('port/runtime/hle/yougame_friends.h'))
 
 
 if __name__ == '__main__':
