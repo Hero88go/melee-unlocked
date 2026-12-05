@@ -871,6 +871,7 @@ add_test(NAME port_yougame_controller_relay COMMAND port_yougame_controller_rela
 add_test(NAME port_yougame_relay_gap COMMAND port_yougame_controller_relay_test gap)
 add_test(NAME port_yougame_relay_virtual COMMAND port_yougame_controller_relay_test virtual)
 add_test(NAME port_yougame_relay_ps_fixture COMMAND port_yougame_controller_relay_test ps-fixture)
+add_test(NAME port_yougame_relay_couch COMMAND port_yougame_controller_relay_test couch)
 add_executable(port_gc_adapter_reset_test tests/gc_adapter_reset_test.cpp runtime/host/phob.cpp)
 target_include_directories(port_gc_adapter_reset_test PRIVATE runtime/host runtime/ppc runtime/hle third_party/libusb/libusb)
 target_compile_features(port_gc_adapter_reset_test PRIVATE cxx_std_17)
