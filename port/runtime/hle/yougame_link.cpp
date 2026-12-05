@@ -5209,9 +5209,11 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
         ticket = ticket_bridge(friends::lobby_v2_hold(lobby_key, visibility, home, mode), 30000);
         const std::string held = ticket.value("room", std::string());
         if (held.empty()) throw std::runtime_error("YouGame did not return a Friends lobby room");
-        request = friends::lobby_v2_ticket(lobby_key, held);
+        request = friends::lobby_v2_ticket(lobby_key, held, mode);
       } else {
-        request = friends::lobby_v2_ticket(lobby_key, lobby_room, (team_code || (search.lobby_control && search.lobby_control->mode() == "teams")) ? "teams" : "");
+        // The same mode the host's hold named: the mode this lobby was armed with (Teams for a Teams code).
+        request = friends::lobby_v2_ticket(lobby_key, lobby_room,
+                                           team_code ? "teams" : search.lobby_control ? search.lobby_control->mode() : "ffa");
         ticket = ticket_bridge(request, 30000);
       }
       std::lock_guard<std::mutex> lock(g_mutex);

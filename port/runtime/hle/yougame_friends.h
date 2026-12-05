@@ -269,14 +269,16 @@ inline json lobby_invite(const std::string& code, int players = 6) {
   if (room(json{{"room", code}}).empty()) throw std::runtime_error("Invalid YouGame friends room");
   return {{"type", "mpFriend"}, {"room", code}, {"players", players}, {"multi", true}};
 }
-inline json lobby_v2_ticket(const std::string& compatibility, const std::string& code, const std::string& mode = {}) {
+// A join must carry the held room's lobby key and mode, or YouGame refuses it (lobby_mismatch): the app holds every
+// lobby room with one player per computer (maxLocalPlayers 1) and the hold's mode (lobby_v2_hold), so the join says
+// the same. mode: the mode the lobby was armed with, "ffa" when none.
+inline json lobby_v2_ticket(const std::string& compatibility, const std::string& code, const std::string& mode = "ffa") {
   if (room(json{{"room", code}}).empty()) throw std::runtime_error("Invalid YouGame friends room");
   if (!lobby_v2_compatibility(compatibility)) throw std::runtime_error("Invalid Friends v2 compatibility");
-  json q = {{"type", "mpTicket"}, {"players", 6}, {"queue", "private"}, {"room", code}, {"ranked", false},
-          {"lobby", {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 2}, {"compatibility", compatibility},
-                      {"friends", yougame::lobby::friends_declaration_json()}}}};
-  if (!mode.empty()) q["mode"] = mode;
-  return q;
+  return {{"type", "mpTicket"}, {"players", 6}, {"queue", "private"}, {"room", code}, {"ranked", false},
+          {"mode", mode.empty() ? std::string("ffa") : mode},
+          {"lobby", {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 1}, {"compatibility", compatibility},
+                     {"friends", yougame::lobby::friends_declaration_json()}}}};
 }
 // Queue tickets repeat the declared mode exactly; the home owns the search generation.
 inline json search_ticket(const std::string& compatibility, const std::string& mode_id, bool ranked,

@@ -46,7 +46,11 @@ int main() {
   CHECK(f::lobby_v2_hold(key, 0)["public"] == false && f::lobby_v2_hold(key, 1)["public"] == true);
   CHECK(f::lobby_v2_hold(key, -1, {}, "doubles")["mode"] == "doubles");
   CHECK(f::lobby_v2_hold(key)["friends"] == declaration);
-  CHECK(!f::lobby_v2_ticket(key, "abcdefgh").count("mode"));
+  // A join carries the held room's key and mode: one player per computer, as the app's hold says, and the hold's mode.
+  CHECK(f::lobby_v2_ticket(key, "abcdefgh")["mode"] == "ffa");
+  CHECK(f::lobby_v2_ticket(key, "abcdefgh", "doubles")["mode"] == "doubles");
+  CHECK(f::lobby_v2_ticket(key, "abcdefgh")["lobby"]["maxLocalPlayers"] == 1);
+  CHECK(f::lobby_v2_ticket(key, "abcdefgh")["lobby"]["friends"] == f::lobby_v2_hold(key)["friends"]);
   CHECK(f::team_ticket(key, "mutabc")["mode"] == "teams");
   CHECK(f::team_ticket(key, "mutabc")["lobby"]["friends"] == declaration);
   CHECK(f::lobby_invite("abcdefgh")["players"] == 6);
