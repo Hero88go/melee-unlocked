@@ -4619,6 +4619,14 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
     case CMD_YOUGAME_FRIENDS_MENU:
       // Query only: the menu checks the local app-granted Slippi account before entry.
       // Do not publish Friends state, wait for identity, or contact either service.
+#ifdef MELEE_DOUBLES
+      // The menu asks these two every frame while the Doubles row is shown (mu_slippi_menu.c): 13, is a Doubles home
+      // open over this menu (cursor to Doubles); 14, open a Teams character select from a found match (2 bytes:
+      // open, team). Doubles homes open from the row now, so both answer "no". They must never reach the menu state
+      // below, which would read 13 as "Friends shown, not selected" and drop a Friends press every frame.
+      if (payload[0] == 13) { q.assign(1, 0); return true; }
+      if (payload[0] == 14) { q.assign({0, 0xFF}); return true; }
+#endif
       if (payload[0] == 12 || payload[0] == 16 || payload[0] == 17) { // the Doubles row (G2): open the 2-seat Doubles home's select (native_practice arms it)
         // 17: the row's slider says Ranked Doubles. Stored before the request so its taker reads this press's choice.
         if (yougame::session()) { g_doubles_lobby_ranked = payload[0] == 17; g_doubles_lobby_request = true; }

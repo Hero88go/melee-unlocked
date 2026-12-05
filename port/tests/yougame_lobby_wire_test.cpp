@@ -25,6 +25,9 @@ int main() {
   CHECK(read_friends_declaration(declaration, &parsed));
   CHECK(friends_declaration_json(parsed) == declaration);
   CHECK(declaration["chars"] == 26 && declaration["colors"] == 6);
+  // YouGame refuses a whole declaration when any mode leaves out teams, so a mode without teams says false.
+  for (const auto& m : declaration["modes"]) CHECK(m.count("teams") && m["teams"].is_boolean());
+  CHECK(friends_mode_json(*find_friends_mode(parsed, "singles"))["teams"] == false);
   CHECK(declaration["stages"] == json({2, 3, 8, 28, 31, 32}));
   for (const char* id : {"ffa", "squad", "doubles", "teams", "singles", "meleevs"}) CHECK(find_friends_mode(parsed, id));
   const auto* doubles = find_friends_mode(parsed, "doubles");

@@ -65,7 +65,8 @@ inline FriendsDeclaration native_friends_declaration() {
 inline json friends_mode_json(const FriendsMode& m) {
   json x = m.options;
   x["id"] = m.id; x["min"] = m.min_players; x["max"] = m.max_players;
-  if (m.teams) x["teams"] = true;
+  // Every mode states teams as true or false: a declaration missing it on any mode is refused whole.
+  x["teams"] = m.teams;
   if (m.squad) x["squad"] = true;
   return x;
 }
