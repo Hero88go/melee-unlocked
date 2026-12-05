@@ -28,7 +28,8 @@ int main() {
   // YouGame refuses a whole declaration when any mode leaves out teams, so a mode without teams says false.
   for (const auto& m : declaration["modes"]) CHECK(m.count("teams") && m["teams"].is_boolean());
   CHECK(friends_mode_json(*find_friends_mode(parsed, "singles"))["teams"] == false);
-  CHECK(declaration["stages"] == json({2, 3, 8, 28, 31, 32}));
+  // No stage list: YouGame then takes any stage the select offers (2-32 but 21 and 26) and Random's six.
+  CHECK(!declaration.count("stages"));
   for (const char* id : {"ffa", "squad", "doubles", "teams", "singles", "meleevs"}) CHECK(find_friends_mode(parsed, id));
   const auto* doubles = find_friends_mode(parsed, "doubles");
   CHECK(doubles->max_players == 4 && doubles->options["queueTeams"] == 2 && doubles->options["gameSeats"] == 1);
@@ -41,7 +42,9 @@ int main() {
     auto invalid = declaration; invalid["modes"][2].update(change); CHECK(!read_friends_declaration(invalid, nullptr));
   }
   auto invalid = declaration; invalid["modes"][4]["max"] = 3; CHECK(!read_friends_declaration(invalid, nullptr));
-  invalid = declaration; invalid["stages"].push_back(3); CHECK(!read_friends_declaration(invalid, nullptr));
+  auto listed = declaration; listed["stages"] = {2, 3, 8}; CHECK(read_friends_declaration(listed, &parsed));
+  CHECK(friends_declaration_json(parsed) == listed);
+  invalid = declaration; invalid["stages"] = {3, 3}; CHECK(!read_friends_declaration(invalid, nullptr));
   CHECK(!f::lobby_v2_hold(key).count("public"));
   CHECK(f::lobby_v2_hold(key, 0)["public"] == false && f::lobby_v2_hold(key, 1)["public"] == true);
   CHECK(f::lobby_v2_hold(key, -1, {}, "doubles")["mode"] == "doubles");

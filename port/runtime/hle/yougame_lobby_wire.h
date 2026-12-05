@@ -48,7 +48,9 @@ struct FriendsDeclaration {
   int teams = 3, fighters = 4;
   std::vector<FriendsMode> modes;
   int chars = 26, colors = 6;
-  std::vector<int> stages{2, 3, 8, 28, 31, 32};
+  // Empty: not declared, so a Start may name any legal stage and Random draws from kRandomStages, as
+  // the game's own select and random do. A declared list is both what a Start may name and Random's pool.
+  std::vector<int> stages;
 };
 inline FriendsDeclaration native_friends_declaration() {
   FriendsDeclaration out;
@@ -73,8 +75,10 @@ inline json friends_mode_json(const FriendsMode& m) {
 inline json friends_declaration_json(const FriendsDeclaration& d = native_friends_declaration()) {
   json modes = json::array();
   for (const auto& m : d.modes) modes.push_back(friends_mode_json(m));
-  return {{"teams", d.teams}, {"fighters", d.fighters}, {"chars", d.chars}, {"colors", d.colors},
-          {"stages", d.stages}, {"modes", std::move(modes)}};
+  json out = {{"teams", d.teams}, {"fighters", d.fighters}, {"chars", d.chars}, {"colors", d.colors},
+              {"modes", std::move(modes)}};
+  if (!d.stages.empty()) out["stages"] = d.stages;
+  return out;
 }
 inline bool mode_id_ok(const std::string& id) {
   if (id.empty() || id.size() > 32) return false;
