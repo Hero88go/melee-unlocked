@@ -310,16 +310,6 @@ inline Settings map_keys(const nlohmann::json& object, Engine engine = Engine::S
   for (auto it = object.begin(); it != object.end(); ++it) {
     const auto& key = it.key();
     const auto& value = it.value();
-#if defined(MELEE_DOUBLES) && defined(YOUGAME_AGENT_TEST_HOOK)
-    if (key=="doublesHost" || key=="doublesDuoHost" || key=="doublesJoin") {
-      if (engine==Engine::Source && !object.count("online") && !object.count("match") &&
-          (((key=="doublesHost" || key=="doublesDuoHost") && value==true) || (key=="doublesJoin" && !friends::room(nlohmann::json{{"room",value}}).empty()))) {
-        out.doubles_room=key!="doublesJoin"?"new":value.get<std::string>();
-        out.doubles_search=key!="doublesJoin"; out.doubles_humans=key=="doublesDuoHost"?2:1; applied(key.c_str());
-      } else ignored=true;
-      continue;
-    }
-#endif
 #if MU_SQUAD && defined(YOUGAME_AGENT_TEST_HOOK)
     if (key == "squadLineup") {
       if (engine == Engine::Source && squad_lineup_value(value, out.squad_lineup)) {

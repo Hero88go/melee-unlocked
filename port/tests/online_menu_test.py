@@ -1105,6 +1105,78 @@ int main(int, char** argv) {
             with self.subTest(granted=granted):
                 self.compile_fixture('account', stubs + production + cases, '-DTEST_GRANTED=' + str(granted))
 
+    def test_non_lobby_tickets_keep_their_compatibility_and_shape(self):
+        from yougame_release_wiring_test import literal_function
+        net = (ROOT / 'port/runtime/hle/yougame_link.cpp').read_text()
+        find = literal_function(net, 'find_match')
+        ticket = find[find.index('  const json lobby ='):find.index('  if (search.mode == 0) {')]
+        direct = find[find.index('  if (!friends_mode && direct) {'):find.index('  if (lobby_route) request =')]
+        stubs = r'''
+#include "yougame_friends.h"
+#include "yougame_squad.h"
+#include <cstdio>
+#include <cstdlib>
+using json = nlohmann::json;
+namespace squad = yougame::squad;
+namespace host { void log(const char*, ...) {} }
+namespace lobby_code { bool is_connect_code(const std::string& code) { return code.find('#') != std::string::npos; } }
+static std::string resolve_typed(const std::string&) { return "FRIEND#123"; }
+static json fail(const std::string&) { std::abort(); }
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"line %d: %s\n",__LINE__,#x); std::abort(); } } while (0)
+static json ticket_for(int mode, bool squad_row, const std::string& compat) {
+  struct { int mode; bool squad; std::string friend_room, direct_code; } search{mode, squad_row, {}, "FRIEND#123"};
+  const int size = 2;
+  const bool friends_mode = false, direct = mode == 2;
+'''
+        cases = r'''
+  return request;
+}
+int main() {
+  for (int mode : {0, 1, 2}) for (bool row : {false, true}) {
+    const std::string compat = mode == 0 ? "mu-ranked-rules" : row ? "mu-budget-squad" : "mu-unranked-rules";
+    auto request = ticket_for(mode, row, compat);
+    json expected = {{"type", "mpTicket"}, {"players", 2}, {"mode", "singles"}, {"ranked", mode == 0},
+                     {"lobby", {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 1}, {"compatibility", compat}}}};
+    if (mode == 2) expected["direct"] = "FRIEND#123";
+    CHECK(request == expected);
+  }
+}
+'''
+        self.compile_fixture('tickets', stubs + ticket + direct + cases, '-DMU_SQUAD=1')
+
+    def test_matched_welcome_claims_the_couch_seat(self):
+        from yougame_release_wiring_test import literal_function
+        net = (ROOT / 'port/runtime/hle/yougame_link.cpp').read_text()
+        find = literal_function(net, 'find_match')
+        claims = find[find.index('        for (int n = lobby::local_players_to_add('):]
+        claims = claims[:claims.index('\n        if (t == "ended"')]
+        stubs = r'''
+#include "yougame_lobby_search.h"
+#include <cstdio>
+#include <cstdlib>
+using json = nlohmann::json;
+namespace lobby = yougame::lobby;
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"line %d: %s\n",__LINE__,#x); std::abort(); } } while (0)
+struct Socket { std::vector<json> sent; void send(const json& m) { sent.push_back(m); } } socket;
+struct Room { Socket* socket; } r{&socket}, *room = &r;
+static void receive(const json& m, bool local) {
+  struct { struct { bool local; } queued_match; } search{{local}};
+'''
+        cases = r'''
+}
+int main() {
+  json welcome = {{"t", "welcome"}, {"me", "a"}, {"participants", json::array({
+      {{"id", "pa"}, {"connectionId", "a"}, {"localIndex", 0}}})}};
+  receive(welcome, false); CHECK(socket.sent.empty());
+  auto lobby = welcome; lobby["t"] = "lobby";
+  receive(lobby, true); CHECK(socket.sent.empty());
+  receive(welcome, true); CHECK(socket.sent == std::vector<json>({{{"t", "local-add"}}}));
+  welcome["participants"].push_back({{"id", "local:a:1"}, {"connectionId", "a"}, {"localIndex", 1}});
+  receive(welcome, true); CHECK(socket.sent.size() == 1);
+}
+'''
+        self.compile_fixture('couch-claim', stubs + claims + cases)
+
     def test_consumed_queue_assignment_uses_normal_decline(self):
         from yougame_release_wiring_test import literal_function
         net = (ROOT / 'port/runtime/hle/yougame_link.cpp').read_text()
@@ -1158,7 +1230,7 @@ static void set_search_paused(const std::string&) {}
 static Match run() {
   const auto epoch = g_search_generation.begin();
   const bool blend = true, friends_mode = false, team_code = false, lobby_route = false;
-  const bool doubles_home = false, doubles_room = false;   // the Doubles home and its match room (G2)
+  const bool party_home = false, queued_room = false;
   const bool arena = false;   // an arena game under YouGame (PR 86): not this search
   const void* parked = nullptr;   // a parked Friends lobby room (none here)
   const std::string url = "fake", direct_code;

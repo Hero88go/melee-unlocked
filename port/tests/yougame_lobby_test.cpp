@@ -66,6 +66,23 @@ static void sync_rules_x_for_test(Session& s) {
 int main() {
   uint64_t now = 100000;
 
+  // A Friends mode without queueTeams starts privately, including when teams are enabled.
+  for (bool teams : {false, true}) for (int players = 2; players <= 5; ++players) {
+    auto options = opts("a", false); options.party_home = true;
+    Session s(options);
+    std::vector<json> seats;
+    for (int i = 0; i < players; ++i)
+      seats.push_back(seat_human(i, std::string(1, char('a' + i)), true, teams ? i % 2 : 0));
+    CHECK(s.receive(state(7, 0, seats, teams)));
+    sync_rules_x_for_test(s);
+    s.due(now);
+    CHECK(!s.search_fits());
+    CHECK(s.can_start() == StartBlock::None && s.start(0));
+    auto frames = lobby_frames(s.due(now));
+    CHECK(frames.size() == 1 && frames[0]["op"] == "start");
+    CHECK(frames[0].count("stage") && !frames[0].count("queue"));
+  }
+
   // ---- welcome.muLobby, my seat, host, hello once on taking a seat ----
   {
     Session s(opts("a"));
@@ -841,9 +858,11 @@ int main() {
     CHECK(!s.set_cpu(6, 7));
   }
   {
-    // A four-seat room: seats 4 and 5 are nobody's, as before.
+    // Closed seats cannot be changed to CPUs until the host opens them.
     Session s(opts("a"));
-    CHECK(s.receive(state(1, 0, {seat_human(0, "a"), seat_open(1), seat_open(2), seat_open(3)})));
+    auto st = state(1, 0, {seat_human(0, "a"), seat_open(1), seat_open(2), seat_open(3)});
+    st["seats"][4]["kind"] = st["seats"][5]["kind"] = "closed";
+    CHECK(s.receive(st));
     CHECK(s.size() == kSeatsMax && s.is_host());
     CHECK(!s.set_cpu(4, 3) && !s.set_cpu(5, 3) && s.set_cpu(3, 3));
   }

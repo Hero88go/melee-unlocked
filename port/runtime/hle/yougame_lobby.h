@@ -74,7 +74,7 @@ class Session {
     std::string settings_digest, card_digest;   // hello's; empty = no hello
     int input_delay = 0;                // start's inputDelay, 0 = never sent
     bool party_home = false;
-    bool ranked = false;                // Doubles: the Online menu's queue choice (the host's; Rooms' state wins)
+    bool ranked = false;                // the Online menu's queue choice; room state wins, Doubles stays casual
     // A call-off carried from this room's earlier socket (call_off() of the session it replaces): the
     // host's room connection closed after a setup that never began, so this session treats that frozen
     // setup as stale and calls it off once this player is the host.
@@ -399,7 +399,7 @@ class Session {
   // placed, and answers an idle cancel with nothing.
   bool search_fits() const {
     const auto* mode = find_friends_mode(state_.friends, state_.mode);
-    if (!mode || mode->id == kMeleeVsMode) return false;
+    if (!mode || !mode->options.count("queueTeams")) return false;
     int count = 0, cpus = 0;
     for (const auto& seat : state_.seats) {
       if (seat.kind != Kind::Open && seat.kind != Kind::Closed) ++count;
@@ -460,7 +460,7 @@ class Session {
     for (const auto& seat : state_.seats) if (seat.kind == Kind::Human || seat.kind == Kind::Local) ++n;
     return n;
   }
-  bool ranked() const { return search_queue_known_ ? search_queue_ranked_ : state_.ranked_shown ? state_.ranked : opt_.ranked; }
+  bool ranked() const { return !doubles() && (search_queue_known_ ? search_queue_ranked_ : state_.ranked_shown ? state_.ranked : opt_.ranked); }
   bool ranked_refused() const { return false; }
   bool lobby_open() const { return known_ && state_.setup.is_null() && !has_setup_ && !left_ && !searching(); }
   StartBlock can_start() const {

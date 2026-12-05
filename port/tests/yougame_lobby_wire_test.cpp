@@ -29,7 +29,7 @@ int main() {
   for (const char* id : {"ffa", "squad", "doubles", "teams", "singles", "meleevs"}) CHECK(find_friends_mode(parsed, id));
   const auto* doubles = find_friends_mode(parsed, "doubles");
   CHECK(doubles->max_players == 4 && doubles->options["queueTeams"] == 2 && doubles->options["gameSeats"] == 1);
-  CHECK(doubles->options["rated"] == true);
+  CHECK(doubles->options["rated"] == true && doubles->options["ranked"] == false);
   const auto* singles = find_friends_mode(parsed, "singles");
   CHECK(singles->min_players == 2 && singles->max_players == 2);
   CHECK(singles->options["bestOf"] == 3 && singles->options["winsRequired"] == 2);
@@ -60,11 +60,16 @@ int main() {
       CHECK(!q.count("game_seats") && !q.count("local_players") && !q.count("room"));
     }
   }
-  auto cpu = f::search_ticket(key, "doubles", true, {}, 1, false, 1);
+  auto cpu = f::search_ticket(key, "doubles", false, {}, 1, false, 1);
   CHECK(cpu["game_seats"] == 1 && !cpu.count("party"));
-  auto couch = f::search_ticket(key, "doubles", true, {}, 1, true);
+  auto couch = f::search_ticket(key, "doubles", false, {}, 1, true);
   CHECK(couch["local_players"] == 2 && !couch.count("game_seats") && !couch.count("party"));
+  CHECK(couch["queue"] == "casual" && couch["lobby"]["maxLocalPlayers"] == 2);
   bool threw = false;
+  try { f::search_ticket(key, "doubles", true); } catch (...) { threw = true; } CHECK(threw);
+  threw = false;
+  try { f::search_ticket(key, "teams", true, {}, 1, true); } catch (...) { threw = true; } CHECK(threw);
+  threw = false;
   try { f::search_ticket(key, "squad", true); } catch (...) { threw = true; } CHECK(threw);
   threw = false;
   try { f::search_ticket(key, "unknown", false); } catch (...) { threw = true; } CHECK(threw);
@@ -90,13 +95,30 @@ int main() {
   CHECK(decode(state).state.seats[1].kind == Kind::Local);
   Session::Options options; options.me = "home-a"; options.mode = "doubles"; options.party_home = true; options.ranked = true;
   Session session(options); CHECK(session.receive(state_json("doubles"))); session.due(1);
-  CHECK(session.start(0)); auto frames = session.due(2); CHECK(frames.size() == 1 && frames[0] == search_frame(7, true));
+  CHECK(!session.ranked() && !session.start_search(true));
+  CHECK(session.start(0)); auto frames = session.due(2); CHECK(frames.size() == 1 && frames[0] == search_frame(7, false));
   state = state_json("doubles"); state["searching"] = true; session.receive(state);
   CHECK(session.cancel()); frames = session.due(3); CHECK(frames.size() == 1 && frames[0] == cancel_frame());
   SearchParty party;
-  CHECK(party.observe({{"party", {{"queueing", {{"id", "generation"}, {"queue", "ranked"}, {"n", 1}, {"mode", "doubles"}, {"players", 4}, {"minPlayers", 2}}}}}}));
-  CHECK(party.generation == "generation" && party.mode == "doubles" && party.queue == "ranked" && party.humans == 1);
+  auto searching = json{{"party", {{"queueing", {{"id", "generation"}, {"queue", "casual"}, {"n", 1}, {"mode", "doubles"}, {"players", 4}, {"minPlayers", 2}}}}}};
+  CHECK(party.observe(searching));
+  CHECK(party.generation == "generation" && party.mode == "doubles" && party.queue == "casual" && party.humans == 1);
+  searching["party"]["queueing"]["queue"] = "ranked";
+  CHECK(party.observe(searching) && party.generation.empty());
   party.observe({{"party", {{"queueing", nullptr}}}}); CHECK(party.generation.empty());
+  // A declared Teams home may search with at most one team's seats.
+  for (int players = 1; players <= 4; ++players) {
+    auto teams = state_json("teams"); teams["rules"]["teams"] = true;
+    for (int i = 1; i < players; ++i)
+      teams["seats"][i] = {{"seat", i}, {"kind", "human"}, {"id", "home-" + std::to_string(i)},
+                            {"pick", {{"char", 2}, {"color", 0}, {"team", 0}}}};
+    Session team_home(options); CHECK(team_home.receive(teams)); team_home.due(1);
+    CHECK(team_home.search_fits() == (players <= 3));
+    if (players <= 3) {
+      CHECK(team_home.start(0)); frames = team_home.due(2);
+      CHECK(frames.size() == 1 && frames[0] == search_frame(7, true));
+    }
+  }
   CHECK(queue_message({{"t", "matched"}, {"room", "matchroom"}}).news == QueueNews::Matched);
   CHECK(queue_message({{"t", "search-error"}, {"code", "group_too_big"}}).news == QueueNews::Refused);
   std::printf("%d checks passed\n", checks);

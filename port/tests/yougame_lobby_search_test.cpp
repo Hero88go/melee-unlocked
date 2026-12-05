@@ -26,6 +26,11 @@ int main() {
                 {{"kind", "player"}, {"of", "b"}, {"local", 1}, {"team", 1}}};
   auto welcome = [&](const char* me) { return json{{"t", "welcome"}, {"me", me}, {"host", "a"}, {"revision", 4},
                                                 {"participants", participants}, {"room", {{"seats", seats}}}}; };
+  CHECK(local_players_to_add(welcome("a"), 1) == 0);
+  CHECK(local_players_to_add(welcome("a"), 2) == 1);
+  CHECK(local_players_to_add(welcome("b"), 2) == 0);
+  auto roster = welcome("a"); roster["t"] = "lobby";
+  CHECK(local_players_to_add(roster, 2) == 0);
   a.observe(welcome("a")); b.observe(welcome("b"));
   auto am = a.announcement(), bm = b.announcement();
   CHECK(!a.ready() && !b.ready());
@@ -59,5 +64,24 @@ int main() {
   auto short_game = game("a", "old-a", "home-a", true); short_game.observe(welcome("a")); short_game.announcement();
   short_game.observe({{"t", "msg"}, {"from", "b"}, {"d", bm["d"]}}); short_game.observe(ready);
   CHECK(short_game.setup(&sa) && sa.seats.size() == 4 && sa.seats[3].kind == Kind::Cpu);
+  // Interleaved owners in the room's seats still assign each couch player the port after its owner.
+  a = game("a", "old-a", "home-a", false); b = game("b", "old-b", "home-b", false);
+  participants.push_back({{"id", "local:a:1"}, {"connectionId", "a"}, {"localIndex", 1}, {"name", "Guest A"}});
+  CHECK(local_players_to_add(welcome("a"), 2) == 0);
+  seats = {{{"kind", "player"}, {"of", "a"}, {"local", 0}, {"team", 0}},
+           {{"kind", "player"}, {"of", "b"}, {"local", 0}, {"team", 1}},
+           {{"kind", "player"}, {"of", "a"}, {"local", 1}, {"team", 0}},
+           {{"kind", "player"}, {"of", "b"}, {"local", 1}, {"team", 1}}};
+  a.observe(welcome("a")); b.observe(welcome("b"));
+  am = a.announcement(); bm = b.announcement();
+  a.observe({{"t", "msg"}, {"from", "b"}, {"d", bm["d"]}});
+  b.observe({{"t", "msg"}, {"from", "a"}, {"d", am["d"]}});
+  ready["participants"] = participants;
+  a.observe(ready); b.observe(ready);
+  CHECK(a.setup(&sa) && b.setup(&sb));
+  pa = plan(sa, "pa", "settings", "native"); pb = plan(sb, "pb", "settings", "native");
+  CHECK(pa.ok && pb.ok && pa.machines == 2 && pa.humans == 4);
+  CHECK(pa.local_port == 0 && pa.second_local_port == 1 && pb.local_port == 2 && pb.second_local_port == 3);
+  CHECK(sa.frozen == sb.frozen);
   std::printf("%d checks passed\n", checks);
 }

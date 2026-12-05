@@ -285,7 +285,7 @@ inline json search_ticket(const std::string& compatibility, const std::string& m
   const auto* mode = yougame::lobby::find_friends_mode(declaration, mode_id);
   if (!lobby_v2_compatibility(compatibility) || !mode || computers < 1 || computers > 6 || cpus < 0 ||
       cpus > mode->options.value("gameSeats", 0) || (computers >= 2 && generation.empty()) ||
-      (ranked && !mode->options.value("ranked", true))) throw std::runtime_error("Invalid lobby search");
+      (ranked && (local || !mode->options.value("ranked", true)))) throw std::runtime_error("Invalid lobby search");
   json q = {{"type", "mpTicket"}, {"mode", mode_id}, {"players", mode->max_players},
             {"queue", ranked ? "ranked" : "casual"}, {"ranked", ranked},
             {"friends_mode", yougame::lobby::friends_mode_json(*mode)},

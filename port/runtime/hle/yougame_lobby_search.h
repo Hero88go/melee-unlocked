@@ -20,7 +20,8 @@ struct SearchParty {
         (q["queue"] != "casual" && q["queue"] != "ranked")) return true;
     const auto d = native_friends_declaration();
     const auto* declared = find_friends_mode(d, q["mode"].get<std::string>());
-    if (!declared || q.value("players", json()) != declared->max_players ||
+    if (!declared || (q["queue"] == "ranked" && !declared->options.value("ranked", true)) ||
+        q.value("players", json()) != declared->max_players ||
         q.value("minPlayers", json()) != declared->min_players) return true;
     generation = q["id"].get<std::string>(); mode = declared->id;
     queue = q["queue"].get<std::string>(); humans = q["n"].get<int>();
@@ -52,6 +53,17 @@ inline bool lone_welcome(const json& m) {
   return true;
 }
 inline bool doubles_frame(const json& m) { return m.value("mode", json()) == "doubles"; }
+
+// A matched casual room holds this device's extra seats until its first welcome can claim them.
+inline int local_players_to_add(const json& m, int local_players) {
+  if (m.value("t", json()) != "welcome" || local_players <= 1 ||
+      !m.value("me", json()).is_string() || m["me"].get<std::string>().empty()) return 0;
+  int present = 1;
+  if (m.count("participants") && m["participants"].is_array())
+    for (const auto& p : m["participants"])
+      if (p.value("connectionId", json()) == m["me"] && integer_at(p, "localIndex", 1, local_players - 1)) ++present;
+  return std::max(0, local_players - present);
+}
 
 // Only room-authored seats assign teams and owners. Each connection contributes its own picks through
 // room.send; the host begins after every arriving participant has supplied a valid selection.
@@ -188,6 +200,12 @@ class SelectionAgreement {
       if (cpu) cpus.push_back(x); else s.seats.push_back(x);
     }
     if (found.size() != participants.size()) return false;
+    // Keep each couch player immediately after its owner regardless of the room's seat order.
+    std::sort(s.seats.begin(), s.seats.end(), [](const SetupSeat& a, const SetupSeat& b) {
+      if (a.pick.team != b.pick.team) return a.pick.team < b.pick.team;
+      if (a.connection_id != b.connection_id) return a.connection_id < b.connection_id;
+      return a.local_index < b.local_index;
+    });
     for (auto& x : cpus) s.seats.push_back(x);
     if (s.seats.size() < size_t(declared->min_players) || s.seats.size() > size_t(declared->max_players)) return false;
     for (size_t i = 0; i < s.seats.size(); ++i) {

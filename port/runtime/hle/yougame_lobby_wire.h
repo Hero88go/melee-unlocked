@@ -55,7 +55,7 @@ inline FriendsDeclaration native_friends_declaration() {
   out.modes = {
     {"ffa", 2, 6, true, false, {{"cpus", true}}},
     {"squad", 2, 2, true, true, {{"cpus", false}, {"ranked", false}}},
-    {"doubles", 2, 4, true, false, {{"cpus", true}, {"queueTeams", 2}, {"gameSeats", 1}, {"startAfter", 30}, {"rated", true}}},
+    {"doubles", 2, 4, true, false, {{"cpus", true}, {"queueTeams", 2}, {"gameSeats", 1}, {"startAfter", 30}, {"ranked", false}, {"rated", true}}},
     {"teams", 2, 6, true, false, {{"cpus", true}, {"queueTeams", 2}, {"gameSeats", 1}}},
     {"singles", 2, 2, false, false, {{"cpus", false}, {"bestOf", 3}, {"winsRequired", 2}}},
     {std::string(kMeleeVsMode), 4, 4, true, false, {{"cpus", true}, {"ranked", false}}}

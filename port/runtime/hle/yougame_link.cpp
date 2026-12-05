@@ -5040,10 +5040,11 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
   const bool friends_mode = !team_code && !lobby_match && (!search.friend_room.empty());
   const bool direct = search.mode == 2 && !lobby_match && !arena;
   const int size = arena ? (arena_plan ? 4 : (int)std::min<size_t>(search.arena_fighters.size(), 4)) : lobby_match || search.mode == 3 ? 4 : 2;
-  json request = friends::search_ticket(lobby_key, "singles", search.mode == 0);
+  const json lobby = {{"version", 1}, {"minPlayers", size}, {"maxLocalPlayers", 1}, {"compatibility", compat}};
+  json request = {{"type", "mpTicket"}, {"players", size}, {"mode", size == 4 ? "teams" : "singles"}, {"lobby", lobby}, {"ranked", search.mode == 0}};
 #if MU_SQUAD
   if (squad::selected(search.mode, search.squad, !search.friend_room.empty()))
-    request = friends::search_ticket(lobby_key, "squad", false);
+    request["mode"] = squad::ticket_mode(search.mode, true, "singles");
 #endif
   if (search.mode == 0) {
     ranked::set_contract(request);
@@ -5863,6 +5864,8 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
       if (lobby_route && (t == "lobby" || t == "welcome")) party.observe(m);
       if (queued_room) {
         agreement.observe(m);
+        for (int n = lobby::local_players_to_add(m, search.queued_match.local ? 2 : 1); n > 0; --n)
+          room->socket->send({{"t", "local-add"}});
         if (t == "ended" || t == "roomClosed" || t == "kicked") return fail("The match ended before it started");
       }
       if (lobby_route) {
