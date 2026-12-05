@@ -24,6 +24,11 @@ struct EngineHooks {
   // Once when a session begins and once when it ends: host state that lives for one session forgets
   // it (Friends' squad costume rule). May be called off the game thread (End at exit).
   std::function<void()> session_edge;
+  // Tests only (the loopback session of yougame_console_loopback.h; unset otherwise). local_sample
+  // may replace this seat's sample of a new target frame (the --script's pad); admitted sees every
+  // admitted frame with the boundary state its digest is made from, before the body runs.
+  std::function<void(MuPadStatus&)> local_sample;
+  std::function<void(uint32_t, const MuStatePod&)> admitted;
 };
 
 // Independently instantiable so two engines can be exercised without a host or a network.

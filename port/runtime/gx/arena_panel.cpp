@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "arena_panel.h"
 #include "arena_hand.h"
+#include "host_skin.h"
 #include "cosmetic_mods.h"
 #include "host.h"
 #include "render_options.h"
@@ -2115,6 +2116,8 @@ void draw_toast(const Frame& f, const View& v) {
 }
 
 void frame(const Frame& f) {
+  ImDrawList* const skin_list = dl();   // the Redesigned UI's palette pass covers this frame's drawing (below)
+  const int skin_start = skin_list->VtxBuffer.Size;
   // On a YouGame row (session(): the app, or a YouGame row under the launcher) the room is the arena's own
   // YouGame room (yougame::arena_room), never Direct searches beside the game's own.
   if (!ar::rooms_enabled()) { leave_panel(); g.page = Page::None; return; }   // tests only: rooms off
@@ -2281,6 +2284,12 @@ void frame(const Frame& f) {
       else vert.pos.x += shift[1];
     }
   };
+  if (gx::host_skin::active()) {   // Redesigned UI (DIRECTION.md 6.15): the sheet's colours become Main Stage tokens
+    if (skin_list != g_under.list)
+      for (int i = skin_start; i < skin_list->VtxBuffer.Size; ++i) skin_list->VtxBuffer[i].col = gx::host_skin::recolor(skin_list->VtxBuffer[i].col);
+    if (under_this_frame())
+      for (ImDrawVert& vert : g_under.list->VtxBuffer) vert.col = gx::host_skin::recolor(vert.col);
+  }
   if (shift[0] > 0.5f || shift[1] > 0.5f) {
     slide(draw, start);
     if (under_this_frame()) slide(g_under.list, 0);

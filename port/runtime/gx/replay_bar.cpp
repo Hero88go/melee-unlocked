@@ -6,13 +6,16 @@
 #include "replay_control.h"
 #include "render_options.h"
 #include "host.h"
+#include "host_skin.h"
 #include <imgui.h>
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cctype>
 #include <cfloat>
+#include <cstring>
 #include <cstdio>
 #include <mutex>
 #include <string>
@@ -92,9 +95,15 @@ void draw(float width, float height, bool menu_open) {
       const ImVec2 size = ImGui::CalcTextSize(note);
       const ImVec2 at(16.0f, height - size.y - 20.0f);
       ImDrawList* nl = ImGui::GetForegroundDrawList();
-      nl->AddRectFilled(ImVec2(at.x - 8.0f, at.y - 5.0f), ImVec2(at.x + size.x + 8.0f, at.y + size.y + 5.0f),
-                        IM_COL32(10, 12, 18, 190), 5.0f);
-      nl->AddText(at, IM_COL32(236, 240, 246, 255), note);
+      if (gx::host_skin::active()) {   // Redesigned UI: a Main Stage plate, Barlow (6.15)
+        gx::host_skin::plate(nl, ImVec2(at.x - 8.0f, at.y - 5.0f), ImVec2(at.x + size.x + 8.0f, at.y + size.y + 5.0f), 1.0f, 4.0f,
+                             gx::host_skin::col::signal());
+        gx::host_skin::text(nl, gx::host_skin::Face::Body, ImGui::GetFontSize(), at, gx::host_skin::col::paper(), note);
+      } else {
+        nl->AddRectFilled(ImVec2(at.x - 8.0f, at.y - 5.0f), ImVec2(at.x + size.x + 8.0f, at.y + size.y + 5.0f),
+                          IM_COL32(10, 12, 18, 190), 5.0f);
+        nl->AddText(at, IM_COL32(236, 240, 246, 255), note);
+      }
     }
     return;
   }
@@ -113,16 +122,30 @@ void draw(float width, float height, bool menu_open) {
   const float line_x0 = o.x + 12.0f, line_x1 = o.x + bar_w - 12.0f;
   const float line_y = o.y + 8.0f + text_h + 9.0f;
 
-  const ImU32 back = IM_COL32(10, 12, 18, 190), track = IM_COL32(70, 76, 92, 255);
-  const ImU32 fill = IM_COL32(155, 107, 255, 255), text = IM_COL32(236, 240, 246, 255);
-  const ImU32 dim = IM_COL32(160, 168, 184, 255), mark = IM_COL32(250, 214, 60, 255);
+  // Redesigned UI (6.15): a Main Stage plate, an ink-700 track with a signal fill and a square
+  // marker, the clock in JetBrains Mono and the rest in Barlow. Same layout.
+  namespace hs = gx::host_skin;
+  const bool skin = hs::active();
+  const ImU32 back = skin ? hs::col::ink900(0.96f) : IM_COL32(10, 12, 18, 190);
+  const ImU32 track = skin ? hs::col::ink700() : IM_COL32(70, 76, 92, 255);
+  const ImU32 fill = skin ? hs::col::signal() : IM_COL32(155, 107, 255, 255);
+  const ImU32 text = skin ? hs::col::paper() : IM_COL32(236, 240, 246, 255);
+  const ImU32 dim = skin ? hs::col::haze() : IM_COL32(160, 168, 184, 255);
+  const ImU32 mark = skin ? hs::col::frost() : IM_COL32(250, 214, 60, 255);
+  const float round = skin ? 0.0f : 1.0f;   // the stock bar's corners
+  const float font_px = ImGui::GetFontSize();
+  auto put = [&](ImDrawList* d, ImVec2 at, ImU32 c, const char* s, hs::Face face = hs::Face::Body) {
+    if (skin) hs::text(d, face, font_px, at, c, s);
+    else d->AddText(at, c, s);
+  };
 
   const int total = std::max(1, st.last_frame - st.first_frame);
   const int at = std::clamp(st.frame - st.first_frame, 0, total);
   const float done = (float)at / (float)total;
 
   ImDrawList* dl = ImGui::GetForegroundDrawList();
-  dl->AddRectFilled(o, ImVec2(o.x + bar_w, o.y + bar_h), back, 6.0f);
+  if (skin) hs::plate(dl, o, ImVec2(o.x + bar_w, o.y + bar_h), 1.0f, 6.0f, hs::col::signal());
+  else dl->AddRectFilled(o, ImVec2(o.x + bar_w, o.y + bar_h), back, 6.0f);
   dl->PushClipRect(o, ImVec2(o.x + bar_w, o.y + bar_h), true);
 
   // Time, then what playback is doing.
@@ -139,24 +162,40 @@ void draw(float width, float height, bool menu_open) {
   else if (st.speed < 0.375) std::snprintf(state, sizeof state, "Slow motion 1/4");
   else if (st.speed < 0.75) std::snprintf(state, sizeof state, "Slow motion 1/2");
   else std::snprintf(state, sizeof state, "Playing");
-  std::snprintf(line, sizeof line, "%s / %s     %s%s", now_text, total_text, state,
-                st.as_played ? "     shown as it was played" : "");
-  dl->AddText(ImVec2(line_x0, o.y + 8.0f), text, line);
+  if (skin) {
+    // Clock in tabular mono, then the state in caps on its own.
+    std::snprintf(line, sizeof line, "%s / %s", now_text, total_text);
+    float x = line_x0 + hs::text(dl, hs::Face::MonoBold, font_px, ImVec2(line_x0, o.y + 8.0f), text, line) + 18.0f;
+    std::string caps = state;
+    if (st.as_played) caps += "  \xC2\xB7  as it was played";
+    for (char& c : caps) c = (char)std::toupper((unsigned char)c);
+    hs::text(dl, hs::Face::BodyBold, font_px, ImVec2(x, o.y + 8.0f), st.paused || st.seeking ? hs::col::signal() : dim, caps.c_str());
+  } else {
+    std::snprintf(line, sizeof line, "%s / %s     %s%s", now_text, total_text, state,
+                  st.as_played ? "     shown as it was played" : "");
+    dl->AddText(ImVec2(line_x0, o.y + 8.0f), text, line);
+  }
 
   // The progress line. A click on it jumps there.
   const bool over = ImGui::IsMousePosValid(&io.MousePos) && io.MousePos.x >= line_x0 - 4.0f && io.MousePos.x <= line_x1 + 4.0f &&
                     io.MousePos.y >= line_y - 10.0f && io.MousePos.y <= line_y + 10.0f;
   const float half = over ? 3.5f : 2.0f;
-  dl->AddRectFilled(ImVec2(line_x0, line_y - half), ImVec2(line_x1, line_y + half), track, half);
+  dl->AddRectFilled(ImVec2(line_x0, line_y - half), ImVec2(line_x1, line_y + half), track, half * round);
   const float done_x = line_x0 + (line_x1 - line_x0) * done;
-  dl->AddRectFilled(ImVec2(line_x0, line_y - half), ImVec2(done_x, line_y + half), fill, half);
-  dl->AddCircleFilled(ImVec2(done_x, line_y), over ? 7.0f : 5.0f, fill);
+  dl->AddRectFilled(ImVec2(line_x0, line_y - half), ImVec2(done_x, line_y + half), fill, half * round);
+  if (skin) {   // a paper blade marker with a void ring
+    const float k = over ? 8.0f : 6.0f;
+    hs::blade(dl, ImVec2(done_x - k * 0.6f - 2.0f, line_y - k - 2.0f), ImVec2(done_x + k * 0.6f + 2.0f, line_y + k + 2.0f), hs::col::void_());
+    hs::blade(dl, ImVec2(done_x - k * 0.6f, line_y - k), ImVec2(done_x + k * 0.6f, line_y + k), hs::col::paper());
+  } else {
+    dl->AddCircleFilled(ImVec2(done_x, line_y), over ? 7.0f : 5.0f, fill);
+  }
   if (st.seeking) {
     const float target_x = line_x0 + (line_x1 - line_x0) *
                                          std::clamp((float)(st.seek_target - st.first_frame) / (float)total, 0.0f, 1.0f);
     dl->AddRectFilled(ImVec2(target_x - 1.0f, line_y - 7.0f), ImVec2(target_x + 1.0f, line_y + 7.0f), mark);
   }
-  dl->AddText(ImVec2(line_x0, line_y + 10.0f), dim,
+  put(dl, ImVec2(line_x0, line_y + 10.0f), dim,
               "Space: pause     Left, Right: 5 seconds (Shift: 30)     Right or . while paused: one frame     "
               "[ ] or Down, Up: speed     Tab or R: fast forward     Home: restart     H: hide everything");
   dl->PopClipRect();
@@ -169,8 +208,13 @@ void draw(float width, float height, bool menu_open) {
     clock_text(frame, there, sizeof there);
     const float tw = ImGui::CalcTextSize(there).x;
     const ImVec2 at_text(std::clamp(io.MousePos.x - tw * 0.5f, line_x0, line_x1 - tw), o.y - text_h - 8.0f);
-    dl->AddRectFilled(ImVec2(at_text.x - 6.0f, at_text.y - 3.0f), ImVec2(at_text.x + tw + 6.0f, at_text.y + text_h + 3.0f), back, 4.0f);
-    dl->AddText(at_text, mark, there);
+    if (skin) {
+      hs::plate(dl, ImVec2(at_text.x - 6.0f, at_text.y - 3.0f), ImVec2(at_text.x + tw + 6.0f, at_text.y + text_h + 3.0f), 1.0f, 4.0f);
+      hs::text(dl, hs::Face::MonoBold, font_px, at_text, hs::col::signal(), there);
+    } else {
+      dl->AddRectFilled(ImVec2(at_text.x - 6.0f, at_text.y - 3.0f), ImVec2(at_text.x + tw + 6.0f, at_text.y + text_h + 3.0f), back, 4.0f);
+      dl->AddText(at_text, mark, there);
+    }
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) replay_control::seek_to(st.first_frame + frame);
   }
 }
@@ -190,7 +234,33 @@ float g_row_top = 0.0f;
 int g_row_frame = -2;
 }  // namespace
 
+namespace {
+// Redesigned UI (DIRECTION.md 6.14): a host notice joins the Main Stage toast stack instead.
+// "Skin: X" and "Stage skin: X" are the cosmetic loader's (hle_pad, source_host).
+bool show_as_toast(const char* text, double seconds) {
+  if (!text || !*text || !gx::host_skin::toasts_live()) return false;
+  gx::host_skin::Toast t;
+  t.seconds = (float)std::clamp(seconds, 2.5, 8.0);
+  const char* name = nullptr;
+  if (std::strncmp(text, "Skin: ", 6) == 0) { t.title = "SKIN LOADED"; name = text + 6; }
+  else if (std::strncmp(text, "Stage skin: ", 12) == 0) { t.title = "STAGE SKIN LOADED"; name = text + 12; }
+  if (name) {
+    t.tone = gx::host_skin::Tone::Frost;
+    t.chip = "COSMETIC";
+    t.body = name;
+    t.dedup = gx::host_skin::kToastCosmetic;
+  } else {
+    t.tone = gx::host_skin::Tone::Signal;
+    t.dedup = gx::host_skin::kToastNotice;
+    if (std::strlen(text) <= 40) t.title = text;
+    else { t.title = "NOTICE"; t.body = text; t.body_first = true; }
+  }
+  return gx::host_skin::toast(t);
+}
+}  // namespace
+
 void show(const char* text, double seconds) {
+  if (show_as_toast(text, seconds)) return;
   std::lock_guard<std::mutex> lock(g_lock);
   g_text = text ? text : "";
   g_until = host::now_seconds() + seconds;
@@ -247,6 +317,24 @@ void draw_corner_hint(float width, float height, float aspect) {
                                  host::now_seconds());
   g_hint_bottom = 0.0f;
   if (alpha <= 0) return;
+  if (gx::host_skin::toasts_live()) {
+    // Redesigned UI: the friends notice is a toast (6.14) carrying the way to answer it.
+    static std::string pushed;   // UI thread
+    const std::string what = toast.empty() ? message : toast;
+    if (!what.empty() && what != pushed) {
+      gx::host_skin::Toast t;
+      t.chip = "FRIENDS";
+      t.title = toast.empty() ? "MESSAGE" : "FRIENDS";
+      t.body_first = true;   // in a match the one-line toast shows the notice itself, not the generic title
+      std::string body = what + "\n" + yougame::parity::kMenuHint;
+      t.body = body.c_str();
+      t.seconds = 6.0f;
+      t.dedup = toast.empty() ? gx::host_skin::kToastFriendsMessage : gx::host_skin::kToastFriends;
+      gx::host_skin::toast(t);
+    }
+    pushed = what;
+    return;
+  }
   const auto h = corner_hint(width,height,aspect,yougame::friends::lobby.host());
   g_hint_bottom = h.max.y; g_hint_frame = ImGui::GetFrameCount();
   auto* dl = ImGui::GetForegroundDrawList();
@@ -305,6 +393,12 @@ void draw(float width, float height, float game_aspect) {
   if (ImGui::GetFrameCount() - g_row_frame <= 1) bottom = std::min(bottom, g_row_top - 8.0f);
   const ImVec2 at((width - size.x) * 0.5f, bottom - size.y);
   ImDrawList* dl = ImGui::GetForegroundDrawList();
+  if (gx::host_skin::active()) {   // the stack is not on screen (a Static Recomp frame, the lab): its look anyway
+    gx::host_skin::plate(dl, ImVec2(at.x - 10.0f, at.y - 6.0f), ImVec2(at.x + size.x + 10.0f, at.y + size.y + 6.0f), 1.0f, 6.0f,
+                         gx::host_skin::col::signal());
+    gx::host_skin::text(dl, gx::host_skin::Face::Body, ImGui::GetFontSize(), at, gx::host_skin::col::paper(), text.c_str());
+    return;
+  }
   dl->AddRectFilled(ImVec2(at.x - 10.0f, at.y - 6.0f), ImVec2(at.x + size.x + 10.0f, at.y + size.y + 6.0f),
                     IM_COL32(10, 12, 18, 200), 6.0f);
   dl->AddText(at, IM_COL32(236, 240, 246, 255), text.c_str());

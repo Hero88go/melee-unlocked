@@ -3425,6 +3425,11 @@ static double g_sim_ms_window = 0, g_sim_ms_worst = 0;
 static ULONG64 g_slow_frame_cycles = 0;   // this thread's cycle count at the start of the frame, for the slow-frame line
 static const char* const g_sim_cost_names[SIM_COST_COUNT] = {"disc", "ax", "jukebox", "exi", "texsnap", "queue", "observe", "record", "gxdecode", "input", "wait", "late"};   // record includes texsnap and observe; gxdecode includes record and queue
 static double g_sim_frame_start = 0.0, g_last_sim_ms = 0.0, g_last_sim_work_ms = 0.0;
+// The last completed frame's work in three parts, microseconds, readable from any thread (the
+// Redesigned UI's budget line, docs/redesigned-ui/live-3d.md 6): the thread's own work without the
+// hand-over, the hand-over (the frame queue's push, or the whole render when the renderer runs on
+// this thread), and its GX decode outside the hand-over (perf::Stage::Decode, exclusive; part of the first).
+static std::atomic<uint32_t> g_last_frame_own_us{0}, g_last_frame_handover_us{0}, g_last_frame_decode_us{0};
 static FILE* g_sim_times = nullptr;
 static bool g_last_sim_late = false;   // the most recent frame missed its place on the 60 Hz schedule
 static ULONG64 g_sim_frame_start_cycles = 0;   // this thread's cycle count at g_sim_frame_start (MELEE_SIM_TIMES)
@@ -3467,6 +3472,11 @@ void report_sim_work() {
   log("%s", cpu_power_line("at the end").c_str());
 }
 double last_sim_frame_work_ms() { return g_last_sim_work_ms; }
+void last_sim_frame_parts(double* own_us, double* handover_us, double* decode_us) {
+  if (own_us) *own_us = g_last_frame_own_us.load(std::memory_order_relaxed);
+  if (handover_us) *handover_us = g_last_frame_handover_us.load(std::memory_order_relaxed);
+  if (decode_us) *decode_us = g_last_frame_decode_us.load(std::memory_order_relaxed);
+}
 bool last_sim_frame_late() { return g_last_sim_late; }
 // The game thread's work over the last two seconds, menus included, for the online late read's
 // offer: a computer whose frames leave no room for the wait must not start a match that way.
@@ -3818,6 +3828,13 @@ void retrace() {
     if (g_sim_frame_start > 0.0) {
       g_last_sim_ms = (now - g_sim_frame_start) * 1000.0;
       g_last_sim_work_ms = g_last_sim_ms - g_sim_costs[SIM_WAIT] * 1000.0;
+      {
+        const double handover_ms = work_frame.get(perf::Stage::Submit);
+        const auto us = [](double ms) { return (uint32_t)std::clamp(ms * 1000.0, 0.0, 4.0e9); };
+        g_last_frame_own_us.store(us(g_last_sim_work_ms - handover_ms), std::memory_order_relaxed);
+        g_last_frame_handover_us.store(us(handover_ms), std::memory_order_relaxed);
+        g_last_frame_decode_us.store(us(work_frame.get(perf::Stage::Decode)), std::memory_order_relaxed);
+      }
       note_recent_work(g_last_sim_work_ms);
       g_sim_ms_window += g_last_sim_ms;
       if (g_last_sim_ms > g_sim_ms_worst) g_sim_ms_worst = g_last_sim_ms;

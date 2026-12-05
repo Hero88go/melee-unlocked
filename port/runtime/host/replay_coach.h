@@ -41,6 +41,8 @@ void clear();                       // a new replay
 // recording's own events read from the file come back).
 void forget_from(int32_t frame);
 std::vector<Event> events();        // all so far, by frame
+// Changes whenever the events do (any thread, no lock): compare it before copying events().
+uint64_t revision();
 // The newest hit or shield hit and how many seconds ago it came in; false when there is none.
 bool latest(Event& e, double& age_seconds);
 

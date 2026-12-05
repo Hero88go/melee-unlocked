@@ -29,6 +29,13 @@ void choose(const char* text) {
 }
 }
 int main() {
+  // The checks run the shipped code handler (port/generated/gecko_data.cpp). A host build against
+  // stub generated code (no disc, so no handler) has nothing to run: skipped (CMake SKIP_RETURN_CODE).
+  if (gecko::codehandler_bin_size < 0xB0) {
+    std::printf("Static Gecko skipped: this build's generated code has no code handler (%zu bytes)\n",
+                size_t(gecko::codehandler_bin_size));
+    return 77;
+  }
   std::vector<uint8_t> memory(ppc::RAM_SIZE + 64);
   ppc::Context context{};
   context.r[1] = 0x81500000; context.lr = 0x81234560; context.tb = 123456; context.msr = 0x8000;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "training_overlay.h"
+#include "host_skin.h"
 #include <imgui.h>
 #include <cstdio>
 #include <cstdlib>
@@ -79,6 +80,17 @@ bool any_mode() {
 }
 
 // One controller: a stick gate with its position, the C-stick, trigger bars and face buttons.
+// Redesigned UI (DIRECTION.md 6.15): Main Stage plates and JetBrains Mono readouts; the rest of the
+// colours go through the skin's palette pass. Stock look otherwise.
+void box(ImDrawList* dl, ImVec2 a, ImVec2 b, int alpha) {
+  if (gx::host_skin::active()) gx::host_skin::plate(dl, a, b, alpha / 255.0f + 0.2f, 4.0f);
+  else dl->AddRectFilled(a, b, IM_COL32(10, 12, 18, alpha), 6.0f);
+}
+void say(ImDrawList* dl, ImVec2 at, ImU32 col, const char* s) {
+  if (gx::host_skin::active()) gx::host_skin::text(dl, gx::host_skin::Face::Mono, ImGui::GetFontSize(), at, col, s);
+  else dl->AddText(at, col, s);
+}
+
 void draw_pad(ImDrawList* dl, ImVec2 o, const MuPadStatus& p) {
   const ImU32 frame = IM_COL32(210, 215, 225, 170), dim = IM_COL32(70, 76, 88, 190);
   const ImU32 main = IM_COL32(236, 240, 246, 255), cstick = IM_COL32(250, 214, 60, 255);
@@ -170,7 +182,8 @@ void draw(bool enabled, float width, float height) {
       const ImVec2 o(16.0f + shown * 176.0f, 16.0f);   // top row: the damage display is at the bottom
       if (o.x + 164.0f > width) break;
       ++shown;
-      dl->AddRectFilled(o, ImVec2(o.x + 164.0f, o.y + 88.0f), IM_COL32(10, 12, 18, 150), 6.0f);
+      box(dl, o, ImVec2(o.x + 164.0f, o.y + 88.0f), 150);
+      gx::host_skin::Recolor palette(dl);
       draw_pad(dl, ImVec2(o.x + 4.0f, o.y + 4.0f), now.pads[i]);
     }
     return;
@@ -185,16 +198,18 @@ void draw(bool enabled, float width, float height) {
     const ImVec2 o(16.0f + shown * (panel_w + 12.0f), 16.0f);
     if (o.x + panel_w > width) break;
     ++shown;
-    dl->AddRectFilled(o, ImVec2(o.x + panel_w, o.y + panel_h), IM_COL32(10, 12, 18, 175), 6.0f);
+    box(dl, o, ImVec2(o.x + panel_w, o.y + panel_h), 175);
+    if (gx::host_skin::active()) gx::host_skin::port_chip(dl, ImVec2(o.x + panel_w - 40.0f, o.y + 6.0f), 18.0f, i);
+    gx::host_skin::Recolor palette(dl);
     char line[96];
     const char* name = action_name(f.action);
     if (*name) std::snprintf(line, sizeof line, "P%d  %s", i + 1, name);
     else std::snprintf(line, sizeof line, "P%d  action %u", i + 1, f.action);
-    dl->AddText(ImVec2(o.x + 8, o.y + 6), IM_COL32(236, 240, 246, 255), line);
+    say(dl, ImVec2(o.x + 8, o.y + 6), IM_COL32(236, 240, 246, 255), line);
     std::snprintf(line, sizeof line, "frame %.0f   %.1f%%", bits_to_float(f.anim_frame), bits_to_float(f.percent));
-    dl->AddText(ImVec2(o.x + 8, o.y + 22), IM_COL32(200, 206, 218, 255), line);
+    say(dl, ImVec2(o.x + 8, o.y + 22), IM_COL32(200, 206, 218, 255), line);
     std::snprintf(line, sizeof line, "speed %.2f, %.2f", bits_to_float(f.vel_x), bits_to_float(f.vel_y));
-    dl->AddText(ImVec2(o.x + 8, o.y + 38), IM_COL32(160, 168, 184, 255), line);
+    say(dl, ImVec2(o.x + 8, o.y + 38), IM_COL32(160, 168, 184, 255), line);
     draw_pad(dl, ImVec2(o.x + 40, o.y + 56), now.pads[i]);
   }
   int adv = 0, kind = 0;
@@ -207,8 +222,9 @@ void draw(bool enabled, float width, float height) {
     const ImVec2 o(16.0f, 16.0f + panel_h + 8.0f);
     char line[64];
     std::snprintf(line, sizeof line, "Frame advantage  %+d  on %s", adv, kind == 2 ? "shield" : "hit");
-    dl->AddRectFilled(o, ImVec2(o.x + panel_w, o.y + 24.0f), IM_COL32(10, 12, 18, 175), 6.0f);
-    dl->AddText(ImVec2(o.x + 8, o.y + 5),
+    box(dl, o, ImVec2(o.x + panel_w, o.y + 24.0f), 175);
+    gx::host_skin::Recolor palette(dl);
+    say(dl, ImVec2(o.x + 8, o.y + 5),
                 adv >= 0 ? IM_COL32(120, 220, 140, 255) : IM_COL32(240, 120, 110, 255), line);
   }
 }

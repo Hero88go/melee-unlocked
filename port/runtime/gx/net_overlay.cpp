@@ -3,9 +3,13 @@
 #include "net_overlay.h"
 #include "net_trace.h"
 #include "host.h"
+#include "host_skin.h"
+#include "redesigned_ui.h"
 #include <imgui.h>
 #include <algorithm>
 #include <atomic>
+#include <cfloat>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
@@ -54,7 +58,70 @@ size_t sample(net_trace::Record* out) {
   return kWindow;
 }
 
+// The newest second of `recs` (oldest first) in the 6.15 terms.
+Summary summarize(const net_trace::Record* recs, size_t n) {
+  Summary s;
+  if (n == 0) return s;
+  s.live = true;
+  s.ping_ms = recs[n - 1].ping_ms;
+  for (size_t i = n > 60 ? n - 60 : 0; i < n; ++i) {
+    s.rollbacks += recs[i].rollbacks;
+    s.deepest = std::max<int>(s.deepest, recs[i].rollback_depth);
+    if (recs[i].flags & net_trace::kWait) ++s.waited;
+  }
+  if (s.waited > 6 || s.deepest >= 6 || s.ping_ms > 140) s.stability = 2;
+  else if (s.waited > 0 || s.deepest >= 4 || s.ping_ms > 85) s.stability = 1;
+  return s;
+}
+
+// Redesigned UI (DIRECTION.md 6.15): "28 MS · 2F · RB 1" in outlined mono under the match timer,
+// warn or danger by threshold with the word changing too.
+//
+// Steady (owner 2026-12-05: the line stuttered and moved about): the numbers are read once a second
+// and held, as the classic ping line does, and the line is placed from its fixed-width part in the
+// mono face, so a number that gains or loses a digit, or the status word, never moves the rest. The
+// fixed part is centred under the timer; the status word hangs off its right end.
+void draw_compact(const Summary& now_s) {
+  ImVec2 p0(0, 0), p1 = ImGui::GetIO().DisplaySize;
+  gx::host_skin::picture(&p0, &p1);
+  const float u = (p1.y - p0.y) / 1080.0f;
+  if (u <= 0.0f) return;
+  static Summary s;
+  static int delay = -1;
+  static double read_at = -1.0;
+  const double now = host::now_seconds();
+  if (read_at < 0.0 || now - read_at >= 1.0 || now < read_at) {
+    s = now_s;
+    const gx::redesigned_ui::NetTelemetry t = gx::redesigned_ui::net_telemetry();
+    delay = t.valid ? t.input_delay_frames : -1;
+    read_at = now;
+  }
+  char line[96];
+  int at = std::snprintf(line, sizeof line, "%3d MS", std::clamp(s.ping_ms, 0, 999));
+  if (delay >= 0) at += std::snprintf(line + at, sizeof line - (size_t)at, "  \xC2\xB7  %dF", std::min(delay, 9));
+  at += std::snprintf(line + at, sizeof line - (size_t)at, "  \xC2\xB7  RB %d", std::min(s.deepest, 9));
+  const std::string fixed(line, (size_t)at);   // every field above has a fixed width
+  if (s.stability == 2) std::snprintf(line + at, sizeof line - (size_t)at, "  \xC2\xB7  UNSTABLE");
+  else if (s.stability == 1) std::snprintf(line + at, sizeof line - (size_t)at, "  \xC2\xB7  WARN");
+  const ImU32 fill = s.stability == 2 ? gx::host_skin::col::danger()
+                     : s.stability == 1 ? gx::host_skin::col::warn() : gx::host_skin::col::paper();
+  const float px = std::round(24.0f * u);
+  const ImVec2 size = gx::host_skin::text_size(gx::host_skin::Face::MonoBold, px, fixed.c_str());
+  const ImVec2 pos(std::round((p0.x + p1.x - size.x) * 0.5f), std::round(p0.y + 102.0f * u));
+  // The background list, as the overlay's own HUD: under the F1 settings and every host window,
+  // never over them.
+  gx::host_skin::outlined_text(ImGui::GetBackgroundDrawList(), gx::host_skin::Face::MonoBold, px, pos, fill, line,
+                               std::max(1.5f, 2.5f * u));
+}
+
 }  // namespace
+
+Summary summary() {
+  static thread_local net_trace::Record recs[60];
+  const size_t n = net_trace::snapshot(recs, 60);
+  if (n == 0 || g_replay.load(std::memory_order_relaxed) || host::now_seconds() - recs[n - 1].wall > 2.0) return Summary{};
+  return summarize(recs, n);
+}
 
 void set_enabled(bool on) { g_enabled.store(on, std::memory_order_relaxed); }
 bool enabled() { return g_enabled.load(std::memory_order_relaxed); }
@@ -69,7 +136,9 @@ void draw(float width, float height) {
   net_trace::note_present();
   const bool test = test_mode();
   const bool replay = g_replay.load(std::memory_order_relaxed);
-  if (!test && !replay && !g_enabled.load(std::memory_order_relaxed)) return;
+  const bool skin = gx::host_skin::active();   // Redesigned UI: Main Stage tokens (6.15)
+  const bool graph = test || replay || g_enabled.load(std::memory_order_relaxed);
+  if (!graph && !skin) return;
   static net_trace::Record recs[kWindow];   // UI thread only
   size_t n = net_trace::snapshot(recs, kWindow);
   // Between matches the ring keeps the last match's end; the overlay leaves with the match. A
@@ -77,6 +146,13 @@ void draw(float width, float height) {
   if (!replay && n > 0 && host::now_seconds() - recs[n - 1].wall > 2.0) n = 0;
   if (n == 0 && test) n = sample(recs);
   if (n == 0) return;
+  if (skin && !replay) draw_compact(summarize(recs, n));
+  if (!graph) return;
+  // The graph keeps its layout; with the skin its colours go through the palette pass, its plate is
+  // a Main Stage plate and its words are in JetBrains Mono.
+  ImFont* const font = skin ? gx::host_skin::font(gx::host_skin::Face::Mono) : ImGui::GetFont();
+  const float font_px = ImGui::GetFontSize();
+  auto measure = [&](const char* s) { return font->CalcTextSizeA(font_px, FLT_MAX, 0.0f, s); };
   std::string note;
   if (replay) {
     std::lock_guard<std::mutex> lock(g_note_mutex);
@@ -90,7 +166,7 @@ void draw(float width, float height) {
   int legend_rows = 1;
   float legend_used = 0;
   for (const char* label : labels) {
-    const float size = 21.0f + ImGui::CalcTextSize(label).x;
+    const float size = 21.0f + measure(label).x;
     if (legend_used > 0 && legend_used + size > panel_w - 16.0f) { ++legend_rows; legend_used = 0; }
     legend_used += size;
   }
@@ -114,7 +190,9 @@ void draw(float width, float height) {
   const uint8_t mark_flags[] = {net_trace::kMark, net_trace::kMarkVisual, net_trace::kMarkInput, net_trace::kMarkAudio};
 
   ImDrawList* dl = ImGui::GetForegroundDrawList();
-  dl->AddRectFilled(o, ImVec2(o.x + panel_w, o.y + panel_h), back, 6.0f);
+  if (skin) gx::host_skin::plate(dl, o, ImVec2(o.x + panel_w, o.y + panel_h), 0.92f, 6.0f);
+  else dl->AddRectFilled(o, ImVec2(o.x + panel_w, o.y + panel_h), back, 6.0f);
+  gx::host_skin::Recolor palette(dl);   // no-op without the skin
   dl->AddRectFilled(ImVec2(plot_x, time_y), ImVec2(plot_x + plot_w, time_y + time_h), plot_back);
   dl->AddRectFilled(ImVec2(plot_x, roll_y), ImVec2(plot_x + plot_w, roll_y + roll_h), plot_back);
 
@@ -180,22 +258,22 @@ void draw(float width, float height) {
                 replay ? "As it was played" : "Network and timing",
                 (unsigned)last.ping_ms, rollbacks, deepest);
   dl->PushClipRect(o, ImVec2(o.x + panel_w, o.y + panel_h), true);
-  dl->AddText(ImVec2(plot_x, o.y + 6.0f), text, line);
+  dl->AddText(font, font_px, ImVec2(plot_x, o.y + 6.0f), text, line);
   std::snprintf(line, sizeof line, "waited %u ticks   shed %u   advanced %u   marks %u", waited, shed, advanced, marks);
-  dl->AddText(ImVec2(plot_x, o.y + 6.0f + text_h), dim, line);
+  dl->AddText(font, font_px, ImVec2(plot_x, o.y + 6.0f + text_h), dim, line);
   // Legend, each word beside the color of its mark.
   const ImU32 colors[] = {interval_col, work_col, wait_col, roll_col, shed_col, advance_col, ping_col,
                          mark_colors[0], mark_colors[1], mark_colors[2], mark_colors[3]};
   float kx = plot_x;
   float ky = roll_y + roll_h + 4.0f;
   for (size_t i = 0; i < sizeof labels / sizeof labels[0]; ++i) {
-    const float size = 21.0f + ImGui::CalcTextSize(labels[i]).x;
+    const float size = 21.0f + measure(labels[i]).x;
     if (kx > plot_x && kx + size > plot_x + plot_w) { kx = plot_x; ky += text_h + 3.0f; }
     dl->AddRectFilled(ImVec2(kx, ky + 3.0f), ImVec2(kx + 8.0f, ky + text_h - 3.0f), colors[i]);
-    dl->AddText(ImVec2(kx + 11.0f, ky), dim, labels[i]);
+    dl->AddText(font, font_px, ImVec2(kx + 11.0f, ky), dim, labels[i]);
     kx += size;
   }
-  if (!note.empty()) dl->AddText(ImVec2(plot_x, ky + text_h + 4.0f), slow_col, note.c_str());
+  if (!note.empty()) dl->AddText(font, font_px, ImVec2(plot_x, ky + text_h + 4.0f), slow_col, note.c_str());
   dl->PopClipRect();
 }
 

@@ -10,7 +10,7 @@ typedef struct { unsigned count; HSD_DObj** data; } DObjList;
 typedef struct { int x0; u8* x4; } TempS;
 typedef struct { int x0; TempS* x4; } FtPartsVisLookup;
 typedef struct { int model_num; FtPartsVisLookup* xC[5]; int cleared[5]; } FtPartsVis;
-enum { true = 1, false = 0 };
+#include <stdbool.h> /* C23 makes true/false keywords; an enum of them no longer compiles. */
 static HSD_DObj mesh;
 static int writes;
 static void HSD_DObjSetFlags(HSD_DObj* object, int bits) {

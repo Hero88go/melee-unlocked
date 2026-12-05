@@ -95,7 +95,12 @@ bool create_device_objects(ImGuiD3D11& r) {
 // ImGui 1.92 hands textures to the backend through ImTextureData requests.
 void update_texture(ImGuiD3D11& r, ImTextureData* tex) {
   if (tex->Status == ImTextureStatus_WantCreate) {
-    if (tex->Format != ImTextureFormat_RGBA32) { host::log("d3d11: settings UI expects an RGBA32 font atlas"); tex->SetStatus(ImTextureStatus_OK); return; }
+    if (tex->Format != ImTextureFormat_RGBA32 || tex->Width <= 0 || tex->Height <= 0 || !tex->GetPixels()) {
+      host::log("d3d11: settings UI expects a valid RGBA32 texture");
+      tex->SetTexID(ImTextureID_Invalid);
+      tex->SetStatus(ImTextureStatus_OK);
+      return;
+    }
     D3D11_TEXTURE2D_DESC td{};
     td.Width = tex->Width; td.Height = tex->Height; td.MipLevels = 1; td.ArraySize = 1;
     td.Format = DXGI_FORMAT_R8G8B8A8_UNORM; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_DEFAULT;
@@ -215,6 +220,7 @@ void render_draw_data(ImGuiD3D11& r, ImDrawData* draw_data, bool keep_alpha = fa
       D3D11_RECT scissor{(LONG)x0, (LONG)y0, (LONG)x1, (LONG)y1};
       r.context->RSSetScissorRects(1, &scissor);
       auto* srv = (ID3D11ShaderResourceView*)(uintptr_t)cmd.GetTexID();
+      if (!srv) continue;
       r.context->PSSetShaderResources(0, 1, &srv);
       r.context->DrawIndexed(cmd.ElemCount, cmd.IdxOffset + index_offset, (INT)(cmd.VtxOffset + vertex_offset));
     }

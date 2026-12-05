@@ -84,8 +84,11 @@ void vulkan_forget_failed_starts() {}
 #include "lab_view.h"
 #include "pc_settings_shared.h"
 #include "texture_pack.h"
+#include "redesigned_ui.h"
 #include "imgui.h"
 #include "backends/imgui_impl_vulkan.h"
+#include "live_fighter_vulkan.h"   // the Redesigned UI's live GPU fighters (header-only)
+#include "stb/stb_image_write.h"
 #endif
 #include <algorithm>
 #include <array>
@@ -525,6 +528,7 @@ class VulkanBackend final : public Backend {
     if (!opts_.prewarm_only) { std::error_code ec; std::filesystem::remove(shader_cache_dir() / "startup.pending", ec); }
 #ifdef GX_PC_SETTINGS
     if (opts_.pc_settings) create_settings_ui();
+    live_fighters_start();
 #endif
     host::log("vulkan: %s, internal resolution EFB x%d (window %dx%d), %s", device_name_.c_str(), scale_, client_w_, client_h_,
               present_mode_ == VK_PRESENT_MODE_FIFO_KHR ? "vsync" : present_mode_ == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" : "immediate");
@@ -555,9 +559,13 @@ class VulkanBackend final : public Backend {
     fg_presenter_wait(); fg_presenter_stop();
 #endif
     vkDeviceWaitIdle(device_);
+#ifdef GX_PC_SETTINGS
+    live_fighters_stop(!host::process_ending());   // its threads end; its objects go before the overlay's
+#endif
     // The last save, on the saver thread, while the pipeline cache and the device still exist.
     cache_saver_.stop();
     log_pipeline_stats("session", cache_saver_.saved_bytes());
+    host::log("vulkan: pipelines built on the render thread inside a match: %llu", (unsigned long long)match_builds_);
 #ifdef _WIN32
     vblank_.stop();
     if (present_timer_) { CloseHandle(present_timer_); present_timer_ = nullptr; }
@@ -1735,6 +1743,17 @@ class VulkanBackend final : public Backend {
     ++sequence_;
     swap_in_ready_replacements();
     if (async_pipelines_) integrate_pipelines();
+    // Hidden checks only (--capture-sim-frame, one still): the still frame waits for the worker to
+    // deliver what earlier frames asked for, so a still of a cold-cache session shows what its next
+    // frames show (the lens's picture rather than its stand-in). Players never take this path, and the
+    // render thread still builds nothing (review round 5, H29).
+    if (async_pipelines_ && opts_.capture_sim_frame && !opts_.capture_burst && !capture_frame_ &&
+        sequence_ >= opts_.capture_sim_frame && !opts_.capture_path.empty()) {
+      for (int i = 0; i < 5000 && !pending_pipelines_.empty(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        integrate_pipelines();
+      }
+    }
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(vkBeginCommandBuffer(f.upload, &begin), "begin upload");
@@ -1753,6 +1772,7 @@ class VulkanBackend final : public Backend {
       pending_white_ = false;
     }
 #ifdef GX_PC_SETTINGS
+    live_fighters_begin(f.cmd);   // the live GPU fighters' textures, for the overlay about to be built
     if (settings_ui_ready()) {
       if (settings_textures_dirty()) drop_textures();
       settings_set_game_aspect(presented_aspect(opts_, client_w_, client_h_, frame_widenable_));
@@ -1761,11 +1781,14 @@ class VulkanBackend final : public Backend {
       // With a shader preset the Coming soon stickers go into the picture, under the preset (as Direct3D).
       coming_soon_overlay::set_in_picture(shader_was_on_ && imgui_picture_pipeline_ != VK_NULL_HANDLE);
       arena_panel::set_under_hand(frame.under_hand_command >= 0 && !card_failed_, 640.0f * (float)scale_);   // drawn in the command loop
+      // Before the overlay is built: whether this frame's lens picture will be skipped (review round 5, H29).
+      gx::redesigned_ui::set_lens_picture_missing(frame_in_match(frame) && magnifier_pipeline_missing(frame));
       if (settings_frame(settings_state_, opts_)) {
         apply_fullscreen_mode();
         if (opts_.vsync != old_vsync) swapchain_dirty_ = true;
       }
     }
+    live_fighters_render(f.cmd);   // into their own textures, before anything of the frame
 #endif
     // Alt+Enter, and coming back from Alt+Tab in exclusive fullscreen (Windows left it; it is
     // entered again), as the Direct3D renderers handle them.
@@ -2094,20 +2117,63 @@ class VulkanBackend final : public Backend {
     return s;
   }
 
-  VkPipeline pipeline(const DrawCall& dc, DrawTopology topology, bool wire) {
+  PipelineKey draw_key(const DrawCall& dc, DrawTopology topology, bool wire, VSUid* vs_out = nullptr, PSUid* ps_out = nullptr) const {
     auto vs = make_vs_uid(dc); auto ps = make_ps_uid(dc);
     if (upscaling_) vs.motion_vectors = ps.motion_vectors = 1;   // the shaders also write motion and the HUD mask
+    if (vs_out) *vs_out = vs;
+    if (ps_out) *ps_out = ps;
     // Bits 19 and up: the EFB's sample count, so an MSAA change builds its own pipelines.
-    const PipelineKey key{vs.hash(), ps.hash(), pipeline_state(dc, topology, wire && wire_supported_) | (uint32_t(samples_) << 19) |
-                                                (upscaling_ ? kStateUpscaleOutputs : 0u)};
+    return PipelineKey{vs.hash(), ps.hash(), pipeline_state(dc, topology, wire && wire_supported_) | (uint32_t(samples_) << 19) |
+                                             (upscaling_ ? kStateUpscaleOutputs : 0u)};
+  }
+
+  // The magnifier's lens (review round 5, H29): the fighter drawn by the lens's own orthographic
+  // camera into the EFB, copied, and drawn back by the HUD in the same frame. Whether that last draw
+  // has no pipeline yet, so it will be skipped this frame: read before the overlay is built, which
+  // then fills the ring with its stand-in (DIRECTION.md 6.10) instead of framing the bare stage.
+  // Nothing waits for the pipeline: the worker builds it as for every other draw.
+  bool magnifier_pipeline_missing(const Frame& frame) {
+    if (!async_pipelines_) return false;
+    lens_copies_.clear();
+    bool last_ortho_textured = false;
+    for (const auto& command : frame.commands) {
+      if (command.kind == FrameCommand::Draw) {
+        const DrawCall& dc = frame.draws[command.index];
+        bool textured = false, reads_copy = false;
+        for (const TextureRef& t : dc.textures) {
+          if (!t.used) continue;
+          textured = true;
+          if (lens_copies_.count(t.addr & 0x3FFFFFFFu)) reads_copy = true;
+        }
+        if (reads_copy) {
+          const uint32_t primitive = dc.segment_count ? frame.segments[dc.first_segment + dc.segment_count - 1].primitive : dc.primitive;
+          const DrawTopology topology = (primitive == 0xA8 || primitive == 0xB0) ? DrawTopology::Lines
+                                      : (primitive >= 0x80 && primitive <= 0xA0) ? DrawTopology::Triangles : DrawTopology::Unsupported;
+          if (topology != DrawTopology::Unsupported && !pipelines_.count(draw_key(dc, topology, look_wire(lightweight_filter_, dc))))
+            return true;
+        }
+        last_ortho_textured = dc.xf_regs[0x26] != 0 && textured;
+      } else {
+        const EfbCopy& c = frame.copies[command.index];
+        if (!c.to_xfb && c.live_slot < 0 && last_ortho_textured) lens_copies_.insert(c.dest_addr & 0x3FFFFFFFu);
+      }
+    }
+    return false;
+  }
+
+  VkPipeline pipeline(const DrawCall& dc, DrawTopology topology, bool wire) {
+    VSUid vs; PSUid ps;
+    const PipelineKey key = draw_key(dc, topology, wire, &vs, &ps);
     if (auto i = pipelines_.find(key); i != pipelines_.end()) return i->second;
     const std::string vs_hlsl = generate_vertex_shader(vs), ps_hlsl = generate_pixel_shader(ps);
     // A pipeline not built yet goes to the worker and this draw is skipped until it is there (a frame
     // or two), as Dolphin's "skip drawing" does: compiling it here held the whole frame, a hitch at
     // every new scene, effect and stage piece in a first session. A frame that copies the picture
     // into a texture outside a match (a portrait, a stage screen) and a depth-texture draw still wait
-    // for theirs, since what they draw lasts in that texture for the whole scene.
-    if (async_pipelines_ && !exact_frame_ && !(dc.bp.ztex2() & 12) && !worker_failed_.count(key)) {
+    // for theirs, since what they draw lasts in that texture for the whole scene. Inside a match
+    // nothing waits (review round 5, H29; decision 18): a depth-texture draw is redrawn every frame
+    // there like the rest, so it is skipped the frame or two its pipeline takes.
+    if (async_pipelines_ && !exact_frame_ && !((dc.bp.ztex2() & 12) && !in_match_) && !worker_failed_.count(key)) {
       if (pending_pipelines_.insert(key).second) {
         std::lock_guard<std::mutex> lock(jobs_mutex_);
         jobs_.push_back({key, vs_hlsl, ps_hlsl});
@@ -2115,6 +2181,11 @@ class VulkanBackend final : public Backend {
       }
       return VK_NULL_HANDLE;
     }
+    // Counted (review round 5, H29: nothing is built on the render thread inside a match).
+    if (in_match_ && ++match_builds_ <= 8)
+      host::log("vulkan: a pipeline built on the render thread inside a match (%s)",
+                !async_pipelines_ ? "synchronous pipelines" : exact_frame_ ? "a copy outside a match" :
+                "the worker failed it");
     VkPipeline p = game_pipeline(key, cached_module(key.vs, vs_hlsl, true), cached_module(key.ps, ps_hlsl, false));
     if (recipes_.size() < kMaxRecipes) remember_recipe({key.vs, key.ps, spirv_hash(vs_hlsl, true), spirv_hash(ps_hlsl, false), key.state, 0});
     return p;
@@ -2194,6 +2265,8 @@ class VulkanBackend final : public Backend {
   std::thread worker_;
   std::unordered_set<PipelineKey, PipelineKeyHash> pending_pipelines_, worker_failed_;   // render thread only
   bool async_pipelines_ = false, exact_frame_ = false;
+  uint64_t match_builds_ = 0;                  // pipelines built on the render thread inside a match
+  std::unordered_set<uint32_t> lens_copies_;   // magnifier_pipeline_missing's scratch
 
   void start_pipeline_worker() {
     const char* sync = std::getenv("MELEE_VULKAN_SYNC_PIPELINES");
@@ -2569,6 +2642,9 @@ class VulkanBackend final : public Backend {
 
   void copy(const EfbCopy& c) {
     if (!c.src_w || !c.src_h) return;
+    // The live 3D fighter's copy (token 0xF9) has no live view on this backend yet (live-3d.md phase
+    // L-B): it only clears, and the door keeps its portrait.
+    if (c.live_slot >= 0) return;
     const uint32_t w = std::max(1u, c.src_w / (c.half_scale ? 2 : 1)) * scale_, h = std::max(1u, c.src_h / (c.half_scale ? 2 : 1)) * scale_;
     Image& e = copies_[c.dest_addr & 0x3FFFFFFFu];
     if (!e.image || e.width != w || e.height != h) {
@@ -3421,7 +3497,7 @@ class VulkanBackend final : public Backend {
     }, this);
     ImGui_ImplVulkan_InitInfo info{};
     info.ApiVersion = VK_API_VERSION_1_3; info.Instance = instance_; info.PhysicalDevice = physical_; info.Device = device_;
-    info.QueueFamily = queue_family_; info.Queue = queue_; info.DescriptorPoolSize = 64;
+    info.QueueFamily = queue_family_; info.Queue = queue_; info.DescriptorPoolSize = 1024;
     // Buffers for three overlay draws per swap image: the panel each frame, and the Coming soon
     // stickers drawn into a shader preset's picture as well, with frames in flight.
     info.MinImageCount = 2; info.ImageCount = (uint32_t)std::max<size_t>(swap_images_.size(), 2) * 4;   // and the Arena card under the hands
@@ -3466,6 +3542,150 @@ class VulkanBackend final : public Backend {
   }
   SettingsState settings_state_;
   bool settings_ready_ = false;
+
+  // ---- The Redesigned UI's live GPU fighters (live_fighter.h, live_fighter_vulkan.h) ----
+  std::shared_ptr<gx::live_fighter::VulkanRenderer> live_fighter_;
+  bool live_fighter_backend_set_ = false;
+  VkImageView live_fighter_view_[gx::live_fighter::kSlots] = {};
+  VkDescriptorSet live_fighter_tex_[gx::live_fighter::kSlots] = {};   // the overlay's ImTextureID per slot
+  uint64_t live_fighter_log_frame_ = 0;
+  // Generations apart from the other backends' (live_fighter::set_backend): nothing prepared for one
+  // device is ever drawn by another.
+  static uint64_t next_live_generation() {
+    static std::atomic<uint64_t> g{3ull << 48};
+    return ++g;
+  }
+  static bool live_fighter_png(const char* path, int w, int h, const uint8_t* rgba) {
+    const bool ok = stbi_write_png(path, w, h, 4, rgba, w * 4) != 0;
+    host::log("live fighters: %s %s", ok ? "saved" : "could not save", path);
+    return ok;
+  }
+  void live_fighters_start() {
+    if (!settings_ready_ || !gx::live_fighter::enabled() || live_fighter_) return;
+    gx::live_fighter::VulkanContext c;
+    c.device = device_;
+    c.get_device_proc = vkGetDeviceProcAddr;
+    vkGetPhysicalDeviceMemoryProperties(physical_, &c.memory);
+    c.limits = limits_;
+    c.timestamp_bits = timestamp_bits_;
+    c.frames = kFrames;
+    // SPIR-V from the disk cache or DXC (spirv_for: one compile at a time, shared with the pipeline worker)
+    c.compile = [](const std::string& hlsl, bool vertex, const char* entry, std::string* error) {
+      try {
+        return spirv_for(hlsl, vertex, entry, false);
+      } catch (const std::exception& e) {
+        *error = e.what();
+        return std::vector<uint32_t>{};
+      }
+    };
+    live_fighter_ = std::make_shared<gx::live_fighter::VulkanRenderer>();
+    live_fighter_->log_ = [](const char* line) { host::log("%s", line); };
+    live_fighter_->start_init(c);   // shaders and pipelines on a thread: the sheets play until it is done
+  }
+  // The device is idle (or lost). `destroy`: every object goes (the overlay's descriptors too);
+  // without it (the process ends) only the threads are joined.
+  void live_fighters_stop(bool destroy) {
+    if (!live_fighter_) return;
+    gx::live_fighter::set_supported(false);
+    gx::live_fighter::set_backend(nullptr, next_live_generation());   // nothing prepared for this device is used again
+    for (int i = 0; i < gx::live_fighter::kSlots; ++i) gx::live_fighter::set_texture(i, 0, 0, 0);
+    if (destroy && settings_ready_) {
+      for (VkDescriptorSet& t : live_fighter_tex_) {
+        if (t) ImGui_ImplVulkan_RemoveTexture(t);
+        t = VK_NULL_HANDLE;
+      }
+    }
+    live_fighter_->shutdown(destroy);   // runs what was retired (the older descriptors) first
+    live_fighter_.reset();
+  }
+  void live_fighters_begin(VkCommandBuffer cmd) {
+    if (!live_fighter_) return;
+    if (!live_fighter_backend_set_ && live_fighter_->init_done()) {
+      live_fighter_backend_set_ = true;
+      if (live_fighter_->ready()) {
+        auto r = live_fighter_;
+        gx::live_fighter::set_backend([r](const gx::live_fighter::Asset& a) { return r->prepare(a); }, next_live_generation());
+        host::log("vulkan: live GPU fighters on (Redesigned UI doors and VS Splash; made in %.0f ms off the render thread)",
+                  live_fighter_->init_ms());
+      } else {
+        host::log("vulkan: live GPU fighters unavailable (%s %s); the idle sheets play instead", live_fighter_->error().c_str(),
+                  live_fighter_->shader_error().c_str());
+      }
+    }
+    const bool on = live_fighter_backend_set_ && live_fighter_->ready() && settings_ready_;
+    gx::live_fighter::set_supported(on);
+    gx::live_fighter::begin_frame();
+    if (!on) return;
+    live_fighter_->begin(cmd, slot_);   // this frame slot's fence was waited: what it kept alive goes
+    for (int i = 0; i < gx::live_fighter::kSlots; ++i) {
+      int w = 0, h = 0;
+      gx::live_fighter::wanted_size(i, &w, &h);
+      VkImageView view = VK_NULL_HANDLE;
+      if (w > 0 && h > 0) {
+        w = std::min(w, gx::live_fighter::kMaxSide);
+        h = std::min(h, gx::live_fighter::kMaxSide);
+        // A texture of the asked size, or none while one is made on a thread (the still portrait shows)
+        view = live_fighter_->request(cmd, i, w, h);
+      } else if (live_fighter_->has_target(i)) {
+        live_fighter_->drop_target(i);
+      }
+      const VkImageView kept = live_fighter_->target_view(i);   // the slot's texture, ready or not yet resized
+      if (kept != live_fighter_view_[i]) {
+        // The overlay's descriptor follows the slot's texture; the old one goes once no frame uses it
+        if (live_fighter_tex_[i]) {
+          const VkDescriptorSet old = live_fighter_tex_[i];
+          live_fighter_->retire([old] { ImGui_ImplVulkan_RemoveTexture(old); });
+        }
+        live_fighter_tex_[i] = kept ? ImGui_ImplVulkan_AddTexture(live_fighter_->sampler(), kept,
+                                                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                                    : VK_NULL_HANDLE;
+        live_fighter_view_[i] = kept;
+      }
+      gx::live_fighter::set_texture(i, view ? (uint64_t)live_fighter_tex_[i] : 0, w, h);
+    }
+  }
+  void live_fighters_render(VkCommandBuffer cmd) {
+    if (!live_fighter_ || !live_fighter_backend_set_ || !live_fighter_->ready()) return;
+    gx::live_fighter::SlotDraw draws[gx::live_fighter::kSlots];
+    const int n = gx::live_fighter::take_draws(draws);
+    static const std::string dump_dir = [] {
+      const char* v = std::getenv("MELEE_RUI_LIVE_GPU_DUMP");
+      return std::string(v ? v : "");
+    }();
+    static std::unordered_set<uint64_t> dumped;
+    const double now = host::now_seconds();
+    for (int k = 0; k < n; ++k) {
+      gx::live_fighter::log_draw(draws[k], now);
+      if (!dump_dir.empty()) {
+        const uint64_t key = (uint64_t)draws[k].ckind << 40 | (uint64_t)draws[k].costume << 32 |
+                             (uint64_t)draws[k].w << 16 | (uint64_t)draws[k].h;
+        if (dumped.insert(key).second) {
+          char path[1024];
+          std::snprintf(path, sizeof path, "%s/live_%02d_c%d_%dx%d.png", dump_dir.c_str(), draws[k].ckind, draws[k].costume,
+                        draws[k].w, draws[k].h);
+          live_fighter_->dump_next(draws[k].slot, path, live_fighter_png);
+        }
+      }
+    }
+    live_fighter_->render(cmd, draws, n);
+    if (n > 0 && (!live_fighter_log_frame_ || frame_counter_ >= live_fighter_log_frame_)) {
+      // The budget line, every 600 frames that drew (averages over them; the first apart)
+      const bool first = !live_fighter_log_frame_;
+      live_fighter_log_frame_ = frame_counter_ + 600;
+      double rt = 0.0, rt_max = 0.0, g = 0.0;
+      int nf = 0;
+      live_fighter_->take_averages(&rt, &rt_max, &g, &nf);
+      if (first) {
+        host::log("live fighters: first frame %.1f us on the render thread (buffers copied to the GPU)", rt);
+      } else {
+        const gx::live_fighter::Stats st = gx::live_fighter::stats();
+        host::log("live fighters: %d drawn; over %d frames render thread %.1f us (worst %.1f), GPU %.1f us; %d assets "
+                  "(%d building, %llu built, %llu failed, last %.0f ms), %d targets",
+                  live_fighter_->slots_drawn(), nf, rt, rt_max, g, st.assets, st.building, (unsigned long long)st.builds,
+                  (unsigned long long)st.build_fails, st.build_ms_last, live_fighter_->targets_live());
+      }
+    }
+  }
   VkPipeline imgui_picture_pipeline_ = VK_NULL_HANDLE;   // the overlay for the preset's picture texture
   ImGui_ImplVulkan_PipelineInfo card_info_{};
   std::map<VkSampleCountFlagBits, VkPipeline> card_pipelines_;   // the overlay for the EFB, by sample count

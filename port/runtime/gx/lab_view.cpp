@@ -1441,6 +1441,9 @@ void draw(bool enabled, float width, float height) {
   }
 
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
+  // No host_skin::Recolor here (Redesigned UI): everything below is the drawn scene and its data in
+  // the player's own colours (per player, signals, background, stage), which the skin's token snap
+  // would merge (two blues into one). This view draws no controls of its own.
   // Covers the game image entirely; the game still renders underneath (and the other player's
   // game is untouched), this only decides what this window shows.
   dl->AddRectFilled(ImVec2(0, 0), ImVec2(width, height), rgb(background_color()));

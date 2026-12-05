@@ -188,6 +188,12 @@ struct EfbCopy {
   bool efb_alpha;     // the EFB pixel format keeps alpha (RGBA6_Z24); otherwise copies read alpha as 1, as on hardware
   uint32_t clear_color, clear_z;  // ARGB, 24-bit z
   float y_scale;
+  // The live 3D fighter's copy (private token 0xF9 before it, shim/mu_live3d.c): the door slot it
+  // belongs to (-1: an ordinary copy), whether it only clears its rectangle (bit 0 of live_flags) and
+  // what it shows. Such a copy never enters the EFB copy texture map; the backend resolves it into the
+  // slot's live view (live_view.h) or, without a live view, only clears.
+  int8_t live_slot = -1;
+  uint8_t live_flags = 0, live_kind = 0xFF, live_costume = 0, live_seq = 0;
 };
 
 struct FrameCommand {

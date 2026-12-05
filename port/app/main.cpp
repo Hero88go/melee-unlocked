@@ -16,6 +16,7 @@
 #include "yougame_console_boot.h"
 #include "yougame_console_engine.h"
 #include "yougame_console_entry.h"
+#include "yougame_console_loopback.h"
 #endif
 #include "yougame_mode_policy.h"
 #include "yougame_memcard.h"
@@ -3072,6 +3073,23 @@ static int melee_main(int argc, char** argv) {
         [] { yougame::console_boot_ready(); }, [] { host::window_pump(); },
         [](const char* text) { screen_label::show(text, 12.0); },
         [](const std::string& text) { host::log("%s", text.c_str()); });
+  } else if (const char* loop = host::test_env::getenv("MELEE_TEST_CONSOLE_LOOPBACK"); loop && *loop) {
+    // Tests only (tools/console_pair.py, docs/testing/console-pair.md): MELEE_TEST_CONSOLE_LOOPBACK=
+    // <my port>,<my UDP port>,<peer UDP port> boots into a two-seat Friends console session with the
+    // other process on 127.0.0.1, without a room. The --script drives this seat's own pad.
+    const auto request = yougame::console::loopback::parse(loop);
+    if (!request) {
+      host::log("console: loopback: malformed MELEE_TEST_CONSOLE_LOOPBACK=%s (local play)", loop);
+    } else {
+      yougame::console::boot(nlohmann::json::object(),
+          [&](const auto&, auto& c, auto& e) { c = yougame::console::loopback::config(*request); return yougame::console::loopback::open(*request, e); },
+          [](auto link, const auto& c) { return yougame::console::console_begin(std::move(link), c); },
+          [] {}, [] { host::window_pump(); },
+          [](const char* text) { screen_label::show(text, 12.0); },
+          [](const std::string& text) { host::log("%s", text.c_str()); });
+      host::log("console: loopback seat %d on 127.0.0.1:%u, other seat on 127.0.0.1:%u", request->my_port,
+                (unsigned)request->local, (unsigned)request->peer);
+    }
   }
   if (host::exit_requested()) { shutdown(0); host::end_process(0); }
   host::log("startup: starting the game%s", host::startup_mark().c_str());

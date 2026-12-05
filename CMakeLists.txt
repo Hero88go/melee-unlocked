@@ -31,6 +31,7 @@ include(port/tests/yougame_udp.cmake)
 
 enable_testing()
 find_package(Threads REQUIRED)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)   # the interpreter CMake found, not whatever python3 is on PATH
 add_executable(port_yougame_match_state_test port/tests/yougame_match_state_test.cpp)
 target_include_directories(port_yougame_match_state_test PRIVATE port/runtime/hle)
 target_compile_features(port_yougame_match_state_test PRIVATE cxx_std_17)
@@ -91,6 +92,16 @@ target_compile_features(port_yougame_console_link_test PRIVATE cxx_std_17)
 target_compile_definitions(port_yougame_console_link_test PRIVATE YOUGAME_AGENT_TEST_HOOK)
 target_link_libraries(port_yougame_console_link_test PRIVATE Threads::Threads)
 add_test(NAME port_yougame_console_link COMMAND port_yougame_console_link_test)
+# Tests only: the loopback link of tools/console_pair.py, two engines over 127.0.0.1.
+add_executable(port_yougame_console_loopback_test port/tests/yougame_console_loopback_test.cpp
+  port/runtime/hle/yougame_console_loopback.cpp port/runtime/hle/yougame_console_engine.cpp)
+target_include_directories(port_yougame_console_loopback_test PRIVATE port/runtime/hle port/runtime/abi port/third_party)
+target_compile_features(port_yougame_console_loopback_test PRIVATE cxx_std_17)
+target_link_libraries(port_yougame_console_loopback_test PRIVATE Threads::Threads)
+if(WIN32)
+  target_link_libraries(port_yougame_console_loopback_test PRIVATE ws2_32)
+endif()
+add_test(NAME port_yougame_console_loopback COMMAND port_yougame_console_loopback_test)
 if(MELEE_DOUBLES)
   add_executable(port_yougame_doubles_test port/tests/yougame_doubles_test.cpp
     port/runtime/hle/yougame_console_link.cpp port/runtime/hle/yougame_console_engine.cpp)
@@ -114,7 +125,7 @@ if(MELEE_DOUBLES)
   target_link_libraries(port_yougame_doubles_four_peer_test PRIVATE Threads::Threads)
   add_test(NAME port_yougame_doubles_four_peer COMMAND port_yougame_doubles_four_peer_test)
   add_test(NAME port_doubles_wiring COMMAND "${CMAKE_COMMAND}" -E env PYTHONDONTWRITEBYTECODE=1
-    python3 "${CMAKE_CURRENT_SOURCE_DIR}/port/tests/doubles_wiring_test.py")
+    "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/port/tests/doubles_wiring_test.py")
 endif()
 add_test(NAME port_console_card_agreement COMMAND port_yougame_console_link_test --card-agreement)
 add_test(NAME port_console_room_refusals COMMAND port_yougame_console_link_test --room-refusals)
@@ -870,4 +881,40 @@ add_test(NAME native_animation COMMAND native_animation_test)
 if(WIN32)
   add_executable(native_viewer native/Viewer.cpp)
   target_link_libraries(native_viewer PRIVATE native_animation)
+endif()
+# Test environment on Windows, for every test in the tree:
+# - PYTHONUTF8=1: the Python tests read the sources (UTF-8) with open() and read_text() and no encoding,
+#   which on Windows means the ANSI code page (cp1252) and a UnicodeDecodeError on the first non-ASCII byte.
+# - The Python wiring tests also build small C and C++ fixtures with a GCC-style compiler (CC and CXX,
+#   else cc and c++) and run them. MSVC builds have neither cc nor CC set, so point them at the MinGW (or
+#   Clang) toolchain found here, and put its bin folder first on PATH: a fixture linked against that
+#   toolchain's libstdc++ otherwise loads whichever libstdc++-6.dll comes first on PATH (Git for Windows
+#   puts its own older mingw64/bin there) and dies before main with 0xC0000139, entry point not found.
+if(WIN32 AND NOT CMAKE_VERSION VERSION_LESS 3.28)
+  if(MSVC)
+    find_program(MELEE_FIXTURE_CXX NAMES g++ c++ clang++ DOC "C++ compiler for the Python tests' fixtures")
+    if(MELEE_FIXTURE_CXX)
+      get_filename_component(melee_fixture_bin "${MELEE_FIXTURE_CXX}" DIRECTORY)
+      find_program(MELEE_FIXTURE_CC NAMES gcc cc clang HINTS "${melee_fixture_bin}" NO_DEFAULT_PATH
+        DOC "C compiler for the Python tests' fixtures")
+    endif()
+  endif()
+  function(melee_test_environment directory)
+    get_property(tests DIRECTORY "${directory}" PROPERTY TESTS)
+    foreach(test IN LISTS tests)
+      set_property(TEST "${test}" DIRECTORY "${directory}" APPEND PROPERTY ENVIRONMENT PYTHONUTF8=1)
+      if(MELEE_FIXTURE_CXX AND MELEE_FIXTURE_CC)
+        # Appended, so these win over an earlier CC (handoff_state.cmake passes CMAKE_C_COMPILER, cl here).
+        set_property(TEST "${test}" DIRECTORY "${directory}" APPEND PROPERTY ENVIRONMENT
+          "CXX=${MELEE_FIXTURE_CXX}" "CC=${MELEE_FIXTURE_CC}")
+        set_property(TEST "${test}" DIRECTORY "${directory}" APPEND PROPERTY ENVIRONMENT_MODIFICATION
+          "PATH=path_list_prepend:${melee_fixture_bin}")
+      endif()
+    endforeach()
+    get_property(subdirectories DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
+    foreach(subdirectory IN LISTS subdirectories)
+      melee_test_environment("${subdirectory}")
+    endforeach()
+  endfunction()
+  melee_test_environment("${CMAKE_CURRENT_SOURCE_DIR}")
 endif()

@@ -309,7 +309,13 @@ static void busy_member() {
 static void cancel_admission(bool opened=false) {
   using namespace yougame;
   reset_fixture(); humans=2; hold_admission=!opened;
-  if(opened) match_fixture->reply_start=false;
+  if(opened) {
+    match_fixture->reply_start=false;
+    // The fixture's clock jumps by each wait, so the link's 300 s seat wait passes in a few ms of real time
+    // unless each wait also takes real time. Without this the admission timed out ("your friend didn't
+    // join") before B arrived wherever sleep_for(1 ms) below sleeps longer (Windows: up to 15.6 ms).
+    match_fixture->on_wait=[] { std::this_thread::sleep_for(std::chrono::milliseconds(1)); };
+  }
   doubles::entry("new",true,2);
   wait_until([&] { return opened?admission_ready.load():admission_entered.load(); });
   doubles::ui.command("back");

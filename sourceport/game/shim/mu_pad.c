@@ -56,12 +56,23 @@ void PADControlMotor(s32 chan, u32 command)
     /* Online, only the local player's port rumbles, on its physical port (shim/mu_online_audio.c). */
     s32 port = mu_online_motor_port(chan, command);
     if (port >= 0) {
-        mu_host->pad_rumble(port, command == 1);
+        mu_pad_motor(port, command == 1);
     }
 }
 
+/* Options > Rumble is the last word for the controller in that port (owner 2026-12-05: rumble
+ * ignored the setting). The game asks a name tag's own switch instead when the player uses one
+ * (gm_RumbleEnabledForPlayer), and new tags start on; online it asks the match slot, which need not
+ * be the controller's port. Here the port is the physical one in both cases, so Off is Off. Stops
+ * always pass. Triples' pads 5 and 6 have no Options switch. */
+int GetRumbleSettingOfPort(int port);   /* gm/gmmain_lib.c (its ssize_t is int here) */
+static int mu_pad_rumble_allowed(int port)
+{
+    return port < 0 || port >= 4 || GetRumbleSettingOfPort(port) != 0;
+}
+
 /* A motor the online code sets itself, when a rollback or the match ends. */
-void mu_pad_motor(int port, int on) { mu_host->pad_rumble(port, on); }
+void mu_pad_motor(int port, int on) { mu_host->pad_rumble(port, on && mu_pad_rumble_allowed(port)); }
 
 u32 PADRead(PADStatus* status)
 {

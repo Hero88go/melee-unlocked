@@ -268,6 +268,10 @@ void sim_cost_add(int slot, double seconds);
 double last_sim_frame_ms();            // wall time of the most recent simulation interval (in-frame waits included)
 void report_sim_work();                // once, at orderly quit; completed intervals only
 double last_sim_frame_work_ms();       // the same frame without its in-frame pacing waits: the thread's own work            // work time of the most recent simulation frame (sleep excluded)
+// The last completed frame's work in microseconds, from any thread: the simulation thread's own work
+// without the hand-over, the hand-over (the frame queue's push, or the whole render when the renderer
+// runs on the simulation thread), and its GX decode outside the hand-over (exclusive; inside the first).
+void last_sim_frame_parts(double* own_us, double* handover_us, double* decode_us);
 bool last_sim_frame_late();          // the most recent frame finished after its 60 Hz deadline (the pacer had nothing to wait)
 double recent_sim_frame_work_ms();   // what 19 of 20 of the last 120 frames' work needed (menus included); any thread
 bool recent_sim_frames_steady();     // at least 60 frames seen and at most 1 in 20 of the last 120 missed its 60 Hz place

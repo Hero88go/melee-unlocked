@@ -2,6 +2,7 @@
 #include "replay_coach.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <climits>
 #include <cstdio>
@@ -17,6 +18,7 @@ std::vector<Event> g_scanned;         // the file's events, as read at load
 Event g_latest;
 bool g_have_latest = false;
 std::chrono::steady_clock::time_point g_latest_at;
+std::atomic<uint64_t> g_revision{0};   // bumped by every change to g_events
 
 uint64_t key(const Event& e) {
   return (uint64_t)(uint32_t)(e.frame + 0x40000000) << 24 | (uint64_t)e.kind << 16 | (uint64_t)(e.actor & 0xFF) << 8 |
@@ -71,6 +73,7 @@ void add(const Event& e) {
     else ++it;
   }
   g_events[key(e)] = e;
+  g_revision.fetch_add(1, std::memory_order_release);
   if (e.kind == Kind::Hit || e.kind == Kind::Shield) {
     g_latest = e;
     g_have_latest = true;
@@ -86,6 +89,7 @@ void add_scanned(const std::vector<Event>& events) {
     g_scanned.push_back(e);
     g_events.emplace(key(e), e);
   }
+  g_revision.fetch_add(1, std::memory_order_release);
 }
 
 void forget_from(int32_t frame) {
@@ -97,6 +101,7 @@ void forget_from(int32_t frame) {
   for (const Event& e : g_scanned)
     if (e.frame >= frame) g_events.emplace(key(e), e);
   g_have_latest = false;
+  g_revision.fetch_add(1, std::memory_order_release);
 }
 
 void clear() {
@@ -104,7 +109,10 @@ void clear() {
   g_events.clear();
   g_scanned.clear();
   g_have_latest = false;
+  g_revision.fetch_add(1, std::memory_order_release);
 }
+
+uint64_t revision() { return g_revision.load(std::memory_order_acquire); }
 
 std::vector<Event> events() {
   std::lock_guard<std::mutex> lock(g_mutex);

@@ -244,6 +244,92 @@ int main() {
     gx::load_pc_settings(reloaded, volume);
     CHECK(reloaded.vsync == enabled);
   }
+  // Redesigned UI HUD size (compact-HUD spec 6): Standard by default, Compact survives a save and a
+  // restart, and a value from a later version is clamped to the known range.
+  CHECK(reloaded.redesigned_ui_hud_size == 0);
+  for (int size : {1, 0}) {
+    options.redesigned_ui_hud_size = size;
+    CHECK(gx::save_pc_settings(options, volume));
+    reloaded = gx::RenderOptions{};
+    reloaded.settings_path = path.string();
+    gx::load_pc_settings(reloaded, volume);
+    CHECK(reloaded.redesigned_ui_hud_size == size);
+  }
+  {
+    const fs::path clamp_path = test_dir() / "melee_unlocked_settings_hud_size_test.ini";
+    { std::ofstream f(clamp_path); f << "redesigned_ui_hud_size 7\n"; }
+    gx::RenderOptions clamped;
+    clamped.settings_path = clamp_path.string();
+    int v = 0;
+    gx::load_pc_settings(clamped, v);
+    CHECK(clamped.redesigned_ui_hud_size == 1);
+    { std::ofstream f(clamp_path); f << "redesigned_ui_hud_size -3\n"; }
+    clamped = gx::RenderOptions{};
+    clamped.settings_path = clamp_path.string();
+    gx::load_pc_settings(clamped, v);
+    CHECK(clamped.redesigned_ui_hud_size == 0);
+    std::error_code ec;
+    fs::remove(clamp_path, ec);
+    // The Redesigned UI (owner, 2026-12-05): on, it brings its F1 theme (style 8) and True widescreen
+    // 16:9 once; a later 4:3 stays; a build without the Redesigned UI that rewrites the file loses
+    // neither choice (the side file); off puts back what was there.
+    {
+      const fs::path rui_path = test_dir() / "melee_unlocked_settings_rui_test.ini";
+      const fs::path side_path = test_dir() / "melee_unlocked_settings_rui_test.redesigned-ui.ini";
+      fs::remove(side_path, ec);
+      { std::ofstream f(rui_path); f << "overlaystyle 0\ntruewidescreen 0\naspect 2\nredesigned_ui 1\n"; }
+      gx::RenderOptions rui;
+      rui.settings_path = rui_path.string();
+      gx::load_pc_settings(rui, v);
+      CHECK(rui.redesigned_ui && rui.redesigned_ui_defaults);
+      CHECK(rui.overlay_style == 8 && rui.redesigned_ui_prev_style == 0);
+      CHECK(rui.true_widescreen && rui.true_aspect == gx::TrueAspect::Wide16_9 && rui.aspect == gx::AspectMode::Auto);
+      rui.redesigned_ui_title_screen = 3;   // a start screen picked in F1 survives the rewrite below too
+      CHECK(gx::save_pc_settings(rui, v));
+      CHECK(fs::exists(side_path));
+      // A 1.0.22 build rewrites the file: no redesigned_ui keys, style 8 read and saved as 0.
+      { std::ofstream f(rui_path); f << "overlaystyle 0\ntruewidescreen 1\ntruewsaspect 0\naspect 0\n"; }
+      gx::RenderOptions back;
+      back.settings_path = rui_path.string();
+      gx::load_pc_settings(back, v);
+      CHECK(back.redesigned_ui && back.overlay_style == 8 && back.redesigned_ui_defaults);
+      CHECK(back.redesigned_ui_prev_style == 0);
+      CHECK(back.redesigned_ui_title_screen == 3);
+      // The player then picks 4:3 and another theme on purpose: both stay after a restart.
+      back.aspect = gx::AspectMode::Force4_3;
+      back.overlay_style = 4;
+      CHECK(gx::save_pc_settings(back, v));
+      gx::RenderOptions kept;
+      kept.settings_path = rui_path.string();
+      gx::load_pc_settings(kept, v);
+      CHECK(kept.aspect == gx::AspectMode::Force4_3 && kept.overlay_style == 4);
+      // Off: the theme they picked stays (not 8); the view they changed stays.
+      gx::apply_redesigned_ui_defaults(kept, false);
+      CHECK(kept.overlay_style == 4 && kept.aspect == gx::AspectMode::Force4_3 && !kept.redesigned_ui_defaults);
+      // On and off with nothing changed between: everything comes back.
+      gx::RenderOptions fresh;
+      fresh.overlay_style = 1;
+      fresh.aspect = gx::AspectMode::Native;
+      gx::apply_redesigned_ui_defaults(fresh, true);
+      CHECK(fresh.overlay_style == 8 && fresh.true_widescreen && fresh.aspect == gx::AspectMode::Auto);
+      gx::apply_redesigned_ui_defaults(fresh, true);   // a second "on" changes nothing
+      CHECK(fresh.redesigned_ui_prev_style == 1);
+      gx::apply_redesigned_ui_defaults(fresh, false);
+      CHECK(fresh.overlay_style == 1 && !fresh.true_widescreen && fresh.aspect == gx::AspectMode::Native);
+      // A wide shape already chosen (Fill my screen) stays.
+      gx::RenderOptions wide;
+      wide.true_widescreen = true;
+      wide.true_aspect = gx::TrueAspect::FitWindow;
+      gx::apply_redesigned_ui_defaults(wide, true);
+      CHECK(wide.true_aspect == gx::TrueAspect::FitWindow && wide.redesigned_ui_prev_view == -1);
+      fs::remove(rui_path, ec);
+      fs::remove(side_path, ec);
+    }
+    // Loading sets process-wide state (texture packs, bindings): load the main file again.
+    gx::RenderOptions again;
+    again.settings_path = path.string();
+    gx::load_pc_settings(again, v);
+  }
   // The volume a player set survives a save and a restart. It came back at full volume before.
   CHECK(gx::save_pc_settings(options, 35));
   int restarted = 70;

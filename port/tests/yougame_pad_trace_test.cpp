@@ -69,9 +69,16 @@ int main(int argc, char** argv) {
   trace.record(135, 0, p);
   trace.stop();
   CHECK(read(root / "sub/pads.txt").substr(0, contents.size()) == contents); // append across sessions
-  fs::create_symlink(root / "sub/pads.txt", root / "link");
-  CHECK(parse({{"padTrace", "link"}}).pad_trace.empty());
-  CHECK(!trace.arm("link", cap));
+  // Windows makes symbolic links only with Developer Mode or as an administrator; without either
+  // the test threw here before any check ran. The hard link below needs no privilege.
+  std::error_code no_symlink;
+  fs::create_symlink(root / "sub/pads.txt", root / "link", no_symlink);
+  if (!no_symlink) {
+    CHECK(parse({{"padTrace", "link"}}).pad_trace.empty());
+    CHECK(!trace.arm("link", cap));
+  } else {
+    std::printf("pad trace: no symbolic link here (%s); its two checks skipped\n", no_symlink.message().c_str());
+  }
   fs::create_hard_link(root / "sub/pads.txt", root / "hard");
   CHECK(!trace.arm("hard", cap));
   { std::ofstream out(root / "agent-test.json"); out << R"({"padTrace":"loaded.txt"})"; }

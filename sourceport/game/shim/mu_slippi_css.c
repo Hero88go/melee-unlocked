@@ -84,6 +84,10 @@ static struct {
     u8 team_idx;
     u8 doubles_searched; /* the 4-peer Doubles search went out on this CSS visit */
     u8 doubles_connected; /* ... and its match room connected on this visit */
+    /* Display-only strings captured for Redesigned UI (shim/mu_redesigned_ui.c). */
+    u8 rui_can_warmup;
+    char rui_mode[32];
+    char rui_status[96];
 } dt;
 
 /* mncharsel.c state the codes read through r13 (addresses of its statics). */
@@ -2033,9 +2037,11 @@ static void text_think(HSD_GObj* gobj)
 #endif
     /* Searching in Ranked or Unranked (owner 11-24): holding L and R goes to Training and keeps the search
      * (native_practice kept_go_training); say so where the chat line stands once connected. */
+    dt.rui_can_warmup = 0;
     if (conn == MU_SLP_MM_MATCHMAKING && !mu_ranked_practice() &&
         (st->mode == MU_SLP_MODE_RANKED || st->mode == MU_SLP_MODE_UNRANKED)) {
         char lk[16], rk[16];
+        dt.rui_can_warmup = 1;
         if (ctrl_port != NULL && mu_host_button_label(*ctrl_port, HSD_PAD_L, lk, sizeof lk) &&
             mu_host_button_label(*ctrl_port, HSD_PAD_R, rk, sizeof rk)) {
             snprintf(prompt, sizeof prompt, "Hold %s\x81\x7B%s to warm up", lk, rk);   /* the font's plus: SIS drops an ASCII '+' */
@@ -2196,6 +2202,63 @@ static void text_think(HSD_GObj* gobj)
     }
 
 spinners:
+    /* Capture plain-ASCII mode & status summary for Redesigned UI (shim/mu_redesigned_ui.c). */
+    {
+        const char* mode_name = "ONLINE";
+        if (conn > MU_SLP_MM_CONNECTION_SUCCESS) {
+            mode_name = updating ? "UPDATE READY" : "ERROR";
+        } else {
+            switch (st->mode) {
+            case MU_SLP_MODE_RANKED:   mode_name = "RANKED"; break;
+            case MU_SLP_MODE_UNRANKED: mode_name = "UNRANKED"; break;
+            case MU_SLP_MODE_DIRECT:   mode_name = p2p ? "P2P DIRECT"
+                                                 : mu_slippi_pick_service() == 1 ? "FRIENDS" : "DIRECT"; break;
+            case MU_SLP_MODE_TEAMS:    mode_name = mu_slippi_pick_service() == 1 ? "DOUBLES" : "TEAMS"; break;
+            case MU_SLP_MODE_PARTY:    mode_name = "PARTY"; break;
+            default: break;
+            }
+        }
+        snprintf(dt.rui_mode, sizeof dt.rui_mode, "%s", mode_name);
+
+        if (conn == MU_SLP_MM_ERROR) {
+            if (updating) {
+                snprintf(dt.rui_status, sizeof dt.rui_status, "Update ready. Leave this screen to install.");
+            } else if (link_line[0]) {
+                snprintf(dt.rui_status, sizeof dt.rui_status, "%s", link_line);
+            } else {
+                snprintf(dt.rui_status, sizeof dt.rui_status, "%.95s", (const char*) m->error);
+            }
+        } else if (*char_chosen == 0) {
+            snprintf(dt.rui_status, sizeof dt.rui_status, "%s",
+                     p2p_connecting ? "Select character (connecting...)" : "Select your character");
+        } else if (p2p_connecting) {
+            snprintf(dt.rui_status, sizeof dt.rui_status, "Connecting to opponent...");
+        } else if (doubles_waiting && m->local_ready == 0) {
+            if (doubles_closed)
+                snprintf(dt.rui_status, sizeof dt.rui_status, "Match closed. Hold %s to exit", b_key);
+            else
+                snprintf(dt.rui_status, sizeof dt.rui_status, "Connecting to players...");
+        } else if (m->local_ready == 0) {
+            const char* action =
+                ((st->mode == MU_SLP_MODE_DIRECT || st->mode == MU_SLP_MODE_TEAMS) &&
+                 conn == MU_SLP_MM_CONNECTION_SUCCESS && st->is_winner == MU_SLP_WINNER_LOST &&
+                 st->chose_stage == 0) ? "select stage"
+                : conn == MU_SLP_MM_CONNECTION_SUCCESS ? "lock in"
+                : (st->mode == MU_SLP_MODE_DIRECT || st->mode == MU_SLP_MODE_TEAMS) ? "enter code"
+                : "search";
+            snprintf(dt.rui_status, sizeof dt.rui_status, "Press %s to %s", start_key, action);
+        } else if (conn == MU_SLP_MM_CONNECTION_SUCCESS) {
+            snprintf(dt.rui_status, sizeof dt.rui_status, "Waiting on %s",
+                     opp_name[0] ? opp_name : "opponent");
+        } else if (conn == MU_SLP_MM_OPPONENT_CONNECTING) {
+            snprintf(dt.rui_status, sizeof dt.rui_status, "Connecting to %s",
+                     opp_name[0] ? opp_name : "opponent");
+        } else if (link_line[0]) {
+            snprintf(dt.rui_status, sizeof dt.rui_status, "%s", link_line);
+        } else {
+            snprintf(dt.rui_status, sizeof dt.rui_status, "Searching for opponent...");
+        }
+    }
     controls_lines(conn, opp_name, x_key, y_key);
     for (i = 0, idx = ST_SPIN1; i < 3; i++, idx += 2) {
         if (dt.spinner[i] == 1) {
@@ -2321,4 +2384,36 @@ int mu_slippi_css_scene_request(void)
 int mu_slippi_css_port(void)
 {
     return ctrl_port != NULL ? (u8) *ctrl_port : 0;
+}
+
+void mu_slippi_rui_css_info(MuRuiOnlineCssInfo* out)
+{
+    const MuMatchState* m;
+    u8 conn;
+    const char* uname;
+    const char* ucode;
+    if (out == NULL) return;
+    memset(out, 0, sizeof *out);
+    if (!mu_slippi_css_online()) return;
+
+    m = &dt.msrb;
+    conn = m->connection_state;
+    out->searching = (conn == MU_SLP_MM_MATCHMAKING || conn == MU_SLP_MM_OPPONENT_CONNECTING) ? 1 : 0;
+    out->can_warmup = dt.rui_can_warmup ? 1 : 0;
+    snprintf(out->mode, sizeof out->mode, "%s", dt.rui_mode[0] ? dt.rui_mode : "ONLINE");
+    snprintf(out->status, sizeof out->status, "%s", dt.rui_status);
+
+    if ((conn == MU_SLP_MM_CONNECTION_SUCCESS || conn == MU_SLP_MM_OPPONENT_CONNECTING) &&
+        m->opp_name[0] != '\0') {
+        snprintf(out->opp_tag, sizeof out->opp_tag, "%.31s", (const char*) m->opp_name);
+    }
+    uname = mu_slippi_user_name();
+    ucode = mu_slippi_user_code();
+    if (uname != NULL && uname[0] != '\0') {
+        if (ucode != NULL && ucode[0] != '\0') {
+            snprintf(out->local_tag, sizeof out->local_tag, "%.18s (%.10s)", uname, ucode);
+        } else {
+            snprintf(out->local_tag, sizeof out->local_tag, "%.31s", uname);
+        }
+    }
 }

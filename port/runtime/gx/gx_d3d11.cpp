@@ -79,6 +79,8 @@
 #include "arena_panel.h"
 #include "coming_soon_overlay.h"
 #include "lab_view.h"
+#include "live_fighter_d3d11.h"   // the Redesigned UI's live GPU fighters (header-only)
+#include "stb/stb_image_write.h"
 #endif
 
 #pragma comment(lib, "d3d11.lib")
@@ -326,6 +328,7 @@ class D3D11Backend : public Backend {
       prewarm_pipelines();
 #ifdef GX_PC_SETTINGS
       if (opts_.pc_settings) settings_ui_ = std::make_unique<PcSettingsUID3D11>(hwnd, device_.Get(), context_.Get(), opts_);
+      live_fighters_start();
 #endif
       set_hud_scales(opts_.stock_hud_scale, opts_.damage_hud_scale, gecko::option_pal_stock_icons);
       set_low_poly_fighters(opts_.low_poly_fighters != 0);
@@ -338,6 +341,7 @@ class D3D11Backend : public Backend {
     starting_ = false;
   }
   ~D3D11Backend() override {
+    live_fighters_stop();
     user_shader::d3d11_release();
     if (swapchain_) swapchain_->SetFullscreenState(FALSE, nullptr);
     texpack::report();   // last word on how many of the pack's textures the game actually drew
@@ -427,6 +431,17 @@ class D3D11Backend : public Backend {
   const uint64_t backend_id_ = next_backend_id.fetch_add(1);
 #ifdef GX_PC_SETTINGS
   std::unique_ptr<PcSettingsUID3D11> settings_ui_;
+  // The Redesigned UI's live GPU fighters (live_fighter.h, live_fighter_d3d11.h): their textures
+  // before the overlay is built, drawn right after it is (before anything of the frame).
+  std::shared_ptr<gx::live_fighter::D3D11Renderer> live_fighter_;
+  bool live_fighter_backend_set_ = false;
+  uint64_t live_fighter_log_frame_ = 0;
+#endif
+  void live_fighters_start();
+  void live_fighters_stop();
+  void live_fighters_begin();
+  void live_fighters_render();
+#ifdef GX_PC_SETTINGS
 #endif
   bool lab_skip_scene_ = false;   // the Lab view covers this frame and its scene is not drawn (submit_frame)
   bool under_hand_logged_ = false;
@@ -685,7 +700,7 @@ void D3D11Backend::init() {
   ComPtr<IDXGIAdapter1> adapter, chosen;
   for (UINT i = 0; enum_adapter_fastest_first(factory.Get(), i, adapter.ReleaseAndGetAddressOf()) != DXGI_ERROR_NOT_FOUND; ++i) {
     DXGI_ADAPTER_DESC1 desc; adapter->GetDesc1(&desc);
-    if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+    if (adapter_skipped(desc)) continue;
     chosen = adapter;
     break;
   }
@@ -1799,6 +1814,9 @@ void D3D11Backend::clear_efb(const EfbCopy& c) {
 
 // EFB -> texture at a guest address. Kept at the internal resolution, like Dolphin's scaled EFB copies.
 void D3D11Backend::execute_copy(const EfbCopy& c) {
+  // The live 3D fighter's copy (token 0xF9) has no live view on this backend yet (live-3d.md phase
+  // L-B): it only clears, and the door keeps its portrait.
+  if (c.live_slot >= 0) return;
   resolve_efb();
   unbind_shader_resources();   // the destination may still be bound as a texture from an earlier draw
   uint32_t w = c.src_w, h = c.src_h;
@@ -2006,6 +2024,125 @@ void D3D11Backend::present_efb(const EfbCopy& c) {
   if (settings_ui_) { settings_ui_->draw(); reset_bound(); context_->IASetInputLayout(layout_.Get()); }
 #endif
   bind_efb_targets();   // later commands in this frame render to the EFB again
+}
+
+// ---------------------------------------------------------------- live GPU fighters
+#ifdef GX_PC_SETTINGS
+// Generations apart from the other backends' (live_fighter::set_backend): nothing prepared for one
+// device is ever drawn by another.
+static std::atomic<uint64_t> g_d3d11_live_generation{2ull << 48};
+static bool live_fighter_png_d3d11(const char* path, int w, int h, const uint8_t* rgba) {
+  const bool ok = stbi_write_png(path, w, h, 4, rgba, w * 4) != 0;
+  host::log("live fighters: %s %s", ok ? "saved" : "could not save", path);
+  return ok;
+}
+#endif
+
+void D3D11Backend::live_fighters_start() {
+#ifdef GX_PC_SETTINGS
+  if (!settings_ui_ || !gx::live_fighter::enabled() || live_fighter_) return;
+  live_fighter_ = std::make_shared<gx::live_fighter::D3D11Renderer>();
+  live_fighter_->log_ = [](const char* line) { host::log("%s", line); };
+  live_fighter_->start_init(device_.Get());   // shaders and states on a thread: the sheets play until it is done
+#endif
+}
+
+void D3D11Backend::live_fighters_stop() {
+#ifdef GX_PC_SETTINGS
+  if (!live_fighter_) return;
+  gx::live_fighter::set_supported(false);
+  gx::live_fighter::set_backend(nullptr, ++g_d3d11_live_generation);   // nothing prepared for this device is used again
+  for (int i = 0; i < gx::live_fighter::kSlots; ++i) gx::live_fighter::set_texture(i, 0, 0, 0);
+  live_fighter_->shutdown();
+  live_fighter_.reset();
+#endif
+}
+
+void D3D11Backend::live_fighters_begin() {
+#ifdef GX_PC_SETTINGS
+  if (!live_fighter_) return;
+  if (!live_fighter_backend_set_ && live_fighter_->init_done()) {
+    live_fighter_backend_set_ = true;
+    if (live_fighter_->ready()) {
+      auto r = live_fighter_;
+      gx::live_fighter::set_backend([r](const gx::live_fighter::Asset& a) { return r->prepare(a); }, ++g_d3d11_live_generation);
+      host::log("d3d11: live GPU fighters on (Redesigned UI doors and VS Splash; made in %.0f ms off the render thread)",
+                live_fighter_->init_ms());
+    } else {
+      host::log("d3d11: live GPU fighters unavailable (%s %s); the idle sheets play instead", live_fighter_->error().c_str(),
+                live_fighter_->shader_error().c_str());
+    }
+  }
+  const bool on = live_fighter_backend_set_ && live_fighter_->ready() && settings_ui_;
+  if (!on && live_fighter_->lost() && gx::live_fighter::supported())
+    host::log("d3d11: live GPU fighters off (the device was removed); the idle sheets play instead");
+  gx::live_fighter::set_supported(on);
+  gx::live_fighter::begin_frame();
+  for (int i = 0; i < gx::live_fighter::kSlots; ++i) {
+    int w = 0, h = 0;
+    gx::live_fighter::wanted_size(i, &w, &h);
+    if (!on || w <= 0 || h <= 0) {
+      if (live_fighter_->has_target(i)) {
+        live_fighter_->drop_target(i);
+        gx::live_fighter::set_texture(i, 0, 0, 0);
+      }
+      continue;
+    }
+    w = std::min(w, gx::live_fighter::kMaxSide);
+    h = std::min(h, gx::live_fighter::kMaxSide);
+    // A view of the asked size, or none while one is made on a thread (the still portrait shows)
+    ID3D11ShaderResourceView* srv = live_fighter_->request(i, w, h);
+    gx::live_fighter::set_texture(i, (uint64_t)(uintptr_t)srv, w, h);
+  }
+#endif
+}
+
+void D3D11Backend::live_fighters_render() {
+#ifdef GX_PC_SETTINGS
+  if (!live_fighter_ || !live_fighter_backend_set_) return;
+  gx::live_fighter::SlotDraw draws[gx::live_fighter::kSlots];
+  const int n = gx::live_fighter::take_draws(draws);
+  static const std::string dump_dir = [] {
+    const char* v = std::getenv("MELEE_RUI_LIVE_GPU_DUMP");
+    return std::string(v ? v : "");
+  }();
+  static std::unordered_set<uint64_t> dumped;
+  const double now = host::now_seconds();
+  for (int k = 0; k < n; ++k) {
+    gx::live_fighter::log_draw(draws[k], now);
+    if (!dump_dir.empty()) {
+      const uint64_t key = (uint64_t)draws[k].ckind << 40 | (uint64_t)draws[k].costume << 32 |
+                           (uint64_t)draws[k].w << 16 | (uint64_t)draws[k].h;
+      if (dumped.insert(key).second) {
+        char path[1024];
+        std::snprintf(path, sizeof path, "%s/live_%02d_c%d_%dx%d.png", dump_dir.c_str(), draws[k].ckind, draws[k].costume,
+                      draws[k].w, draws[k].h);
+        live_fighter_->dump_next(draws[k].slot, path, live_fighter_png_d3d11);
+      }
+    }
+  }
+  live_fighter_->render(context_.Get(), draws, n);
+  if (n > 0) {
+    reset_bound();   // the context's state was put back; the backend's filter starts over anyway
+    // The budget line, every 600 frames that drew (averages over them; the first apart)
+    if (!live_fighter_log_frame_ || frame_counter_ >= live_fighter_log_frame_) {
+      const bool first = !live_fighter_log_frame_;
+      live_fighter_log_frame_ = frame_counter_ + 600;
+      double rt = 0.0, rt_max = 0.0, g = 0.0;
+      int nf = 0;
+      live_fighter_->take_averages(&rt, &rt_max, &g, &nf);
+      if (first) {
+        host::log("live fighters: first frame %.1f us on the render thread", rt);
+      } else {
+        const gx::live_fighter::Stats st = gx::live_fighter::stats();
+        host::log("live fighters: %d drawn; over %d frames render thread %.1f us (worst %.1f), GPU %.1f us; %d assets "
+                  "(%d building, %llu built, %llu failed, last %.0f ms), %d targets",
+                  live_fighter_->slots_drawn(), nf, rt, rt_max, g, st.assets, st.building, (unsigned long long)st.builds,
+                  (unsigned long long)st.build_fails, st.build_ms_last, live_fighter_->targets_live());
+      }
+    }
+  }
+#endif
 }
 
 // ---------------------------------------------------------------- captures
@@ -2257,10 +2394,12 @@ void D3D11Backend::submit_frame(const Frame& frame, const DrawMatrices* override
 #ifdef GX_PC_SETTINGS
   if (settings_ui_) { settings_set_game_aspect(output_aspect()); settings_set_hud_snapshot(frame); }
   arena_panel::set_under_hand(settings_ui_ && frame.under_hand_command >= 0, 640.0f * (float)scale_);   // drawn in the command loop
+  live_fighters_begin();   // the live GPU fighters' textures, for the overlay about to be built
   if (settings_ui_ && settings_ui_->begin(opts_)) {
     apply_fullscreen_mode();
     if (pick_scale() != scale_) { host::log("d3d11: dropping %zu EFB copy textures, internal scale %d -> %d", efb_copies_.size(), scale_, pick_scale()); efb_copies_.clear(); create_efb(); }
   }
+  live_fighters_render();   // into their own textures now, the context's state kept
   // After the panel, where the Lab view decided whether it covers this frame (see gx_d3d12.cpp).
   lab_skip_scene_ = settings_ui_ && opts_.lab_skip_scene && frame_in_match(frame) && lab::covering();
 #endif

@@ -19,10 +19,11 @@ class CssStateWiringTest(unittest.TestCase):
     def test_frame_hook_is_native_and_at_end_of_css_frame(self):
         hunk = next(h for h in re.split(r"(?m)^@@", self.css)
                     if "@@ void mnCharSel_Scene_OnFrame(void)" in h.splitlines()[0]
-                    and "+    mu_css_state_frame();" in h)
-        self.assertIn("+#ifdef MU_NATIVE\n+    mu_css_state_frame();\n+#endif\n }", hunk)
+                    and "+        mu_css_state_frame();" in h)
+        # Not while Custom Rules or Name Entry is open over the select (5): the Redesigned UI shows that screen.
+        self.assertIn("+    if (mnCharSel_804D6CF6 != 5) {\n+        mu_css_state_frame();\n+    }\n+#endif\n }", hunk)
         self.assertNotIn("mu_slippi_css_online()", hunk)
-        self.assertEqual(self.css.count("+    mu_css_state_frame();"), 2)  # entry and frame
+        self.assertEqual(self.css.count("mu_css_state_frame();\n"), 2)  # entry and frame
         self.assertIn("+    mu_css_state_reset();", self.css)
         self.assertIn("mu_ranked_reveal_enter();\n+    mu_css_state_frame();", self.css)
 

@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -446,7 +447,7 @@ class PartnerPortrait(unittest.TestCase):
         self.inc = read(INC)
 
     def test_the_art_header_is_current(self):
-        result = subprocess.run(['python3', '-I', str(ROOT / 'tools/bake_doubles_partner_art.py'), '--check'],
+        result = subprocess.run([sys.executable, '-I', str(ROOT / 'tools/bake_doubles_partner_art.py'), '--check'],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         header = read('sourceport/game/include/mu_doubles_partner_art.h')

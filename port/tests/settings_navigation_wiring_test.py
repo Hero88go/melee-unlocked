@@ -62,6 +62,10 @@ int main() {
         ui = (ROOT / 'port/runtime/gx/pc_settings.cpp').read_text()
         start = ui.index('  file.close();', ui.index('static bool write_settings_file('))
         tail = ui[start:ui.index('\n}', start)]
+        # The Redesigned UI's side file is written after a good save (best effort, outside this check).
+        side = tail.find("  if (saved) {   // the Redesigned UI's side file")
+        if side >= 0:
+            tail = tail[:side] + tail[tail.index('  return saved;', side):]
         menu.OnlineMenuTest().compile_fixture('settings-write-result', r'''
 #include <filesystem>
 #include <fstream>

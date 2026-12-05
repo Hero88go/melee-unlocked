@@ -555,7 +555,8 @@ def main():
         shutil.copy2(recipes, folder / "shadercache/recipes.bin")
         print(f"pipeline recipes: {recipes} ({recipes.stat().st_size} bytes)")
     # Vulkan: the warmed SPIR-V and its pipeline recipes, from a run on Vulkan with this build
-    # (gx_vulkan.cpp prewarm_pipelines). SPIR-V is the same on every GPU and driver; pipelines.bin is
+    # (gx_vulkan.cpp prewarm_pipelines) and tools/vk_warm_cache.py, which passes through an off-screen
+    # fighter at every MSAA count so the magnifier's lens never needs its stand-in in a first session. SPIR-V is the same on every GPU and driver; pipelines.bin is
     # the driver's own and stays out. The recipes ship as vk_recipes.shipped.bin so extracting an
     # update never overwrites the player's own vk_recipes.bin.
     ship_vulkan_cache(ROOT / "shadercache/vulkan-v1", folder / "shadercache/vulkan-v1")
@@ -631,7 +632,10 @@ def main():
                      (ROOT / "port/third_party/onnxruntime/LICENSE", "onnxruntime.txt"),
                      (ROOT / "port/third_party/onnxruntime/ThirdPartyNotices.txt", "onnxruntime-third-party.txt"),
                      (ROOT / "port/runtime/gx/ui_sources/gd_melee/assets/kit/SourceSans3-OFL.md",
-                      "source-sans-3-OFL.md")):
+                      "source-sans-3-OFL.md"),
+                     (ROOT / "docs/licenses/barlow-OFL.txt", "barlow-OFL.txt"),
+                     (ROOT / "docs/licenses/barlow-condensed-OFL.txt", "barlow-condensed-OFL.txt"),
+                     (ROOT / "docs/licenses/jetbrains-mono-OFL.txt", "jetbrains-mono-OFL.txt")):
         if not src.is_file():
             raise SystemExit(f"missing license text: {src}")
         shutil.copy2(src, licenses / dst)
@@ -671,7 +675,7 @@ def main():
     # The settings appearance picker loads these at runtime from beside the executable.
     # Keep the GD import separate so it can be removed without touching the other themes.
     ui_src = ROOT / "port/runtime/gx/ui_sources"
-    for source in ("gd_melee", "mockups", "menu_previews", "vendor"):
+    for source in ("gd_melee", "mockups", "menu_previews", "vendor", "redesigned"):
         assets = ui_src / source / "assets"
         if not assets.is_dir():
             raise SystemExit(f"missing settings appearance assets: {assets}")

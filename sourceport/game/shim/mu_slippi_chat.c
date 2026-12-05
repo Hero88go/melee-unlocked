@@ -125,6 +125,7 @@ static int notification_set[NOTIFICATION_SET_LENGTH];
 static int last_notification_id = -1;
 static int chat_local_count;
 static int chat_remote_count;
+static char rui_last_chat[64];
 
 /* SysText's character tables as the module has them: CHAR_MAP (code points) and HEX_MAP
  * (Shift-JIS). Index i becomes the SIS "common character" i. */
@@ -439,6 +440,32 @@ static HSD_Text* create_chat_message_text(NotificationMessage* msg)
         message_id = msg->message_id;
     }
     name = is_local ? m + MSRB_LOCAL_NAME : m + MSRB_P1_NAME + msg->player_index * MSRB_NAME_LEN;
+    {
+        /* Capture plain-ASCII latest chat message for Redesigned CSS (shim/mu_redesigned_ui.c). */
+        int nlen = msrb_strlen(name);
+        unsigned int pos = 0;
+        int ci;
+        rui_last_chat[0] = '\0';
+        for (ci = 0; ci < nlen && pos + 3 < sizeof rui_last_chat; ++ci) {
+            u8 c = name[ci];
+            if (c >= 0x20 && c < 0x7F) rui_last_chat[pos++] = (char) c;
+        }
+        if (pos > 0 && pos + 2 < sizeof rui_last_chat) {
+            rui_last_chat[pos++] = ':';
+            rui_last_chat[pos++] = ' ';
+        }
+        if (message_id == CHAT_MESSAGE_ID_DISABLED) {
+            const char* dis = "has chat disabled";
+            while (*dis && pos + 1 < sizeof rui_last_chat) rui_last_chat[pos++] = *dis++;
+        } else {
+            const u8* mtxt = chat_text(group_id & 0xFF, message_id & 0x1F, msg->player_index, 0);
+            for (ci = 0; ci < CHAT_MESSAGE_LEN && mtxt[ci] != 0 && pos + 1 < sizeof rui_last_chat; ++ci) {
+                u8 c = mtxt[ci];
+                if (c >= 0x20 && c < 0x7F) rui_last_chat[pos++] = (char) c;
+            }
+        }
+        rui_last_chat[pos] = '\0';
+    }
     msg->text_data = build_chat_text_data(name, msrb_strlen(name), msg->player_index,
                                           group_id & 0xFF, message_id & 0x1F);
 
@@ -1019,6 +1046,7 @@ void mu_slippi_chat_enter(void)
     last_notification_id = -1;
     chat_local_count = 0;
     chat_remote_count = 0;
+    rui_last_chat[0] = '\0';
     selector_jobj = NULL;
     selector_in_name_entry = 0;
     if (!mu_slippi_css_online()) {
@@ -1055,4 +1083,15 @@ void mu_slippi_chat_frame(void)
     if (chat_main_gobj == NULL) {
         listen_for_chat_input();
     }
+}
+
+void mu_slippi_chat_latest(char* out, unsigned int cap)
+{
+    unsigned int n = 0;
+    if (out == NULL || cap == 0) return;
+    while (rui_last_chat[n] != '\0' && n + 1 < cap) {
+        out[n] = rui_last_chat[n];
+        n++;
+    }
+    out[n] = '\0';
 }

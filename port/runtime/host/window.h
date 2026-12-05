@@ -153,6 +153,9 @@ void window_client_size(int* w, int* h);
 // until the next line. Buttons: A B X Y Z L R START DU DD DL DR. A line with only a frame releases all.
 bool input_load_script(const char* path);
 void input_mark_match_start();   // online match reached frame 1: `@match` script sections begin now
+// Tests only (the loopback console session, tools/console_pair.py): the script's p=1 pad for this
+// retrace, which is the seat's own pad whatever its session port. False without a script.
+bool input_script_seat_pad(PadState& out);
 }  // namespace host
 
 #ifdef YOUGAME_AGENT_TEST_HOOK

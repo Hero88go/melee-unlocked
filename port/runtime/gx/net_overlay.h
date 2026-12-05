@@ -23,4 +23,21 @@ void set_replay(bool on);
 // A line under the legend for `seconds`: the true length of a freeze the viewer shortened. Any thread.
 void set_replay_note(const char* text, double seconds);
 
+// The last second of a live online match, from the same records (any thread). `live` is false
+// between matches, while a replay is shown, and offline. Stability: 0 good, 1 warn, 2 unstable
+// (DIRECTION.md 6.15 thresholds: ping, rollback depth and waits for the other player).
+struct Summary {
+  bool live = false;
+  int ping_ms = -1;
+  int rollbacks = 0;        // savestate loads in the last second
+  int deepest = 0;          // deepest rollback in the last second, in frames
+  int waited = 0;           // ticks spent waiting for the other player in the last second
+  int stability = 0;
+};
+Summary summary();
+
+// With the Redesigned UI on, a live online match shows one outlined mono line under the timer
+// ("28 MS · 2F · RB 1") whatever the graph setting says. Input delay comes from the host's net
+// telemetry (gx::redesigned_ui::set_net_telemetry) when it has one.
+
 }  // namespace net_overlay

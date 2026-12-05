@@ -6,6 +6,7 @@
 struct ID3D12Device;
 struct ID3D12CommandQueue;
 struct ID3D12GraphicsCommandList;
+struct ID3D12Resource;
 struct ID3D11Device;
 struct ID3D11DeviceContext;
 namespace gx {
@@ -64,6 +65,10 @@ public:
                        float target_w, float target_h);
   // The panel, the Esc menu or the Practice menu is up (RTX Remix's window steps aside for them).
   bool overlay_visible() const;
+  // An ImGui texture id for a texture the caller owns (key 0..7 names a reusable heap slot; calling
+  // again with the same key rewrites the view, so the caller must not do that while a frame in flight
+  // still draws the old one). 0 when there is no room.
+  uint64_t external_texture(int key, ID3D12Resource* resource);
 };
 // The same panel on the D3D11 backend (its own small ImGui renderer; the panel body is shared).
 class PcSettingsUID3D11 {

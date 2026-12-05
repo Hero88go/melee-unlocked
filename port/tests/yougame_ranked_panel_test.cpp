@@ -64,6 +64,9 @@ static std::vector<int> sounds;
 static void lbAudioAx_800237A8(int id, int, int) { sounds.push_back(id); }
 static int shown_calls;
 void mu_ranked_update_result_shown() { ++shown_calls; }
+// The Redesigned UI's rank reveal hand-off (mu_redesigned_ui.c): the classic panel is under test here.
+static void mu_rui_note_rank_reveal(int, int, int, int, int, int, int, int, int, int, float, float,
+                                    const char*, const char*, const char*) {}
 
 enum { MU_SLP_MODE_RANKED, MU_SLP_MODE_UNRANKED };
 enum { MU_SLP_MM_IDLE, MU_SLP_MM_INITIALIZING, MU_SLP_MM_MATCHMAKING,

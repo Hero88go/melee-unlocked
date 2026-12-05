@@ -104600,10 +104600,20 @@ index aeb53d743..f0db4e4cf 100644
      int selkind;
      int var_r29;
 diff --git a/src/melee/gm/gm_1798.c b/src/melee/gm/gm_1798.c
-index 071155858..15d25634f 100644
+index 071155858..8f959ef95 100644
 --- a/src/melee/gm/gm_1798.c
 +++ b/src/melee/gm/gm_1798.c
-@@ -40,10 +40,15 @@
+@@ -1,5 +1,9 @@
+ #include "gm_1798.h"
+ 
++#ifdef MU_NATIVE
++#include <mu_native.h>
++#endif
++
+ #include <placeholder.h>
+ 
+ #include "forward.h"
+@@ -40,10 +44,15 @@
  
  extern ResultsData lbl_8046DBE8;
  
@@ -104619,7 +104629,7 @@ index 071155858..15d25634f 100644
  
  static U32Pair lbl_804D3FD0 ATTRIBUTE_ALIGN(8) = { 0x00500050, 0x00460034 };
  static U32Pair lbl_804D3FD8 = { 0x006E0072, 0x0064004A };
-@@ -218,27 +223,27 @@ void fn_80179990(HSD_GObj* arg0, int arg1, int arg2)
+@@ -218,27 +227,27 @@ void fn_80179990(HSD_GObj* arg0, int arg1, int arg2)
      }
  }
  
@@ -104652,7 +104662,7 @@ index 071155858..15d25634f 100644
  {
      HSD_CObj* cobj = GET_COBJ(gobj);
      if (HSD_CObjSetCurrent(cobj)) {
-@@ -249,7 +254,7 @@ void fn_80179DCC(HSD_GObj* gobj, int arg1)
+@@ -249,7 +258,7 @@ void fn_80179DCC(HSD_GObj* gobj, int arg1)
      }
  }
  
@@ -104661,7 +104671,7 @@ index 071155858..15d25634f 100644
  {
      HSD_CObj* cobj = GET_COBJ(gobj);
      if (HSD_CObjSetCurrent(cobj)) {
-@@ -260,7 +265,7 @@ void fn_80179E34(HSD_GObj* gobj, int arg1)
+@@ -260,7 +269,7 @@ void fn_80179E34(HSD_GObj* gobj, int arg1)
      }
  }
  
@@ -104670,7 +104680,7 @@ index 071155858..15d25634f 100644
  {
      HSD_CObj* cobj = GET_COBJ(gobj);
      if (HSD_CObjSetCurrent(cobj)) {
-@@ -271,7 +276,7 @@ void fn_80179E9C(HSD_GObj* gobj, int arg1)
+@@ -271,7 +280,7 @@ void fn_80179E9C(HSD_GObj* gobj, int arg1)
      }
  }
  
@@ -104679,7 +104689,7 @@ index 071155858..15d25634f 100644
  {
      HSD_CObj* cobj = GET_COBJ(gobj);
      if (HSD_CObjSetCurrent(cobj)) {
-@@ -309,7 +314,7 @@ void fn_8017A004(void)
+@@ -309,7 +318,7 @@ void fn_8017A004(void)
  {
      ResultsData* data = &lbl_8046DBE8;
      HSD_GObj* gobj = GObj_Create(0xB, 3, 0);
@@ -104688,7 +104698,7 @@ index 071155858..15d25634f 100644
      HSD_GObjObject_80390A70(gobj, HSD_GObj_LightKind, lobj);
      GObj_SetupGXLink(gobj, HSD_GObj_LObjCallback, 0, 0);
  }
-@@ -364,6 +369,65 @@ void fn_8017A078(s32 arg0)
+@@ -364,6 +373,65 @@ void fn_8017A078(s32 arg0)
      GObj_SetupGXLinkMax(gobj, callbacks.funcs[arg0], 5);
  }
  
@@ -104754,7 +104764,7 @@ index 071155858..15d25634f 100644
  HSD_GObj* fn_8017A318(s32 arg0)
  {
      static Scissor const scissor_init = { 270, 370, 124, 276 };
-@@ -401,7 +465,7 @@ HSD_GObj* fn_8017A318(s32 arg0)
+@@ -401,7 +469,7 @@ HSD_GObj* fn_8017A318(s32 arg0)
      }
  
      gobj = GObj_Create(0x13, 0x14, 0);
@@ -104763,7 +104773,7 @@ index 071155858..15d25634f 100644
      HSD_GObjObject_80390A70(gobj, HSD_GObj_CameraKind, cobj);
  
      {
-@@ -416,28 +480,28 @@ HSD_GObj* fn_8017A318(s32 arg0)
+@@ -416,28 +484,28 @@ HSD_GObj* fn_8017A318(s32 arg0)
  
      kind_data = disp->state.char_kind[arg0];
      (void) kind_data;
@@ -104798,7 +104808,7 @@ index 071155858..15d25634f 100644
              interest.y += y_off;
          }
      }
-@@ -447,12 +511,12 @@ HSD_GObj* fn_8017A318(s32 arg0)
+@@ -447,12 +515,12 @@ HSD_GObj* fn_8017A318(s32 arg0)
      }
  
      vi = ((s32) variant <= 2) ? variant : 3;
@@ -104814,7 +104824,7 @@ index 071155858..15d25634f 100644
      }
  
      HSD_CObjSetEyePosition(cobj, &eye);
-@@ -496,10 +560,19 @@ Fighter_GObj* fn_8017A67C(CharacterKind kind, int arg1, int arg2)
+@@ -496,10 +564,19 @@ Fighter_GObj* fn_8017A67C(CharacterKind kind, int arg1, int arg2)
              }
          }
  
@@ -104835,7 +104845,7 @@ index 071155858..15d25634f 100644
          Player_SetSlottype(arg2, Gm_PKind_Demo);
  
          if (kind == CKind_GameWatch) {
-@@ -537,6 +610,13 @@ Fighter_GObj* fn_8017A67C(CharacterKind kind, int arg1, int arg2)
+@@ -537,6 +614,13 @@ Fighter_GObj* fn_8017A67C(CharacterKind kind, int arg1, int arg2)
                  pos2 = *(Vec3*) &config->x80;
                  pos2.y = 100.0f * (f32) (arg2 + 1);
                  Player_80032A04(arg2, &pos2);
@@ -104849,7 +104859,7 @@ index 071155858..15d25634f 100644
                  Player_SetScale(arg2,
                                  1.8f * gmResultCharacterData.scale[kind]);
                  Player_80036F34(arg2, variant);
-@@ -549,7 +629,11 @@ Fighter_GObj* fn_8017A67C(CharacterKind kind, int arg1, int arg2)
+@@ -549,7 +633,11 @@ Fighter_GObj* fn_8017A67C(CharacterKind kind, int arg1, int arg2)
                  } else {
                      var_idx = 3;
                  }
@@ -104861,7 +104871,7 @@ index 071155858..15d25634f 100644
                  Player_80036F34(arg2, variant);
                  Player_SetScale(
                      arg2,
-@@ -570,7 +654,7 @@ Fighter_GObj* fn_8017A67C(CharacterKind kind, int arg1, int arg2)
+@@ -570,7 +658,7 @@ Fighter_GObj* fn_8017A67C(CharacterKind kind, int arg1, int arg2)
  static inline void inline1(HSD_ImageDesc* imgs, int slot, const u16* w,
                             const u16* h)
  {
@@ -104870,7 +104880,7 @@ index 071155858..15d25634f 100644
      lb_800121FC(&imgs[slot], *w, *h, 5, 0);
  }
  
-@@ -611,7 +695,7 @@ void fn_8017AA78(const u8* arg0)
+@@ -611,7 +699,7 @@ void fn_8017AA78(const u8* arg0)
      efAsync_LoadSync(0);
      ftDemo_ObjAllocInit();
      Player_InitAllPlayers();
@@ -104879,7 +104889,7 @@ index 071155858..15d25634f 100644
      lb_800121FC(&lbl_8046E1B0.shared_img, 0x64, 0x98, GX_TF_RGB5A3, 0);
      lbl_8046E3AC.match_end = *fn_80174274();
  
-@@ -619,12 +703,26 @@ void fn_8017AA78(const u8* arg0)
+@@ -619,12 +707,26 @@ void fn_8017AA78(const u8* arg0)
      lbl_8046E3AC.x0_4 = 0;
      lbl_8046E3AC.x0_6 = 0;
  
@@ -104906,7 +104916,7 @@ index 071155858..15d25634f 100644
  
      for (i = 0; i < 4; i++) {
          lbl_8046E3AC.player_flags[i] = 0;
-@@ -637,7 +735,20 @@ void fn_8017AA78(const u8* arg0)
+@@ -637,7 +739,23 @@ void fn_8017AA78(const u8* arg0)
                  .is_big_loser = 1;
          }
          lbl_8046E3AC.x6[i] = 0;
@@ -104926,6 +104936,9 @@ index 071155858..15d25634f 100644
          lbl_8046E3AC.x22F4[i] = ((PackedS16x4*) gmResultX22F4Init)[i];
 +#endif
      }
++#ifdef MU_NATIVE
++    mu_rui_note_results_scene();
++#endif
  }
 diff --git a/src/melee/gm/gm_1798.h b/src/melee/gm/gm_1798.h
 index 1321fe1ff..aed324c34 100644
@@ -107634,7 +107647,7 @@ index 8bbd8c0c5..d47747183 100644
  /* 187F48 */ void gm_Scene_IntroNormal_OnEnter(UNK_T);
  /* 188364 */ void gm_Scene_IntroNormal_OnLeave(UNK_T);
 diff --git a/src/melee/gm/gm_1884.c b/src/melee/gm/gm_1884.c
-index d2318284a..87109a786 100644
+index d2318284a..e4bc872cd 100644
 --- a/src/melee/gm/gm_1884.c
 +++ b/src/melee/gm/gm_1884.c
 @@ -4,8 +4,8 @@
@@ -107684,7 +107697,7 @@ index d2318284a..87109a786 100644
  
      gm_80473814.menu_values[0] = 0;
      gm_80473814.menu_values[1] = 0;
-@@ -449,6 +446,26 @@ void fn_80188EE8(HSD_GObj* gobj)
+@@ -449,6 +446,28 @@ void fn_80188EE8(HSD_GObj* gobj)
      HSD_JObjAnimAll(sub->jobjs[22]);
      HSD_JObjReqAnimAll(sub->jobjs[1], (f32) (u32) sub->anim_frames[1]);
      HSD_JObjAnimAll(sub->jobjs[1]);
@@ -107693,8 +107706,10 @@ index d2318284a..87109a786 100644
 +        /* A wide picture (either widescreen option) shows past the 4:3 edge where the closed menu
 +         * waits, so it is hidden while fully closed (frame 30) and shown again as it opens. Picture only. */
 +        extern int mu_wide_picture(void);
++        extern int mu_rui_training_menu_owned(void);
 +        static int hid = 0;
-+        const int closed = sub->anim_frames[22] >= 30 && mu_wide_picture();
++        /* The Redesigned UI draws the Training menu itself (mu_redesigned_ui.c publishes its rows). */
++        const int closed = (sub->anim_frames[22] >= 30 && mu_wide_picture()) || mu_rui_training_menu_owned();
 +        if (closed) {   /* every frame: a new Training session builds a new menu */
 +            HSD_JObjSetFlagsAll(sub->jobjs[1], JOBJ_HIDDEN);
 +            HSD_JObjSetFlagsAll(sub->jobjs[22], JOBJ_HIDDEN);
@@ -107711,7 +107726,7 @@ index d2318284a..87109a786 100644
  
      sub->text->pos_x =
          (12.0f * (9.798828f + HSD_JObjGetTranslationX(jobj = sub->jobjs[1]))) +
-@@ -506,9 +523,6 @@ void fn_80188EE8(HSD_GObj* gobj)
+@@ -506,9 +525,6 @@ void fn_80188EE8(HSD_GObj* gobj)
      HSD_JObjAnimAll(cursor_jobj);
  }
  
@@ -107721,7 +107736,7 @@ index d2318284a..87109a786 100644
  static inline u32 gm_801891F4_GetTickRate(void)
  {
      return OS_TIMER_CLOCK;
-@@ -780,9 +794,8 @@ void fn_801891F4(void)
+@@ -780,9 +796,8 @@ void fn_801891F4(void)
              {
                  f32 selected_speed =
                      speed_stack.speeds.values[sub->menu_values[0]];
@@ -107733,7 +107748,7 @@ index d2318284a..87109a786 100644
              }
  
              fn_80188550(sub->menu_values[2] + 1);
-@@ -834,8 +847,19 @@ void fn_801891F4(void)
+@@ -834,8 +849,25 @@ void fn_801891F4(void)
          sub->x01 = 0;
      }
  }
@@ -107747,7 +107762,13 @@ index d2318284a..87109a786 100644
 +static void mu_training_hud_draw(HSD_GObj* gobj, intptr_t code)
 +{
 +    extern unsigned int mu_display_options(void);
++    extern int mu_rui_training_menu_owned(void);
 +    if ((mu_display_options() & MU_DISPLAY_NO_TRAINING_HUD) && gm_80473814.anim_frames[22] >= 30) {
++        return;
++    }
++    /* While the Redesigned pause draws the open menu, none of the game's Training layer shows
++     * through its blade. */
++    if (mu_rui_training_menu_owned() && gm_GetDbPauseFlag(2)) {
 +        return;
 +    }
 +    HSD_GObj_JObjCallback(gobj, code);
@@ -107755,7 +107776,7 @@ index d2318284a..87109a786 100644
  #endif
  
  void fn_80189B88(void)
-@@ -853,12 +877,16 @@ void fn_80189B88(void)
+@@ -853,12 +885,16 @@ void fn_80189B88(void)
      HSD_GObj_SetupProc(GObj_Create(0xE, 2, 0), (HSD_GObjEvent) fn_801891F4,
                         0x15);
      gobj = GObj_Create(0xE, 0xF, 0);
@@ -107774,7 +107795,7 @@ index d2318284a..87109a786 100644
      HSD_JObjReqAnimAll(jobj, 0.0f);
      HSD_JObjAnimAll(jobj);
      for (i = 0; i < 0x27; i++) {
-@@ -918,7 +946,7 @@ HSD_Text* fn_8018A000(void)
+@@ -918,7 +954,7 @@ HSD_Text* fn_8018A000(void)
      state = &lbl_80473700;
      memzero(state->result_cache, sizeof(state->result_cache));
      lbl_804D6628 = lbArchive_80016DBC("GmTrain", &lbl_804D662C,
@@ -114940,7 +114961,7 @@ index fe223378a..578ec7c92 100644
  {
      return gm_8049E548.unk_C;
 diff --git a/src/melee/gm/gmpause.c b/src/melee/gm/gmpause.c
-index 41da1f742..b1bc20ea4 100644
+index 41da1f742..f2e553e1e 100644
 --- a/src/melee/gm/gmpause.c
 +++ b/src/melee/gm/gmpause.c
 @@ -10,6 +10,9 @@
@@ -114953,7 +114974,30 @@ index 41da1f742..b1bc20ea4 100644
  
  struct PauseData {
      /* +0 */ HSD_JObj* background;
-@@ -65,12 +68,24 @@ void gm_801A0FEC(s32 slot, u8 flag)
+@@ -39,9 +42,22 @@ void fn_801A0E34(HSD_GObj* arg0)
+     }
+ }
+ 
++#ifdef MU_NATIVE
++static void mu_rui_pause_render(HSD_GObj* gobj, intptr_t pass)
++{
++    if (mu_rui_pause_active() && !gm_GetDbPauseFlag(2)) {
++        return;
++    }
++    HSD_GObj_JObjCallback(gobj, pass);
++}
++#endif
++
+ void gm_801A0FEC(s32 slot, u8 flag)
+ {
+     lbl_80479B10.slot = slot;
++#ifdef MU_NATIVE
++    mu_rui_note_pause(slot, flag);
++#endif
+     HSD_JObjReqAnimAll(lbl_80479B10.background, (f32) (slot + 1));
+     // flag is set by match rules
+     if (flag != 0) {
+@@ -65,12 +81,27 @@ void gm_801A0FEC(s32 slot, u8 flag)
          HSD_JObjSetFlagsAll(lbl_80479B10.background, JOBJ_HIDDEN);
      }
      HSD_JObjAnimAll(lbl_80479B10.background);
@@ -114968,6 +115012,9 @@ index 41da1f742..b1bc20ea4 100644
  void gm_801A10FC(int slot)
  {
      lbl_80479B10.slot = 99;
++#ifdef MU_NATIVE
++    mu_rui_note_pause(-1, 0);
++#endif
      HSD_JObjSetFlagsAll(lbl_80479B10.background, JOBJ_HIDDEN);
 +#ifdef MU_NATIVE
 +    /* TM-CE Display Stick Info When Paused / Remove Text on UnPause (801A1124) */
@@ -114978,7 +115025,7 @@ index 41da1f742..b1bc20ea4 100644
  }
  
  void fn_801A1134(void)
-@@ -80,10 +95,10 @@ void fn_801A1134(void)
+@@ -80,10 +111,10 @@ void fn_801A1134(void)
      HSD_JObj* jobj;
  
      lbl_804D6700 =
@@ -114991,11 +115038,16 @@ index 41da1f742..b1bc20ea4 100644
      lbl_80479B10.background = jobj;
      lb_80011E24(jobj, &lbl_80479B10.analog_stick, 1, -1);
      lb_80011E24(jobj, &lbl_80479B10.lras, 9, -1);
-@@ -92,7 +107,7 @@ void fn_801A1134(void)
+@@ -91,8 +122,12 @@ void fn_801A1134(void)
+     lb_80011E24(jobj, &lbl_80479B10.analog_stick_outline, 11, -1);
      lbl_80479B10.analog_stick = HSD_JObjGetChild(lbl_80479B10.analog_stick);
      HSD_GObjObject_80390A70(gobj, HSD_GObj_JObjKind, jobj);
++#ifdef MU_NATIVE
++    GObj_SetupGXLink(gobj, mu_rui_pause_render, 0xBU, 0U);
++#else
      GObj_SetupGXLink(gobj, HSD_GObj_JObjCallback, 0xBU, 0U);
 -    gm_8016895C(jobj, scene->models[0], 0);
++#endif
 +    gm_8016895C(jobj, DP(DP(scene->models)[0]), 0);
      HSD_JObjReqAnimAll(jobj, 1.0f);
      HSD_JObjAnimAll(jobj);
@@ -116568,10 +116620,10 @@ index 286f9512f..2d3387b9c 100644
          true,
          GM_TITLE,
 diff --git a/src/melee/gm/gm_1A45.c b/src/melee/gm/gmscene.c
-similarity index 64%
+similarity index 62%
 rename from src/melee/gm/gm_1A45.c
 rename to src/melee/gm/gmscene.c
-index be743ad04..edc59ef3e 100644
+index be743ad04..fde7c08d0 100644
 --- a/src/melee/gm/gm_1A45.c
 +++ b/src/melee/gm/gmscene.c
 @@ -1,7 +1,12 @@
@@ -116825,9 +116877,16 @@ index be743ad04..edc59ef3e 100644
          if (temp_r25->unk_C == 2) {
              break;
          }
-@@ -368,6 +491,9 @@ void gm_801A4D34(void (*on_frame)(void), UNUSED GameSceneInfo* info)
+@@ -367,7 +490,16 @@ void gm_801A4D34(void (*on_frame)(void), UNUSED GameSceneInfo* info)
+         HSD_GObj_80390FC0();
          HSD_Init_803755A8();
          HSD_PerfSetDrawTime();
++#ifdef MU_NATIVE
++        /* The Redesigned UI snapshot goes out with the frame it describes: published before the
++         * frame is handed over, the overlay drawn on it reads this frame's values (the off-screen
++         * lens it rings moves every frame). Display only. */
++        mu_rui_publish_frame();   /* optional Redesigned UI display snapshot */
++#endif
          HSD_VICopyXFBAsync(HSD_RP_SCREEN);
 +#ifdef MU_NATIVE
 +        mu_hud_report();   /* player tags, damage and stocks for the host's overlays */
@@ -116835,7 +116894,7 @@ index be743ad04..edc59ef3e 100644
          if (temp_r25->unk_4 != -2U) {
              temp_r25->unk_4++;
          }
-@@ -375,5 +501,14 @@ void gm_801A4D34(void (*on_frame)(void), UNUSED GameSceneInfo* info)
+@@ -375,5 +507,14 @@ void gm_801A4D34(void (*on_frame)(void), UNUSED GameSceneInfo* info)
          HSD_PerfSetTotalTime();
          HSD_PerfInitStat();
      }
@@ -118063,10 +118122,10 @@ index 4435d6102..594df06dd 100644
  
  void gm_Mode_TinyVs_OnLoad(void)
 diff --git a/src/melee/gm/gmtitle.c b/src/melee/gm/gmtitle.c
-index 6874bd24a..a6cd62413 100644
+index 6874bd24a..85ea28d2e 100644
 --- a/src/melee/gm/gmtitle.c
 +++ b/src/melee/gm/gmtitle.c
-@@ -28,15 +28,31 @@
+@@ -28,26 +28,54 @@
  #include <sysdolphin/baselib/random.h>
  #include <sysdolphin/baselib/sislib.h>
  
@@ -118101,7 +118160,60 @@ index 6874bd24a..a6cd62413 100644
  static HSD_FogDesc* fog_desc;
  static int countdown_timer;
  static u32 frame_count;
-@@ -172,7 +188,7 @@ HSD_GObj* gmTitle_801A165C(void)
+ static GXBool bg_initialized;
++#ifdef MU_NATIVE
++static void mu_rui_title_logo_render(HSD_GObj* gobj, intptr_t pass)
++{
++    if (mu_rui_title_active()) {
++        return;
++    }
++    HSD_GObj_JObjCallback(gobj, pass);
++}
++#define MU_TITLE_LOGO_RENDER mu_rui_title_logo_render
++#else
++#define MU_TITLE_LOGO_RENDER HSD_GObj_JObjCallback
++#endif
+ 
+ HSD_GObj* gmTitle_801A12C4(void)
+ {
+     HSD_GObj* gobj = GObj_Create(HSD_GOBJ_CLASS_UI, 15, 0);
+     HSD_JObj* jobj = HSD_JObjLoadJoint(model_desc_0.joint);
+     HSD_GObjObject_80390A70(gobj, HSD_GObj_JObjKind, jobj);
+-    GObj_SetupGXLink(gobj, HSD_GObj_JObjCallback, 9, 0);
++    GObj_SetupGXLink(gobj, MU_TITLE_LOGO_RENDER, 9, 0);
+     HSD_JObjAddAnimAll(jobj, model_desc_0.animjoint,
+                        model_desc_0.matanim_joint,
+                        model_desc_0.shapeanim_joint);
+@@ -104,6 +132,9 @@ static void fn_801A1498_inline(void)
+ static void fn_801A1498(HSD_GObj* gobj)
+ {
+     HSD_JObj* jobj = GET_JOBJ(gobj);
++#ifdef MU_NATIVE
++    mu_rui_note_title(bg_initialized == GX_TRUE ? 1 : 0, bg_initialized == GX_FALSE ? 1 : 0);
++#endif
+     if (gm_804D67EC > 5400) {
+         mn_8022ED6C(jobj, &loop_settings_0);
+     } else {
+@@ -121,6 +152,9 @@ static void fn_801A1498(HSD_GObj* gobj)
+ 
+ static void gmTitle_801A1630(HSD_GObj* gobj)
+ {
++#ifdef MU_NATIVE
++    mu_rui_note_title(1, 0);
++#endif
+     mn_8022ED6C(GET_JOBJ(gobj), &loop_settings_0);
+ }
+ 
+@@ -140,7 +174,7 @@ HSD_GObj* gmTitle_801A165C(void)
+     u8 kind = HSD_GObj_JObjKind;
+ 
+     HSD_GObjObject_80390A70(gobj, kind, jobj);
+-    GObj_SetupGXLink(gobj, HSD_GObj_JObjCallback, 9, 0);
++    GObj_SetupGXLink(gobj, MU_TITLE_LOGO_RENDER, 9, 0);
+     HSD_JObjAddAnimAll(jobj, model_desc_0.animjoint,
+                        model_desc_0.matanim_joint,
+                        model_desc_0.shapeanim_joint);
+@@ -172,7 +206,7 @@ HSD_GObj* gmTitle_801A165C(void)
      return gobj;
  }
  
@@ -118110,7 +118222,7 @@ index 6874bd24a..a6cd62413 100644
  {
      HSD_CObj* cobj = GET_COBJ(gobj);
      if (HSD_CObjSetCurrent(GET_COBJ(gobj))) {
-@@ -190,7 +206,7 @@ void gmTitle_801A185C(void)
+@@ -190,9 +224,16 @@ void gmTitle_801A185C(void)
      gobj->gxlink_prios = 0x209;
  }
  
@@ -118118,8 +118230,17 @@ index 6874bd24a..a6cd62413 100644
 +static void gmTitle_801A18D4(HSD_GObj* gobj, intptr_t unused)
  {
      GXColor erase_color = fog_desc->color;
++#ifdef MU_NATIVE
++    /* The Redesigned UI title grades the whole picture itself. The fog-coloured erase covers only
++     * the camera's 4:3 frame, a grey veil with hard edges inside a widescreen picture: clear to black. */
++    if (mu_rui_title_active()) {
++        erase_color.r = erase_color.g = erase_color.b = 0;
++    }
++#endif
      if (HSD_CObjSetCurrent(GET_COBJ(gobj))) {
-@@ -252,13 +268,17 @@ HSD_Archive* gmTitle_801A1AC0(void)
+         HSD_SetEraseColor(erase_color.r, erase_color.g, erase_color.b,
+                           erase_color.a);
+@@ -252,13 +293,17 @@ HSD_Archive* gmTitle_801A1AC0(void)
          "TtlBg_Top_matanim_joint", &model_desc_1.shapeanim_joint,
          "TtlBg_Top_shapeanim_joint",
  
@@ -118138,6 +118259,19 @@ index 6874bd24a..a6cd62413 100644
      if (countdown_timer != 0) {
          countdown_timer--;
          return;
+@@ -335,7 +380,12 @@ void gm_Scene_Title_OnEnter(void* unused)
+     HSD_Archive* archive;
+ 
+     lbAudioAx_800236DC();
++#ifdef MU_NATIVE
++    /* 20 frames of ignored input, or 2 under the Redesigned UI title outside lockstep sessions. */
++    countdown_timer = mu_rui_title_input_lock(20);
++#else
+     countdown_timer = 20;
++#endif
+     frame_count = 0;
+ 
+     archive = gmTitle_801A1AC0();
 diff --git a/src/melee/gm/gmtou_0.c b/src/melee/gm/gmtou_0.c
 index d5c811a3f..92ce368b0 100644
 --- a/src/melee/gm/gmtou_0.c
@@ -142050,10 +142184,27 @@ index 4a0b8b70c..4044ad816 100644
  
  struct UnkArchiveStruct {
 diff --git a/src/melee/if/if_2F6E.c b/src/melee/if/if_2F6E.c
-index eda24277d..854bc6b68 100644
+index eda24277d..36488ca01 100644
 --- a/src/melee/if/if_2F6E.c
 +++ b/src/melee/if/if_2F6E.c
-@@ -57,9 +57,20 @@ void ifStatus_802F6EA4(int arg0, int arg1, int arg2, int arg3, Event arg4,
+@@ -28,6 +28,16 @@
+     { NULL, 0, if_802F74D0, 0x9C46U, 0, 0, { 0 }, 0, NULL, NULL, 0, 0 },
+ };
+ 
++#ifdef MU_NATIVE
++static void mu_rui_banner_render(HSD_GObj* gobj, intptr_t pass)
++{
++    if (mu_rui_hud_active()) {
++        return;
++    }
++    HSD_GObj_JObjCallback(gobj, pass);
++}
++#endif
++
+ void ifStatus_802F6EA4(int arg0, int arg1, int arg2, int arg3, Event arg4,
+                        Event arg5)
+ {
+@@ -57,10 +67,24 @@ void ifStatus_802F6EA4(int arg0, int arg1, int arg2, int arg3, Event arg4,
              HSD_GObjFree(e->x0);
          }
          gobj = GObj_Create(0xE, 0xE, 0);
@@ -142068,14 +142219,18 @@ index eda24277d..854bc6b68 100644
          lb_80011C18(jobj, 0x08000000);
          HSD_GObjObject_80390A70(gobj, HSD_GObj_JObjKind, jobj);
 +#ifdef MU_NATIVE
++        mu_rui_note_banner(arg0);
 +        /* Community code "No GO! at the start" (gadzook): GO! is element 4. It is still made and
 +         * animated, with its sound; it is only never drawn. */
 +        if (!(arg0 == 4 && mu_code_feature(MU_DISPLAY_NO_GO_TEXT)))
-+#endif
++        GObj_SetupGXLink(gobj, mu_rui_banner_render, 0xB, 0);
++#else
          GObj_SetupGXLink(gobj, HSD_GObj_JObjCallback, 0xB, 0);
++#endif
          if (e->x8 != NULL) {
              HSD_GObj_SetupProc(gobj, e->x8, 0);
-@@ -85,29 +96,29 @@ void ifStatus_802F7034(UNK_T arg0)
+         }
+@@ -85,29 +109,29 @@ void ifStatus_802F7034(UNK_T arg0)
      u8 unkB;
      u8 mr;
  
@@ -142114,7 +142269,7 @@ index eda24277d..854bc6b68 100644
      if (mr == OUTCOME_TIMEOUT) {
          ifStatus_802F6EA4(0, a, b, c, arg0, NULL);
          return;
-@@ -127,7 +138,7 @@ void ifStatus_802F7134(void)
+@@ -127,7 +151,7 @@ void ifStatus_802F7134(void)
  {
      u8 _[8];
      HSD_Archive** archive;
@@ -142123,7 +142278,7 @@ index eda24277d..854bc6b68 100644
      int i;
  
      for (i = 0; i < 8; i++) {
-@@ -137,10 +148,10 @@ void ifStatus_802F7134(void)
+@@ -137,10 +161,10 @@ void ifStatus_802F7134(void)
  
      archive = ifAll_GetArchive();
      lbArchive_LoadSections(*archive, (void**) &models, "ScInfCnt_scene_models",
@@ -142137,7 +142292,7 @@ index eda24277d..854bc6b68 100644
  }
  
 diff --git a/src/melee/if/if_2F72.c b/src/melee/if/if_2F72.c
-index 857aaf900..5ecc7e345 100644
+index 857aaf900..70e29d2d5 100644
 --- a/src/melee/if/if_2F72.c
 +++ b/src/melee/if/if_2F72.c
 @@ -10,6 +10,7 @@
@@ -142200,7 +142355,7 @@ index 857aaf900..5ecc7e345 100644
          HSD_GObjFree(gobj);
      } else {
          HSD_JObjAnimAll(jobj);
-@@ -151,69 +165,40 @@ void fn_802F75D4(HSD_GObj* gobj)
+@@ -151,83 +165,58 @@ void fn_802F75D4(HSD_GObj* gobj)
  void fn_802F7670(HSD_GObj* gobj)
  {
      HSD_JObj* jobj = gobj->hsd_obj;
@@ -142281,15 +142436,20 @@ index 857aaf900..5ecc7e345 100644
      }
 +    return -1;
 +}
-+
+ 
 +void fn_802F770C(HSD_GObj* gobj, intptr_t callback)
 +{
 +    HudIndex* status = ifStatus_GetHUDInfo();
 +    s32 slot = GetSlot(gobj);
- 
++
++#ifdef MU_NATIVE
++    if (!status->players[slot].flags.hide_all_digits && !mu_rui_hud_active()) {
++#else
      if (!status->players[slot].flags.hide_all_digits) {
++#endif
          HSD_GObj_JObjCallback(gobj, callback);
-@@ -222,12 +207,12 @@ void fn_802F770C(HSD_GObj* gobj, int callback)
+     }
+ }
  
  HSD_GObj* fn_802F77F8(HSD_GObj* gobj, u8 slot, u16 arg2)
  {
@@ -142304,7 +142464,7 @@ index 857aaf900..5ecc7e345 100644
          return NULL;
      }
  
-@@ -237,12 +222,13 @@ HSD_GObj* fn_802F77F8(HSD_GObj* gobj, u8 slot, u16 arg2)
+@@ -237,12 +226,13 @@ HSD_GObj* fn_802F77F8(HSD_GObj* gobj, u8 slot, u16 arg2)
  
      gobj = GObj_Create(14, 15, 0);
      if (gobj != NULL) {
@@ -142320,7 +142480,7 @@ index 857aaf900..5ecc7e345 100644
              HSD_JObjReqAnimAll(jobj, 0.0f);
              HSD_JObjAnimAll(jobj);
  
-@@ -260,70 +246,30 @@ HSD_GObj* fn_802F77F8(HSD_GObj* gobj, u8 slot, u16 arg2)
+@@ -260,70 +250,30 @@ HSD_GObj* fn_802F77F8(HSD_GObj* gobj, u8 slot, u16 arg2)
  void fn_802F7994(HSD_GObj* gobj)
  {
      s32 slot;
@@ -142402,7 +142562,7 @@ index 857aaf900..5ecc7e345 100644
              HSD_GObjFree(gobj);
          } else {
              HSD_JObjAnimAll(jobj);
-@@ -331,138 +277,120 @@ void fn_802F7994(HSD_GObj* gobj)
+@@ -331,138 +281,120 @@ void fn_802F7994(HSD_GObj* gobj)
      }
  }
  
@@ -145429,7 +145589,7 @@ index cb116eaba..c64f6100e 100644
  /* 2FD708 */ void un_802FD708(DynamicModelDesc*, int);
  /* 2FD8A0 */ void un_802FD8A0(DynamicModelDesc*);
 diff --git a/src/melee/if/ifmagnify.c b/src/melee/if/ifmagnify.c
-index 1190b925c..6c9f3e8df 100644
+index 1190b925c..9068363e9 100644
 --- a/src/melee/if/ifmagnify.c
 +++ b/src/melee/if/ifmagnify.c
 @@ -9,7 +9,6 @@
@@ -145532,16 +145692,47 @@ index 1190b925c..6c9f3e8df 100644
      if (out->y == x) {
          player->state.edge = 1;
          return player;
-@@ -175,7 +185,7 @@ ifMagnifyPlayer* ifMagnify_802FB73C(ifMagnifyPlayer* player, Vec2* pos,
+@@ -175,7 +185,38 @@ ifMagnifyPlayer* ifMagnify_802FB73C(ifMagnifyPlayer* player, Vec2* pos,
      return player;
  }
  
 -void ifMagnify_802FB8C0(HSD_GObj* gobj, int code)
++#ifdef MU_NATIVE
++/* Redesigned UI (mu_redesigned_ui.c, DIRECTION.md 6.10): one mark per off-screen fighter. The game
++ * keeps drawing its lens picture (joint 2's second DObj, the render target); the ring and arrow
++ * around it are hidden, and the overlay draws its own ring and port chip on the lens. Picture only:
++ * nothing the game reads changes. */
++static void ifMagnify_MuFrame(ifMagnifyPlayer* player, int hide)
++{
++    HSD_JObj* lens_joint = NULL;
++    HSD_DObj* dobj;
++    HSD_DObj* lens;
++    if (player->gobj == NULL || player->gobj->hsd_obj == NULL) {
++        return;
++    }
++    lb_80011E24(player->gobj->hsd_obj, &lens_joint, 2, -1);
++    lens = lens_joint != NULL && lens_joint->u.dobj != NULL ? lens_joint->u.dobj->next : NULL;
++    if (player->jobj != NULL) {
++        for (dobj = player->jobj->u.dobj; dobj != NULL; dobj = dobj->next) {
++            if (hide) HSD_DObjSetFlags(dobj, DOBJ_HIDDEN);
++            else HSD_DObjClearFlags(dobj, DOBJ_HIDDEN);
++        }
++    }
++    if (lens_joint != NULL) {
++        for (dobj = lens_joint->u.dobj; dobj != NULL; dobj = dobj->next) {
++            if (dobj == lens) continue;
++            if (hide) HSD_DObjSetFlags(dobj, DOBJ_HIDDEN);
++            else HSD_DObjClearFlags(dobj, DOBJ_HIDDEN);
++        }
++    }
++}
++#endif
++
 +void ifMagnify_802FB8C0(HSD_GObj* gobj, intptr_t code)
  {
      UNUSED u8 top_pad[8];
      S32Vec2 screen_pos;
-@@ -204,7 +214,16 @@ void ifMagnify_802FB8C0(HSD_GObj* gobj, int code)
+@@ -204,7 +245,16 @@ void ifMagnify_802FB8C0(HSD_GObj* gobj, int code)
      if (should_display && player->state.is_offscreen) {
          fighter_gobj = Player_GetEntity(slot);
          if (fighter_gobj != NULL) {
@@ -145558,7 +145749,7 @@ index 1190b925c..6c9f3e8df 100644
              dir.x = screen_pos.x - 320.0f;
              dir.y = -((f32) screen_pos.y - 240.0f);
  
-@@ -212,10 +231,9 @@ void ifMagnify_802FB8C0(HSD_GObj* gobj, int code)
+@@ -212,12 +262,23 @@ void ifMagnify_802FB8C0(HSD_GObj* gobj, int code)
  
              ifMagnify_802FB73C(player, &dir, &edge_pos);
              translate.x = 0.09125f * edge_pos.x;
@@ -145567,11 +145758,26 @@ index 1190b925c..6c9f3e8df 100644
              translate.z = 0.0f;
 -            HSD_JObjSetTranslate((HSD_JObj*) player->gobj->hsd_obj,
 -                                 &translate);
+-
++#ifdef MU_NATIVE
++            /* Redesigned UI: the lens stays out of the HUD band and off the timer (picture only). */
++            mu_rui_clamp_lens(&translate.x, &translate.y);
++#endif
 +            HSD_JObjSetTranslate(player->gobj->hsd_obj, &translate);
- 
++
++#ifdef MU_NATIVE
++            ifMagnify_MuFrame(player, mu_rui_hud_active());
++#endif
              HSD_GObj_JObjCallback(gobj, code);
++#ifdef MU_NATIVE
++            if (mu_rui_hud_active()) {
++                /* the side arrow is the game's second mark for the same fighter */
++            } else
++#endif
              if ((player->state.edge == 4) || (player->state.edge == 2)) {
-@@ -274,6 +292,12 @@ static inline void ifMagnify_GetCornerColors(GXColor* colors, Vec3* world_pos)
+                 ifMagnify_GetPlayerColor(&color, slot);
+                 cp = &color_copy;
+@@ -274,6 +335,12 @@ static inline void ifMagnify_GetCornerColors(GXColor* colors, Vec3* world_pos)
  
  void ifMagnify_802FBBDC(HSD_GObj* gobj)
  {
@@ -145584,7 +145790,7 @@ index 1190b925c..6c9f3e8df 100644
      UNUSED u8 top_pad[8];
      int i;
      ifMagnify* magnify;
-@@ -301,6 +325,9 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
+@@ -301,6 +368,9 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
      f32 mix3;
      bool should_display;
      bool is_outside;
@@ -145594,7 +145800,7 @@ index 1190b925c..6c9f3e8df 100644
  
      magnify = &ifMagnify_804A1DE0;
      for (i = 0; i < 6; i++) {
-@@ -308,10 +335,19 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
+@@ -308,10 +378,19 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
      }
  
      should_display = ifMagnify_IsHUDVisible();
@@ -145615,7 +145821,7 @@ index 1190b925c..6c9f3e8df 100644
              HSD_GObj_80390ED0(gobj, 7);
              HSD_CObjEndCurrent();
          }
-@@ -319,24 +355,59 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
+@@ -319,24 +398,59 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
          for (i = 0; i < 6; i++) {
              player = &magnify->player[i];
              fighter_gobj = Player_GetEntity(i);
@@ -145678,7 +145884,7 @@ index 1190b925c..6c9f3e8df 100644
              is_outside = true;
              if (!(world_pos.x < Stage_GetCamBoundsLeftOffset()) &&
                  !(world_pos.x > Stage_GetCamBoundsRightOffset()))
-@@ -445,6 +516,11 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
+@@ -445,6 +559,11 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
  
          HSD_CObjSetOrtho(cobj, top, bottom, left, right);
      }
@@ -145690,7 +145896,7 @@ index 1190b925c..6c9f3e8df 100644
  }
  
  void ifMagnify_802FC3BC(void) {}
-@@ -465,8 +541,7 @@ void ifMagnify_802FC3C0(s32 slot)
+@@ -465,8 +584,7 @@ void ifMagnify_802FC3C0(s32 slot)
      gobj = GObj_Create(HSD_GOBJ_CLASS_UI, 15, 0);
      GObj_InitUserData(gobj, 0xE, (void (*)(void*)) ifMagnify_802FC3BC, player);
  
@@ -145700,7 +145906,7 @@ index 1190b925c..6c9f3e8df 100644
      HSD_GObjObject_80390A70(gobj, HSD_GObj_JObjKind, jobj);
      GObj_SetupGXLink(gobj, ifMagnify_802FB8C0, 0xB, 0);
  
-@@ -481,11 +556,13 @@ void ifMagnify_802FC3C0(s32 slot)
+@@ -481,11 +599,13 @@ void ifMagnify_802FC3C0(s32 slot)
              (base = (ifMagnify*) ((HSD_ImageDesc*) &ifMagnify_804A1DE0 +
                                    (slot - 1)))
                  ->image_descs;
@@ -145719,7 +145925,7 @@ index 1190b925c..6c9f3e8df 100644
          child->u.dobj->next->mobj->tobj->imagedesc = player->idesc;
      }
  
-@@ -529,8 +606,8 @@ void ifMagnify_802FC618(void)
+@@ -529,8 +649,8 @@ void ifMagnify_802FC618(void)
      gobj->gxlink_prios = 0x10;
  
      idesc = player0->idesc;
@@ -145730,7 +145936,7 @@ index 1190b925c..6c9f3e8df 100644
      HSD_CObjSetOrtho(cobj, half_height, -half_height, -half_width, half_width);
  
      viewport.xmin = 0;
-@@ -548,46 +625,50 @@ void ifMagnify_802FC750(void)
+@@ -548,46 +668,50 @@ void ifMagnify_802FC750(void)
      s32 i;
  
      /// @todo Member accesses in the body fold into the condition's address.
@@ -145791,7 +145997,7 @@ index 1190b925c..6c9f3e8df 100644
      } else {
          magnify->x10 = default_val;
      }
-@@ -598,16 +679,23 @@ void ifMagnify_802FC870(void)
+@@ -598,16 +722,23 @@ void ifMagnify_802FC870(void)
      HSD_Archive** archive;
      s32 i;
  
@@ -145820,7 +146026,7 @@ index 1190b925c..6c9f3e8df 100644
      ifMagnify_802FC618();
  }
  
-@@ -631,3 +719,11 @@ bool ifMagnify_802FC998(s32 ply_slot)
+@@ -631,3 +762,11 @@ bool ifMagnify_802FC998(s32 ply_slot)
  {
      return ifMagnify_804A1DE0.player[ply_slot].state.is_offscreen;
  }
@@ -145846,7 +146052,7 @@ index 6d7000275..d67b9cf18 100644
  /* 2FC3BC */ void ifMagnify_802FC3BC(void);
  /* 2FC3C0 */ void ifMagnify_802FC3C0(s32 slot);
 diff --git a/src/melee/if/ifnametag.c b/src/melee/if/ifnametag.c
-index f8c4573e8f525dee196f83e1394793d97856f3f3..539b1e6512fcdbf6f4b9783354eb6a42ac8d3978 100644
+index f8c4573e8..c87a678cc 100644
 --- a/src/melee/if/ifnametag.c
 +++ b/src/melee/if/ifnametag.c
 @@ -100,8 +100,8 @@
@@ -145860,7 +146066,7 @@ index f8c4573e8f525dee196f83e1394793d97856f3f3..539b1e6512fcdbf6f4b9783354eb6a42
      0.0f,
      NULL,
      0.1f,
-@@ -124,41 +124,50 @@
+@@ -124,43 +124,56 @@
  /* 4D6D78 */ static HSD_Text* un_804D6D78;
  /* 4D6D7C */ static int un_804D6D7C;
  
@@ -145924,9 +146130,15 @@ index f8c4573e8f525dee196f83e1394793d97856f3f3..539b1e6512fcdbf6f4b9783354eb6a42
 -void fn_802FCAC4(HSD_GObj* gobj, int pass)
 +void fn_802FCAC4(HSD_GObj* gobj, intptr_t pass)
  {
++#ifdef MU_NATIVE
++    if (ifAll_IsHUDHidden() || un_804D6D6C || mu_rui_hud_active()) {
++#else
      if (ifAll_IsHUDHidden() || un_804D6D6C) {
++#endif
          int i;
-@@ -182,35 +191,40 @@ void fn_802FCAC4(HSD_GObj* gobj, int pass)
+         for (i = 0; i < Gm_Player_NumMax; i++) {
+             int do_it;
+@@ -182,35 +195,40 @@ void fn_802FCAC4(HSD_GObj* gobj, int pass)
      }
  }
  
@@ -145984,7 +146196,7 @@ index f8c4573e8f525dee196f83e1394793d97856f3f3..539b1e6512fcdbf6f4b9783354eb6a42
      if (Player_GetPlayerSlotType(slot) != Gm_PKind_Human ||
          Player_GetNametagSlotID(slot) == NAMETAG_DISABLED)
      {
-@@ -220,6 +234,34 @@ static inline bool has_nametag(int slot)
+@@ -220,6 +238,34 @@ static inline bool has_nametag(int slot)
      }
  }
  
@@ -146019,7 +146231,7 @@ index f8c4573e8f525dee196f83e1394793d97856f3f3..539b1e6512fcdbf6f4b9783354eb6a42
  void fn_802FCC44(HSD_GObj* gobj)
  {
      Vec3 vec;
-@@ -227,10 +269,26 @@ void fn_802FCC44(HSD_GObj* gobj)
+@@ -227,10 +273,26 @@ void fn_802FCC44(HSD_GObj* gobj)
      u8* slot = HSD_GObjGetUserData(gobj);
      HSD_JObj* jobj = gobj->hsd_obj;
      PAD_STACK(8);
@@ -146047,7 +146259,7 @@ index f8c4573e8f525dee196f83e1394793d97856f3f3..539b1e6512fcdbf6f4b9783354eb6a42
      {
          HSD_JObjClearFlags(HSD_JObjGetChild(jobj), JOBJ_HIDDEN);
      } else {
-@@ -244,12 +302,32 @@ void fn_802FCC44(HSD_GObj* gobj)
+@@ -244,12 +306,32 @@ void fn_802FCC44(HSD_GObj* gobj)
      Player_LoadPlayerCoords(*slot, &vec);
      vec.y += Player_800360D8(*slot);
      vec.y -= 2.5f;
@@ -146080,7 +146292,7 @@ index f8c4573e8f525dee196f83e1394793d97856f3f3..539b1e6512fcdbf6f4b9783354eb6a42
      }
  }
  
-@@ -263,35 +341,119 @@ static inline float inlineA1(float var_f31)
+@@ -263,35 +345,119 @@ static inline float inlineA1(float var_f31)
      }
  }
  
@@ -146211,7 +146423,7 @@ index f8c4573e8f525dee196f83e1394793d97856f3f3..539b1e6512fcdbf6f4b9783354eb6a42
      }
      {
          unsigned char* user_data = HSD_MemAlloc(sizeof(*user_data));
-@@ -301,23 +463,111 @@ void NameTag_Create(int slot)
+@@ -301,23 +467,111 @@ void NameTag_Create(int slot)
      HSD_GObj_SetupProc(gobj, fn_802FCC44, 17);
  }
  
@@ -146328,7 +146540,7 @@ index f8c4573e8f525dee196f83e1394793d97856f3f3..539b1e6512fcdbf6f4b9783354eb6a42
  }
  
  void un_802FD404(void)
-@@ -335,6 +585,16 @@ void un_802FD428(void)
+@@ -335,6 +589,16 @@ void un_802FD428(void)
      memzero(un_804D6D70, sizeof(un_804D6D70));
  }
  
@@ -146345,7 +146557,7 @@ index f8c4573e8f525dee196f83e1394793d97856f3f3..539b1e6512fcdbf6f4b9783354eb6a42
  void un_802FD450(void)
  {
      un_804D6D6C = 1;
-@@ -361,10 +621,28 @@ static inline HSD_GObj* un_802FD4C8_inline(int arg0)
+@@ -361,10 +625,28 @@ static inline HSD_GObj* un_802FD4C8_inline(int arg0)
      return GObj_Create(0xE, arg0, 0);
  }
  
@@ -146375,7 +146587,7 @@ index f8c4573e8f525dee196f83e1394793d97856f3f3..539b1e6512fcdbf6f4b9783354eb6a42
      int i;
      PAD_STACK(0x10);
      for (i = 0; i < Gm_Player_NumMax; i++) {
-@@ -374,18 +652,20 @@ void un_802FD4C8(void)
+@@ -374,18 +656,20 @@ void un_802FD4C8(void)
      un_804D6D6C = 0;
      memzero(un_804D6D70, i = sizeof(un_804D6D70));
      un_804D6D68 = (gobj = un_802FD4C8_inline(15));
@@ -146474,7 +146686,7 @@ index 8020cdad3..413b811a1 100644
          HSD_SisLib_803A62A0(2, "SdPrize.usd", "SIS_PrizeData");
      } else {
 diff --git a/src/melee/if/ifstatus.c b/src/melee/if/ifstatus.c
-index a6068103c..43a366a96 100644
+index a6068103c..b79934bab 100644
 --- a/src/melee/if/ifstatus.c
 +++ b/src/melee/if/ifstatus.c
 @@ -26,29 +26,9 @@
@@ -146718,7 +146930,7 @@ index a6068103c..43a366a96 100644
 +void ifStatus_802F5DE0(HSD_GObj* player, intptr_t arg1)
  {
 +#ifdef MU_NATIVE
-+    if (mu_hud_percents_hidden()) {   /* Damage percents: Hidden (only the draw) */
++    if (mu_hud_percents_hidden() || mu_rui_hud_active()) {   /* Damage percents: Hidden / Redesigned UI (only the draw) */
 +        return;
 +    }
 +#endif
@@ -146740,7 +146952,7 @@ index a6068103c..43a366a96 100644
 +#ifdef MU_NATIVE
 +    /* "Hide emblems behind percents": only the draw is left out; the emblem is still made and
 +     * animated, so nothing else in the game changes. */
-+    if (mu_hud_emblems_hidden() || mu_hud_percents_hidden()) {
++    if (mu_hud_emblems_hidden() || mu_hud_percents_hidden() || mu_rui_hud_active()) {
 +        return;
 +    }
 +    mu_hud_fade(gobj);   /* HUD Transparency (community code) */
@@ -147039,7 +147251,7 @@ index 4fa8c0fce..4e2796f35 100644
  /* 2F6508 */ void ifStatus_802F6508(s32);
  /* 2F665C */ void ifStatus_802F665C(int);
 diff --git a/src/melee/if/ifstock.c b/src/melee/if/ifstock.c
-index 5096c7826..4b71b6409 100644
+index 5096c7826..4f8c61766 100644
 --- a/src/melee/if/ifstock.c
 +++ b/src/melee/if/ifstock.c
 @@ -1,3 +1,7 @@
@@ -147142,7 +147354,7 @@ index 5096c7826..4b71b6409 100644
              HSD_AObjSetRate(jobj2->u.dobj->mobj->tobj->aobj, 0.0f);
          }
      } else {
-@@ -492,16 +542,19 @@ void fn_802F9410(HSD_GObj* gobj)
+@@ -492,34 +542,57 @@ void fn_802F9410(HSD_GObj* gobj)
      }
  }
  
@@ -147151,6 +147363,11 @@ index 5096c7826..4b71b6409 100644
  {
      struct IfStockUserData* p = GET_IFSTOCK(gobj);
      struct HudIndex* x = ifStatus_GetHUDInfo();
++#ifdef MU_NATIVE
++    if (mu_rui_hud_active()) {
++        return;
++    }
++#endif
      if (!x->players[p->player].flags.hide_all_digits) {
 +#ifdef MU_NATIVE
 +        mu_hud_scale(gobj, 1);   /* stock icon size (settings panel) */
@@ -147163,8 +147380,13 @@ index 5096c7826..4b71b6409 100644
 +void fn_802F9548(HSD_GObj* gobj, intptr_t renderpass)
  {
      struct HudIndex* x = ifStatus_GetHUDInfo();
++#ifdef MU_NATIVE
++    if (mu_rui_hud_active()) {
++        return;
++    }
++#endif
      if (!x->players[0].flags.hide_all_digits) {
-@@ -509,7 +562,7 @@ void fn_802F9548(HSD_GObj* gobj, int renderpass)
+         HSD_GObj_JObjCallback(gobj, renderpass);
      }
  }
  
@@ -147172,8 +147394,13 @@ index 5096c7826..4b71b6409 100644
 +void fn_802F9598(HSD_GObj* gobj, intptr_t renderpass)
  {
      struct HudIndex* x = ifStatus_GetHUDInfo();
++#ifdef MU_NATIVE
++    if (mu_rui_hud_active()) {
++        return;
++    }
++#endif
      if (!x->players[0].flags.hide_all_digits) {
-@@ -517,7 +570,7 @@ void fn_802F9598(HSD_GObj* gobj, int renderpass)
+         HSD_GObj_JObjCallback(gobj, renderpass);
      }
  }
  
@@ -147181,8 +147408,15 @@ index 5096c7826..4b71b6409 100644
 +void fn_802F95E8(HSD_GObj* gobj, intptr_t renderpass)
  {
      struct HudIndex* x = ifStatus_GetHUDInfo();
++#ifdef MU_NATIVE
++    if (mu_rui_hud_active()) {
++        return;
++    }
++#endif
      if (gm_8016B184() && gm_8016A1F8() &&
-@@ -530,7 +583,7 @@ void fn_802F95E8(HSD_GObj* gobj, int renderpass)
+         !(x->players[0].flags.hide_all_digits |
+           x->players[1].flags.hide_all_digits |
+@@ -530,9 +603,14 @@ void fn_802F95E8(HSD_GObj* gobj, int renderpass)
      }
  }
  
@@ -147190,8 +147424,15 @@ index 5096c7826..4b71b6409 100644
 +void fn_802F9680(HSD_GObj* gobj, intptr_t renderpass)
  {
      struct HudIndex* x = ifStatus_GetHUDInfo();
++#ifdef MU_NATIVE
++    if (mu_rui_hud_active()) {
++        return;
++    }
++#endif
      if (!x->players[0].flags.hide_all_digits) {
-@@ -542,16 +595,32 @@ HSD_GObj* ifStock_802F96D0(int a, int b, float x, float y)
+         HSD_GObj_JObjCallback(gobj, renderpass);
+     }
+@@ -542,16 +620,32 @@ HSD_GObj* ifStock_802F96D0(int a, int b, float x, float y)
  {
      struct ifStock_804A1378* q = &ifStock_804A1378;
      HSD_GObj* gobj = GObj_Create(14, 15, 0);
@@ -147226,7 +147467,7 @@ index 5096c7826..4b71b6409 100644
      HSD_JObjReqAnimAll(jobj, 0.0f);
      HSD_TObjReqAnimAll(jobj2->u.dobj->mobj->tobj, gm_80168B34(a, 0, b));
      HSD_AObjSetRate(jobj2->u.dobj->mobj->tobj->aobj, 0.0f);
-@@ -560,7 +629,7 @@ HSD_GObj* ifStock_802F96D0(int a, int b, float x, float y)
+@@ -560,7 +654,7 @@ HSD_GObj* ifStock_802F96D0(int a, int b, float x, float y)
  }
  
  static inline struct lbl_8046B6A0_FighterMatchInfoFlags*
@@ -147235,7 +147476,7 @@ index 5096c7826..4b71b6409 100644
  {
      return &data->fighters[player].flags;
  }
-@@ -583,7 +652,7 @@ void ifStock_802F98E8(u8 player, u8 b)
+@@ -583,7 +677,7 @@ void ifStock_802F98E8(u8 player, u8 b)
      HSD_JObj* jobj;
      int* stocks;
      int i;
@@ -147244,7 +147485,7 @@ index 5096c7826..4b71b6409 100644
      HSD_JObj* icon_jobj;
      GXColor c2;
      GXColor c1;
-@@ -599,14 +668,32 @@ void ifStock_802F98E8(u8 player, u8 b)
+@@ -599,14 +693,32 @@ void ifStock_802F98E8(u8 player, u8 b)
          gobj = GObj_Create(14, 15, 0);
          gobj->user_data = ifStock_802F98E8_get_data(stock, player);
          if (gobj != NULL) {
@@ -147279,7 +147520,7 @@ index 5096c7826..4b71b6409 100644
                  lb_80011E24(jobj, ifStock_804A1378.player[player].x4, 0, 1, 2,
                              3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
                              -1);
-@@ -722,10 +809,10 @@ void ifStock_802F98E8(u8 player, u8 b)
+@@ -722,10 +834,10 @@ void ifStock_802F98E8(u8 player, u8 b)
                      break;
                  }
                  HSD_JObjAnimAll(jobj);
@@ -147292,7 +147533,7 @@ index 5096c7826..4b71b6409 100644
                      if (match_info->x4_b1) {
                          GXColor* color;
                          c1 = ifStock_802F98E8_color1;
-@@ -746,15 +833,16 @@ void ifStock_802F98E8(u8 player, u8 b)
+@@ -746,15 +858,16 @@ void ifStock_802F98E8(u8 player, u8 b)
      }
  }
  
@@ -147312,7 +147553,7 @@ index 5096c7826..4b71b6409 100644
      lb_80011E24(jobj, &jobj2, 1, -1);
      if (!arg) {
          HSD_GObj_SetupProc(gobj, fn_802F8E08, 17);
-@@ -762,6 +850,22 @@ static inline HSD_GObj* ifStock_802F9F48_inline(int arg)
+@@ -762,6 +875,22 @@ static inline HSD_GObj* ifStock_802F9F48_inline(int arg)
      HSD_JObjSetTranslateZ(jobj, 10000.0f);
      HSD_JObjSetFlagsAll(jobj, JOBJ_HIDDEN);
      HSD_JObjClearFlags(jobj2, JOBJ_HIDDEN);
@@ -147335,7 +147576,7 @@ index 5096c7826..4b71b6409 100644
      HSD_JObjReqAnimAll(jobj, 0.0f);
      HSD_TObjReqAnimAll(
          jobj2->u.dobj->mobj->tobj,
-@@ -770,20 +874,17 @@ static inline HSD_GObj* ifStock_802F9F48_inline(int arg)
+@@ -770,20 +899,17 @@ static inline HSD_GObj* ifStock_802F9F48_inline(int arg)
      HSD_JObjAnimAll(jobj);
      return gobj;
  }
@@ -147359,7 +147600,7 @@ index 5096c7826..4b71b6409 100644
      lb_80011E24(jobj, &jobj2, 1, -1);
      if (arg == 0) {
          HSD_GObj_SetupProc(gobj, fn_802F916C, 17);
-@@ -829,7 +930,7 @@ void ifStock_802FA5BC(int arg)
+@@ -829,7 +955,7 @@ void ifStock_802FA5BC(int arg)
  {
      struct ifStock_804A1378* q = &ifStock_804A1378;
      HSD_GObj* gobj = GObj_Create(14, 15, 0);
@@ -147368,7 +147609,7 @@ index 5096c7826..4b71b6409 100644
      HSD_GObjObject_80390A70(gobj, HSD_GObj_JObjKind, jobj);
      GObj_SetupGXLink(gobj, fn_802F9598, 11, 0);
      if (arg) {
-@@ -842,9 +943,6 @@ void ifStock_802FA5BC(int arg)
+@@ -842,9 +968,6 @@ void ifStock_802FA5BC(int arg)
      lb_80011E24(jobj, &ifStock_804A1378.jobj, 0, 1, 2, 3, 4, 5, -1);
  }
  
@@ -147378,7 +147619,7 @@ index 5096c7826..4b71b6409 100644
  void fn_802FA6C4(HSD_GObj* arg)
  {
      int i;
-@@ -887,9 +985,6 @@ void fn_802FA6C4(HSD_GObj* arg)
+@@ -887,9 +1010,6 @@ void fn_802FA6C4(HSD_GObj* arg)
          ifStock_804A1774.x0 = 0;
      }
  }
@@ -147388,7 +147629,7 @@ index 5096c7826..4b71b6409 100644
  
  void fn_802FA8C0(HSD_GObj* arg)
  {
-@@ -1014,7 +1109,7 @@ static inline void ifStock_CreateStockGObjs(HSD_GObj** slots)
+@@ -1014,7 +1134,7 @@ static inline void ifStock_CreateStockGObjs(HSD_GObj** slots)
      }
      if (gm_IsMultimanSmashMode()) {
          gobj = GObj_Create(14, 15, 0);
@@ -147397,7 +147638,7 @@ index 5096c7826..4b71b6409 100644
          HSD_GObjObject_80390A70(gobj, HSD_GObj_JObjKind, jobj);
          GObj_SetupGXLink(gobj, fn_802F9598, 11, 0);
          gm_8016895C(jobj, stock->x4, 0);
-@@ -1028,16 +1123,16 @@ static inline void ifStock_CreateStockGObjs(HSD_GObj** slots)
+@@ -1028,16 +1148,16 @@ static inline void ifStock_CreateStockGObjs(HSD_GObj** slots)
  void ifStock_802FAEC4(void)
  {
      struct ifStock_804A1378* stock = &ifStock_804A1378;
@@ -147440,10 +147681,10 @@ index 84dec076a..85e51409b 100644
  /* 2F98E8 */ void ifStock_802F98E8(u8, u8);
  /* 2F9F48 */ HSD_GObj* ifStock_802F9F48(int);
 diff --git a/src/melee/if/iftime.c b/src/melee/if/iftime.c
-index 01a904b92..53ffbf784 100644
+index 01a904b92..73d52f0a7 100644
 --- a/src/melee/if/iftime.c
 +++ b/src/melee/if/iftime.c
-@@ -23,27 +23,43 @@ static struct ifTime_data {
+@@ -23,26 +23,54 @@ static struct ifTime_data {
      HSD_JObj* digits[10];
      unsigned char countdown_seconds;
      char pad31[0x38 - 0x31];
@@ -147451,6 +147692,18 @@ index 01a904b92..53ffbf784 100644
 +    DISC_PTR(DynamicModelDesc)* countdown_timer_models;
  } ifTime_data;
  static DynamicModelDesc ifTime_match_timer_models;
++#ifdef MU_NATIVE
++static void mu_rui_time_render(HSD_GObj* gobj, intptr_t pass)
++{
++    if (mu_rui_hud_active()) {
++        return;
++    }
++    HSD_GObj_JObjCallback(gobj, pass);
++}
++#define MU_TIME_RENDER mu_rui_time_render
++#else
++#define MU_TIME_RENDER HSD_GObj_JObjCallback
++#endif
  
  static bool ifTime_LoadModels(void)
  {
@@ -147472,11 +147725,10 @@ index 01a904b92..53ffbf784 100644
          ifTime_match_timer_models.shapeanims =
 -            (**ScInfTim_scene_models).shapeanims;
 +            DP(*ScInfTim_scene_models)->shapeanims;
-     }
--    return *ScInfTim_scene_models != NULL ? true : false;
++    }
 +    return DP(*ScInfTim_scene_models) != NULL ? true : false;
- }
- 
++}
++
 +#ifdef MU_NATIVE
 +/* Triples (shim/mu_triples.c): the timer's own image of digit `d` (its texture table has 0-9), for the P5/P6
 + * player markers. NULL before the match timer is made. */
@@ -147488,15 +147740,15 @@ index 01a904b92..53ffbf784 100644
 +        j->u.dobj->mobj == NULL || (t = j->u.dobj->mobj->tobj) == NULL || t->imagetbl == NULL)
 +    {
 +        return NULL;
-+    }
+     }
+-    return *ScInfTim_scene_models != NULL ? true : false;
 +    return DP(((DISC_PTR(HSD_ImageDesc)*) (void*) t->imagetbl)[d]);
-+}
+ }
 +#endif
-+
+ 
  static inline void ifTime_SetDigit(HSD_JObj* jobj, unsigned int frame)
  {
-     HSD_AObjReqAnim(jobj->u.dobj->mobj->tobj->aobj, frame & 0xFF);
-@@ -173,7 +189,7 @@ void ifTime_UpdateCountdown(HSD_GObj* arg0)
+@@ -173,7 +201,7 @@ void ifTime_UpdateCountdown(HSD_GObj* arg0)
      if (f != x->countdown_seconds) {
          x->countdown_seconds = f;
          HSD_JObjRemoveAnimAll(jobj);
@@ -147505,7 +147757,7 @@ index 01a904b92..53ffbf784 100644
          HSD_JObjReqAnimAll(jobj, 0.0f);
          HSD_JObjAnimAll(jobj);
      }
-@@ -204,7 +220,7 @@ void ifTime_UpdateTimers(HSD_GObj* arg0)
+@@ -204,16 +232,16 @@ void ifTime_UpdateTimers(HSD_GObj* arg0)
      ifTime_SetTime(jobj, seconds, centiseconds);
      if (gm_8016B110() == 0 && centiseconds == 0 && seconds == 5) {
          HSD_JObj* jobj2 =
@@ -147514,16 +147766,18 @@ index 01a904b92..53ffbf784 100644
          if (jobj2 == NULL) {
              OSReport("Error : jobj dont't get (ifAddTimeDownModel)\n");
              OSPanic("iftime.c", 300, "");
-@@ -213,7 +229,7 @@ void ifTime_UpdateTimers(HSD_GObj* arg0)
+         }
+         tmp = HSD_GObj_JObjKind;
          HSD_GObjObject_80390A70(x->countdown_timer, tmp, jobj2);
-         GObj_SetupGXLink(x->countdown_timer, HSD_GObj_JObjCallback, 11, 0);
+-        GObj_SetupGXLink(x->countdown_timer, HSD_GObj_JObjCallback, 11, 0);
++        GObj_SetupGXLink(x->countdown_timer, MU_TIME_RENDER, 11, 0);
          x->countdown_seconds = ifTime_GetCountdownSeconds_dontinline();
 -        lb_8000C0E8(jobj2, x->countdown_seconds, x->countdown_timer_models[0]);
 +        lb_8000C0E8(jobj2, x->countdown_seconds, DP(x->countdown_timer_models[0]));
          HSD_JObjReqAnimAll(jobj2, 0.0f);
          HSD_JObjAnimAll(jobj2);
          HSD_JObjSetTranslate(jobj2, ifAll_GetTimerPosition());
-@@ -249,19 +265,22 @@ void ifTime_CreateTimers(void)
+@@ -249,19 +277,22 @@ void ifTime_CreateTimers(void)
              OSReport("Error : gobj dont't get (ifAddTime)\n");
              OSPanic("iftime.c", 383, "");
          }
@@ -147534,10 +147788,11 @@ index 01a904b92..53ffbf784 100644
              OSPanic("iftime.c", 389, "");
          }
          HSD_GObjObject_80390A70(gobj, HSD_GObj_JObjKind, jobj);
-         GObj_SetupGXLink(gobj, HSD_GObj_JObjCallback, 11, 0);
+-        GObj_SetupGXLink(gobj, HSD_GObj_JObjCallback, 11, 0);
 -        anims = ifTime_match_timer_models.anims;
 -        matanims = ifTime_match_timer_models.matanims;
 -        shapeanims = ifTime_match_timer_models.shapeanims;
++        GObj_SetupGXLink(gobj, MU_TIME_RENDER, 11, 0);
 +        anims = DP(ifTime_match_timer_models.anims);
 +        matanims = DP(ifTime_match_timer_models.matanims);
 +        shapeanims = DP(ifTime_match_timer_models.shapeanims);
@@ -177200,7 +177455,7 @@ index 427fada1b..78ba56c55 100644
  
  #endif // MELEE_LB_FILE_H
 diff --git a/src/melee/lb/lbheap.c b/src/melee/lb/lbheap.c
-index 3fa41d59e..221184853 100644
+index 3fa41d59e..016eb03a9 100644
 --- a/src/melee/lb/lbheap.c
 +++ b/src/melee/lb/lbheap.c
 @@ -1,10 +1,15 @@
@@ -177394,7 +177649,7 @@ index 3fa41d59e..221184853 100644
      main_heap->size = arena_hi - arena_lo;
      main_heap->status = LbHeapStatus_Create;
      main_heap->type = 0;
-@@ -168,12 +165,9 @@ void lbHeap_80015900(void)
+@@ -168,24 +165,83 @@ void lbHeap_80015900(void)
      aram_heap->status = LbHeapStatus_Create;
      aram_heap->type = 3;
  
@@ -177409,7 +177664,27 @@ index 3fa41d59e..221184853 100644
          }
      }
  }
-@@ -181,11 +175,53 @@ void lbHeap_80015900(void)
+ 
++#ifdef MU_NATIVE
++/* Tests only (shim/mu_live3d.c, MELEE_TEST_LIVE3D_HEAPHASH): where heap `kind` lies and of what type
++ * (1 and 2 main memory, 4 ARAM). Reads the table, changes nothing. */
++int mu_lbheap_range(int kind, uintptr_t* start, u32* size, s32* type)
++{
++    const struct Heap* heap;
++    if (kind < 0 || kind >= LbHeapKind_Count) {
++        return 0;
++    }
++    heap = &lbHeap_80431FA0.heap_array[kind];
++    if (heap->status != LbHeapStatus_Create) {
++        return 0;
++    }
++    *start = heap->start;
++    *size = heap->size;
++    *type = heap->type;
++    return 1;
++}
++#endif
++
  LbHeapStatus lbHeap_80015BB8(int arg0)
  {
      return lbHeap_80431FA0.heap_array[arg0].status;
@@ -177431,8 +177706,8 @@ index 3fa41d59e..221184853 100644
 +    }
 +    return (uintptr_t)heap->hi-start>=bytes;
 +#endif
-+}
-+
+ }
+ 
 +#ifdef MU_NATIVE
 +/* Whether a fixed heap has a free gap of `bytes` (the preloader asks before it reads a file ahead;
 + * lbDvd_CachePreloadedFile). HSD heaps and heaps not created answer yes: the game's own path decides. */
@@ -177454,9 +177729,9 @@ index 3fa41d59e..221184853 100644
 +        start = (uintptr_t) block->addr + (uintptr_t) block->size;
 +    }
 +    return (uintptr_t) heap->hi - start >= bytes;
- }
++}
 +#endif
- 
++
  void* lbHeap_80015BD0(int heap_id, size_t size)
  {
 -    Handle* result;
@@ -177464,7 +177739,7 @@ index 3fa41d59e..221184853 100644
      int enabled = OSDisableInterrupts();
      struct Heap* p = &lbHeap_80431FA0.heap_array[heap_id];
  
-@@ -198,7 +234,7 @@ void* lbHeap_80015BD0(int heap_id, size_t size)
+@@ -198,7 +254,7 @@ void* lbHeap_80015BD0(int heap_id, size_t size)
          } else {
              result = lbMemory_80014FC8(p->handle, size);
              if (p->type == 3) {
@@ -177473,7 +177748,7 @@ index 3fa41d59e..221184853 100644
              }
          }
      } else {
-@@ -208,7 +244,7 @@ void* lbHeap_80015BD0(int heap_id, size_t size)
+@@ -208,7 +264,7 @@ void* lbHeap_80015BD0(int heap_id, size_t size)
      return result;
  }
  
@@ -177482,7 +177757,7 @@ index 3fa41d59e..221184853 100644
  {
      int enabled = OSDisableInterrupts();
      struct Heap* p = &lbHeap_80431FA0.heap_array[arg0];
-@@ -217,10 +253,10 @@ void lbHeap_80015CA8(int arg0, void* arg1)
+@@ -217,10 +273,10 @@ void lbHeap_80015CA8(int arg0, void* arg1)
      if (p->type == 0) {
          int cur_heap = HSD_GetHeap();
          HSD_SetHeap(p->id);
@@ -177495,7 +177770,7 @@ index 3fa41d59e..221184853 100644
      }
      OSRestoreInterrupts(enabled);
  }
-@@ -253,7 +289,7 @@ void lbHeap_80015DF8(void)
+@@ -253,7 +309,7 @@ void lbHeap_80015DF8(void)
  
      OSReport("[lbHeap] -- Report --\n");
  
@@ -177504,7 +177779,7 @@ index 3fa41d59e..221184853 100644
          OSReport("%s :", lbHeap_803BA448[i]);
          p = &lbHeap_80431FA0.heap_array[i];
          if (p->status == LbHeapStatus_Create) {
-@@ -284,25 +320,49 @@ void lbHeap_80015F3C(void)
+@@ -284,25 +340,49 @@ void lbHeap_80015F3C(void)
      struct Heap* curr_heap;
      struct Heap* prev_heap;
      struct lbHeap_HeapDesc* desc;
@@ -180008,7 +180283,7 @@ index cfd3e0527..e6707a8ed 100644
 -#pragma pop
 -#endif
 diff --git a/src/melee/mn/mncharsel.c b/src/melee/mn/mncharsel.c
-index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314ed33608c3 100644
+index d580c0aa4..83cbbd07c 100644
 --- a/src/melee/mn/mncharsel.c
 +++ b/src/melee/mn/mncharsel.c
 @@ -1,4 +1,14 @@
@@ -180026,16 +180301,18 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
  #include <melee/ft/forward.h>
  #include <sysdolphin/baselib/forward.h>
-@@ -28,6 +38,8 @@
+@@ -27,7 +37,10 @@
+ #include <melee/lb/types.h>
  #include <sysdolphin/baselib/aobj.h>
  #include <sysdolphin/baselib/cobj.h>
++#include <sysdolphin/baselib/displayfunc.h>
  #include <sysdolphin/baselib/controller.h>
 +#include <melee/if/ifall.h>
 +#include <melee/pl/player.h>
  #include <sysdolphin/baselib/dobj.h>
  #include <sysdolphin/baselib/fog.h>
  #include <sysdolphin/baselib/gobj.h>
-@@ -41,8 +53,50 @@
+@@ -41,8 +54,64 @@
  #include <sysdolphin/baselib/mobj.h>
  #include <sysdolphin/baselib/random.h>
  #include <sysdolphin/baselib/sislib.h>
@@ -180059,9 +180336,23 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 + * links 2 to 4 get theirs. The host draws its Arena card into the picture at the mark, so the coins
 + * and hands pass over it as over the icons (port/runtime/gx/arena_panel.cpp). Elsewhere the
 + * camera draws as the game's. */
++/* The Redesigned select's live fighter in door 1 (shim/mu_live3d.c, docs/redesigned-ui/live-3d.md). */
++void mu_live3d_css_enter(void);
++void mu_live3d_css_frame(int running, const int locked[4], const int kinds[4], const int costumes[4]);
++void mu_live3d_css_render(void);
++
 +static void mu_css_camera_render(HSD_GObj* gobj, intptr_t pass)
 +{
 +    u64 prios;
++    if (mu_rui_css_active()) {
++        if (HSD_CObjSetCurrent(gobj->hsd_obj)) {
++            HSD_SetEraseColor(10, 15, 24, 255);
++            HSD_CObjEraseScreen(gobj->hsd_obj, 1, 0, 1);
++            HSD_CObjEndCurrent();
++        }
++        mu_live3d_css_render();   /* draws and copies out its corner, then clears it back */
++        return;
++    }
 +    if (!mu_slippi_css_online()) {
 +        HSD_GObj_803910D8(gobj, pass);
 +        return;
@@ -180087,7 +180378,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  static u8 mnCharSel_804D50CC[4] = { 1, 0, 0, 2 };
  static u8 mnCharSel_804D50D0[8] = { 2, 0, 1, 0, 5, 3, 4, 0 };
  static u8 mnCharSel_804D50D8[8] = { 2, 0, 8, 1, 7, 7, 7, 7 };
-@@ -61,14 +115,18 @@ typedef struct MnSelectChrModels {
+@@ -61,14 +130,18 @@ typedef struct MnSelectChrModels {
  } MnSelectChrModels;
  
  typedef struct MnSelectChrDataTable {
@@ -180111,7 +180402,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  static MnSelectChrDataTable* css_data_table;
  static HSD_GObj* mnCharSel_804D6CB8;
  static HSD_GObj* mnCharSel_804D6CBC;
-@@ -84,16 +142,40 @@ static HSD_Text* mnCharSel_804D6CE0;
+@@ -84,16 +157,40 @@ static HSD_Text* mnCharSel_804D6CE0;
  static HSD_Text* mnCharSel_804D6CE4;
  static HSD_Text* mnCharSel_804D6CE8;
  static u32 mnCharSel_804D6CEC;
@@ -180152,7 +180443,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
  /// Can't be enum bc float, but reused values
  #define ICONROWHT_TOP_TOP 20.0F
-@@ -158,7 +240,14 @@ static CSSIconsData mnCharSel_803F0A48 = {
+@@ -158,7 +255,14 @@ static CSSIconsData mnCharSel_803F0A48 = {
      },
  };
  
@@ -180167,7 +180458,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      // -------- Icons Top Row --------
  
      { // Dr. Mario -                      0x803F0B24
-@@ -268,6 +357,39 @@ static CSSIcon icons[25 + 1] = {
+@@ -268,6 +372,39 @@ static CSSIcon icons[25 + 1] = {
        ICONJOINT_EMBLEM, 0x000000DA, ICONBNDS_COL7_L, 23.6, ICONROWHT_BTM_TOP,
        ICONROWHT_BTM_BTM }
  };
@@ -180207,7 +180498,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
  static CSSDoorsData mnCharSel_803F0DFC = {
      { { 0x2E, 0x33, 0x38, 0x85, 0x29,  0xA6,  0x3D,  0x41,
-@@ -283,7 +405,7 @@ static CSSDoorsData mnCharSel_803F0DFC = {
+@@ -283,7 +420,7 @@ static CSSDoorsData mnCharSel_803F0DFC = {
          0x00, 0x00, 0x00, 0x00, 11.0F, 17.0F, 19.0F, 24.6 } },
  };
  
@@ -180216,7 +180507,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      { NULL, 0x70, 0x73, 0x74, 0x72, 0x71 },
      { NULL, 0x75, 0x78, 0x79, 0x77, 0x76 },
      { NULL, 0x7A, 0x7D, 0x7E, 0x7C, 0x7B },
-@@ -295,6 +417,200 @@ static struct CSSDoorsMisc mnCharSel_803F0EBC = {
+@@ -295,6 +432,200 @@ static struct CSSDoorsMisc mnCharSel_803F0EBC = {
      0x2F, 0x01, 0, 0, 0,    NULL, -10.9, -4.2, 12.5, 19.6, -6.8, -12.1,
  };
  
@@ -180417,7 +180708,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  static struct CSSDoorsData2 data2 = {
      { 0x35, 0x39, 0x36, 0x38, 0x37 },
      0,
-@@ -314,47 +630,47 @@ static struct CSSDoorsData2 data2 = {
+@@ -314,47 +645,47 @@ static struct CSSDoorsData2 data2 = {
      },
  };
  
@@ -180492,7 +180783,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
      match_type = mnCharSel_804D6CB0->match_type;
  
-@@ -368,9 +684,9 @@ void mnCharSel_8025BD30(void)
+@@ -368,9 +699,9 @@ void mnCharSel_8025BD30(void)
      }
      if (lbLang_IsSavedLanguageJP()) {
          if (gmMainLib_GetGameRules()->mode == 1) {
@@ -180504,7 +180795,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              HSD_SisLib_803A660C(0, 0x4A, 0x53);
          } else {
              HSD_SisLib_803A6530(0, 0x4A, 0x51);
-@@ -393,8 +709,7 @@ void mnCharSel_8025BD30(void)
+@@ -393,8 +724,7 @@ void mnCharSel_8025BD30(void)
          switch (gmMainLib_GetGameRules()->mode) {
          case Mode_Time:
              if (gmMainLib_GetGameRules()->time_limit != 0) {
@@ -180514,7 +180805,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                  HSD_SisLib_803A660C(0, 0x4A, 0x53);
              } else {
                  HSD_SisLib_803A6530(0, 0x4A, 0x51);
-@@ -402,7 +717,7 @@ void mnCharSel_8025BD30(void)
+@@ -402,7 +732,7 @@ void mnCharSel_8025BD30(void)
              HSD_SisLib_803A660C(0, 0x4A, 0x4B);
              return;
          case Mode_Stock:
@@ -180523,7 +180814,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              if (gmMainLib_GetGameRules()->stock_count < 2U) {
                  HSD_SisLib_803A660C(0, 0x4A, 0x55);
              } else {
-@@ -412,8 +727,7 @@ void mnCharSel_8025BD30(void)
+@@ -412,8 +742,7 @@ void mnCharSel_8025BD30(void)
              return;
          case Mode_Coin:
              if (gmMainLib_GetGameRules()->time_limit != 0) {
@@ -180533,7 +180824,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                  HSD_SisLib_803A660C(0, 0x4A, 0x53);
              } else {
                  HSD_SisLib_803A6530(0, 0x4A, 0x51);
-@@ -422,8 +736,7 @@ void mnCharSel_8025BD30(void)
+@@ -422,8 +751,7 @@ void mnCharSel_8025BD30(void)
              return;
          case Mode_Bonus:
              if (gmMainLib_GetGameRules()->time_limit != 0) {
@@ -180543,7 +180834,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                  HSD_SisLib_803A660C(0, 0x4A, 0x53);
              } else {
                  HSD_SisLib_803A6530(0, 0x4A, 0x51);
-@@ -874,12 +1187,12 @@ void mnCharSel_8025D1C4(int port, int mode)
+@@ -874,12 +1202,12 @@ void mnCharSel_8025D1C4(int port, int mode)
                  text->text_color.a = 0xA0;
              }
              {
@@ -180559,7 +180850,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              HSD_JObjSetFlags(sp10 = HSD_JObjGetChild(sp10), JOBJ_HIDDEN);
              HSD_JObjSetFlags(sp10 = HSD_JObjGetNext(sp10), JOBJ_HIDDEN);
              HSD_JObjSetFlags(sp10 = HSD_JObjGetNext(HSD_JObjGetNext(sp10)),
-@@ -973,9 +1286,14 @@ void mnCharSel_8025D5AC(int door, int frame, bool hidden)
+@@ -973,9 +1301,14 @@ void mnCharSel_8025D5AC(int door, int frame, bool hidden)
      int i;
  
      if (mnCharSel_804D6CF5 == 1) {
@@ -180575,7 +180866,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              sethidden(sp5C, hidden);
  
              sp58 =
-@@ -984,7 +1302,7 @@ void mnCharSel_8025D5AC(int door, int frame, bool hidden)
+@@ -984,7 +1317,7 @@ void mnCharSel_8025D5AC(int door, int frame, bool hidden)
              return;
          }
          sp54 =
@@ -180584,7 +180875,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          sethidden(sp54, hidden);
  
          sp50 =
-@@ -995,7 +1313,12 @@ void mnCharSel_8025D5AC(int door, int frame, bool hidden)
+@@ -995,7 +1328,12 @@ void mnCharSel_8025D5AC(int door, int frame, bool hidden)
          }
          for (i = 0; i < 5; i++) {
              u8 tmp = data2.xf0[i];
@@ -180597,7 +180888,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          }
          mnCharSel_8025C020(hidden);
          return;
-@@ -1006,6 +1329,11 @@ void mnCharSel_8025D5AC(int door, int frame, bool hidden)
+@@ -1006,6 +1344,11 @@ void mnCharSel_8025D5AC(int door, int frame, bool hidden)
                          TOBJ_MASK, (float) frame);
      sethidden(sp48, hidden);
  
@@ -180609,7 +180900,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      sp44 = animateJoint(mnCharSel_804D6CC0,
                          mnCharSel_803F0DFC.doors[door].emblem_joint, TOBJ_MASK,
                          (float) frame);
-@@ -1028,7 +1356,7 @@ static inline bool isDuplicateCostumeWith(int door, CSSData* css,
+@@ -1028,7 +1371,7 @@ static inline bool isDuplicateCostumeWith(int door, CSSData* css,
      for (j = 0; j < num_doors; j++) {
          CSSDoor* other_door = &mnCharSel_803F0DFC.doors[j];
          if (door != j && other_door->p_kind != 3 &&
@@ -180618,7 +180909,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              other_door->sel_icon == base_door->sel_icon &&
              base_door->costume == other_door->costume)
          {
-@@ -1071,7 +1399,7 @@ static inline bool isDuplicateCostumeCached(int door)
+@@ -1071,7 +1414,7 @@ static inline bool isDuplicateCostumeCached(int door)
      (void) cost;
      for (j = 0; j < num_doors; j++) {
          if (door != j && mnCharSel_803F0DFC.doors[j].p_kind != 3 &&
@@ -180627,7 +180918,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              equalU8(mnCharSel_803F0DFC.doors[j].sel_icon, sel) &&
              cost == mnCharSel_803F0DFC.doors[j].costume)
          {
-@@ -1098,7 +1426,7 @@ static inline bool isDuplicateCostumeExact(int door)
+@@ -1098,7 +1441,7 @@ static inline bool isDuplicateCostumeExact(int door)
      for (j = 0; j < num_doors; j++) {
          CSSDoor* other_door = &mnCharSel_803F0DFC.doors[j];
          if (door != j && other_door->p_kind != 3 &&
@@ -180636,7 +180927,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              other_door->sel_icon == base_door->sel_icon &&
              base_door->costume == other_door->costume)
          {
-@@ -1123,7 +1451,7 @@ static inline bool isDuplicateCostume(int door)
+@@ -1123,7 +1466,7 @@ static inline bool isDuplicateCostume(int door)
      for (j = 0; j < num_doors; j++) {
          CSSDoor* other_door = &mnCharSel_803F0DFC.doors[j];
          if (door != j && other_door->p_kind != 3 &&
@@ -180645,7 +180936,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              other_door->sel_icon == base_door->sel_icon &&
              base_door->costume == other_door->costume)
          {
-@@ -1133,9 +1461,6 @@ static inline bool isDuplicateCostume(int door)
+@@ -1133,9 +1476,6 @@ static inline bool isDuplicateCostume(int door)
      return false;
  }
  
@@ -180655,7 +180946,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  bool mnCharSel_8025DAA0(int door)
  {
      int num_doors;
-@@ -1149,7 +1474,7 @@ bool mnCharSel_8025DAA0(int door)
+@@ -1149,7 +1489,7 @@ bool mnCharSel_8025DAA0(int door)
  
      for (j = 0; j < num_doors; j++) {
          if (door != j && mnCharSel_803F0DFC.doors[j].p_kind != 3 &&
@@ -180664,7 +180955,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              mnCharSel_803F0DFC.doors[j].sel_icon ==
                  mnCharSel_803F0DFC.doors[door].sel_icon &&
              mnCharSel_803F0DFC.doors[door].costume ==
-@@ -1160,9 +1485,6 @@ bool mnCharSel_8025DAA0(int door)
+@@ -1160,9 +1500,6 @@ bool mnCharSel_8025DAA0(int door)
      }
      return false;
  }
@@ -180674,7 +180965,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
  static inline void pickUniqueCostume(int door)
  {
-@@ -1207,9 +1529,9 @@ void mnCharSel_8025DB34(u8 arg0)
+@@ -1207,9 +1544,9 @@ void mnCharSel_8025DB34(u8 arg0)
      mnCharSel_8025D5AC((int) arg0, 0, 1);
  
      /* Name display */
@@ -180686,7 +180977,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              HSD_SisLib_803A70A0(mnCharSel_803F0E8C[arg0].data->text, 0,
                                  (char*) mnCharSel_803F0A48.gnw_name);
          } else {
-@@ -1253,7 +1575,7 @@ void mnCharSel_8025DB34(u8 arg0)
+@@ -1253,7 +1590,7 @@ void mnCharSel_8025DB34(u8 arg0)
              animateJoint(mnCharSel_804D6CC0, 0x2B, MOBJ_MASK, anim_frame);
          }
          if (mnCharSel_803F0E8C[arg0].data->use_tag == 0 &&
@@ -180695,7 +180986,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          {
              mnCharSel_803F0E8C[arg0].data->text->hidden = 1;
          } else {
-@@ -1480,6 +1802,13 @@ void mnCharSel_8025DB34(u8 arg0)
+@@ -1480,6 +1817,13 @@ void mnCharSel_8025DB34(u8 arg0)
              if (mnCharSel_803F0DFC.doors[arg0].p_kind != 0) {
                  port_color_idx += 4;
              }
@@ -180709,7 +181000,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
              anim_frame = (f32) mnCharSel_804D50D8[port_color_idx];
              joint = mnCharSel_803F0DFC.doors[arg0].bg_joint;
-@@ -1488,6 +1817,9 @@ void mnCharSel_8025DB34(u8 arg0)
+@@ -1488,6 +1832,9 @@ void mnCharSel_8025DB34(u8 arg0)
              anim_frame = (f32) mnCharSel_804D50D8[port_color_idx];
              joint = mnCharSel_803F0DFC.doors[arg0].emblem_joint;
              animateJoint(mnCharSel_804D6CC0, joint, MOBJ_MASK, anim_frame);
@@ -180719,7 +181010,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          } else {
              /* Teams mode */
              HSD_JObjClearFlags(sp90, JOBJ_HIDDEN);
-@@ -1511,12 +1843,15 @@ void mnCharSel_8025DB34(u8 arg0)
+@@ -1511,12 +1858,15 @@ void mnCharSel_8025DB34(u8 arg0)
              }
              mnCharSel_804D6CB0->vs.start.players[arg0].team =
                  mnCharSel_803F0DFC.doors[arg0].team;
@@ -180736,7 +181027,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          {
              mnCharSel_803F0E8C[arg0].data->text->hidden = 1;
          } else {
-@@ -1527,7 +1862,7 @@ void mnCharSel_8025DB34(u8 arg0)
+@@ -1527,7 +1877,7 @@ void mnCharSel_8025DB34(u8 arg0)
      /* Final: costume color assignment */
      {
          u8 final_icon = mnCharSel_803F0DFC.doors[arg0].sel_icon;
@@ -180745,7 +181036,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              if (mnCharSel_804D6CF5 == 1 ||
                  mnCharSel_804D6CB0->vs.start.rules.is_teams == 0)
              {
-@@ -1557,10 +1892,39 @@ void mnCharSel_8025DB34(u8 arg0)
+@@ -1557,10 +1907,39 @@ void mnCharSel_8025DB34(u8 arg0)
                  } else {
                      port = arg0;
                  }
@@ -180785,7 +181076,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          }
      }
  }
-@@ -1588,6 +1952,9 @@ void mnCharSel_8025EE8C(u8 idx)
+@@ -1588,6 +1967,9 @@ void mnCharSel_8025EE8C(u8 idx)
          HSD_JObjAnimAll(sp14);
          HSD_ForeachAnim(sp14, JOBJ_TYPE, TOBJ_MASK, HSD_AObjStopAnim,
                          AOBJ_ARG_AOV, 0, 0);
@@ -180795,7 +181086,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          mnCharSel_8025DB34(0);
          if (mnCharSel_804D6CB0->match_type == TRAINING_MODE) {
              mnCharSel_8025DB34(1);
-@@ -1622,7 +1989,7 @@ void mnCharSel_8025EE8C(u8 idx)
+@@ -1622,7 +2004,7 @@ void mnCharSel_8025EE8C(u8 idx)
      (void) 7.5f;
  }
  
@@ -180804,7 +181095,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  static struct CSSCharModel {
      /* 0x00 */ HSD_GObj* gobj;
      /* 0x04 */ u8 x4;
-@@ -1633,7 +2000,7 @@ static struct CSSCharModel {
+@@ -1633,7 +2015,7 @@ static struct CSSCharModel {
      /* 0x0C */ float xC;
      /* 0x10 */ float x10;
      /* 0x14 */ float x14;
@@ -180813,7 +181104,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
  static inline void updateStockIcons(struct CSSDoorsData2* stock_data,
                                      HSD_JObj** stock_jobj, s32 i)
-@@ -1684,21 +2051,21 @@ void fn_8025F0E0(HSD_GObj* gobj)
+@@ -1684,21 +2066,21 @@ void fn_8025F0E0(HSD_GObj* gobj)
                          AOBJ_ARG_AF, 0.0f);
      }
  
@@ -180838,7 +181129,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                      HSD_ForeachAnim(sp48, JOBJ_TYPE, TOBJ_MASK,
                                      HSD_AObjReqAnim, AOBJ_ARG_AF, 0.0f);
                      HSD_JObjAnimAll(sp48);
-@@ -1709,7 +2076,11 @@ void fn_8025F0E0(HSD_GObj* gobj)
+@@ -1709,7 +2091,11 @@ void fn_8025F0E0(HSD_GObj* gobj)
          }
      }
  
@@ -180850,7 +181141,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          doors = mnCharSel_803F0DFC.doors;
          i = 0;
          while (i < (s32) mnCharSel_804D6CF5) {
-@@ -2022,6 +2393,73 @@ static inline s32 getPlayerForDoor(u8 door)
+@@ -2022,6 +2408,73 @@ static inline s32 getPlayerForDoor(u8 door)
      return door;
  }
  
@@ -180924,7 +181215,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  void mnCharSel_8025FB50(u8 door, s32 arg1)
  {
      s32 icon_idx;
-@@ -2029,7 +2467,7 @@ void mnCharSel_8025FB50(u8 door, s32 arg1)
+@@ -2029,7 +2482,7 @@ void mnCharSel_8025FB50(u8 door, s32 arg1)
      HSD_JObj* icon_jobj;
  
      do {
@@ -180933,7 +181224,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          icon_idx = temp;
          icon_offset = getIconOffset(icon_idx);
      } while (icons[icon_idx].state == 0);
-@@ -2061,11 +2499,11 @@ void mnCharSel_8025FB50(u8 door, s32 arg1)
+@@ -2061,11 +2514,11 @@ void mnCharSel_8025FB50(u8 door, s32 arg1)
                              mnCharSel_804A0BC0[mnCharSel_804D6CF5 - 1]->gobj);
  
      if (mnCharSel_804D6CF5 == 1) {
@@ -180949,7 +181240,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      }
      HSD_ForeachAnim(icon_jobj, JOBJ_TYPE, TOBJ_MASK, HSD_AObjReqAnim,
                      AOBJ_ARG_AF, 10.0);
-@@ -2080,9 +2518,6 @@ void mnCharSel_8025FB50(u8 door, s32 arg1)
+@@ -2080,9 +2533,6 @@ void mnCharSel_8025FB50(u8 door, s32 arg1)
      }
  }
  
@@ -180959,7 +181250,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  s32 mnCharSel_8025FDEC(u8 door)
  {
      CSSData* css;
-@@ -2104,7 +2539,20 @@ s32 mnCharSel_8025FDEC(u8 door)
+@@ -2104,7 +2554,20 @@ s32 mnCharSel_8025FDEC(u8 door)
      css = mnCharSel_804D6CB0;
      c_kind = css->vs.start.players[player].ckind;
  
@@ -180980,7 +181271,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          if (c_kind != icons[mnCharSel_803F0DFC.doors[door].sel_icon].char_kind)
          {
              mnCharSel_803F0DFC.doors[door].costume = 0;
-@@ -2112,7 +2560,7 @@ s32 mnCharSel_8025FDEC(u8 door)
+@@ -2112,7 +2575,7 @@ s32 mnCharSel_8025FDEC(u8 door)
  
          {
              CSSIcon* icon = icons;
@@ -180989,7 +181280,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                  if (css->vs.start.players[player].ckind ==
                      icon[icon_idx].char_kind)
                  {
-@@ -2134,30 +2582,18 @@ s32 mnCharSel_8025FDEC(u8 door)
+@@ -2134,30 +2597,18 @@ s32 mnCharSel_8025FDEC(u8 door)
          mnCharSel_804A0BD0[door]->x5 = 0;
  
          if (mnCharSel_804D6CF5 == 1) {
@@ -181025,7 +181316,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
          if (mnCharSel_804D6CF6 != 3 && mnCharSel_804D6CF6 != 4) {
              int sel = mnCharSel_803F0DFC.doors[door].sel_icon;
-@@ -2168,21 +2604,267 @@ s32 mnCharSel_8025FDEC(u8 door)
+@@ -2168,21 +2619,267 @@ s32 mnCharSel_8025FDEC(u8 door)
      }
      return 1;
  }
@@ -181297,7 +181588,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      if (input & HSD_PAD_X) {
          do {
              mnCharSel_803F0DFC.doors[door].costume =
-@@ -2256,6 +2938,9 @@ static inline void updateCursorDisplay(HSD_JObj* jobj,
+@@ -2256,6 +2953,9 @@ static inline void updateCursorDisplay(HSD_JObj* jobj,
                          port = mnCharSel_804D6CF0;
                      }
                  }
@@ -181307,7 +181598,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                  color_idx = (mnCharSel_804D6CEC & 3) + (port * 4);
              } else {
                  s32 port = cursor->x4;
-@@ -2266,10 +2951,19 @@ static inline void updateCursorDisplay(HSD_JObj* jobj,
+@@ -2266,10 +2966,19 @@ static inline void updateCursorDisplay(HSD_JObj* jobj,
                          port = mnCharSel_804D6CF0;
                      }
                  }
@@ -181327,7 +181618,34 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              {
                  HSD_JObj* anim_jobj = *color_jobj;
                  HSD_ForeachAnim(anim_jobj, JOBJ_TYPE, TOBJ_MASK,
-@@ -2395,6 +3089,9 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2356,15 +3065,17 @@ static inline void updateGrabbedSlider(struct CSSCursorData* cursor,
+ /// Advances the door's team colour when the cursor clicks its team box.
+ static inline void cycleTeam(struct CSSCursorData* cursor, CSSDoor* dp, s32 di)
+ {
+-    f32 cx5 = cursor->xC;
+-    if (cx5 > dp->teambtn_left && cx5 < dp->teambtn_right) {
+-        f32 cy5 = cursor->x10;
+-        if (cy5 < -0.9999999046325683 && cy5 > -5.800000095367432) {
+-            cursor->x10 = -3.4f;
+-            dp->team = (u8) ((dp->team + 1) % 3);
+-            mnCharSel_804D6CB0->vs.start.players[di].team = dp->team;
+-            mnCharSel_8025DB34((u8) di);
+-            sfxMove();
++    {
++        f32 cx5 = cursor->xC;
++        if (cx5 > dp->teambtn_left && cx5 < dp->teambtn_right) {
++            f32 cy5 = cursor->x10;
++            if (cy5 < -0.9999999046325683 && cy5 > -5.800000095367432) {
++                cursor->x10 = -3.4f;
++                dp->team = (u8) ((dp->team + 1) % 3);
++                mnCharSel_804D6CB0->vs.start.players[di].team = dp->team;
++                mnCharSel_8025DB34((u8) di);
++                sfxMove();
++            }
+         }
+     }
+ }
+@@ -2395,6 +3106,9 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
      f32 dy;
      int door;
  
@@ -181337,7 +181655,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      if (mnCharSel_804D6CB0->match_type == TRAINING_MODE) {
          n_doors = 2;
      } else {
-@@ -2402,6 +3099,12 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2402,6 +3116,12 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
      }
  
      if (mnCharSel_804D6CF6 == 0) {
@@ -181350,7 +181668,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          cursor->x8 = 0;
  
          if (mnCharSel_804D6CF5 == 1) {
-@@ -2430,25 +3133,36 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2430,25 +3150,36 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
              getStickDelta(port, &dx, &dy);
  
              if (HSD_PadCopyStatus[cursor->x4].err != 0) {
@@ -181392,7 +181710,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                              mnCharSel_803F0DFC.doors[cursor->x4].p_kind != 3 &&
                              mnCharSel_8025FDEC(cursor->x4) != 0)
                          {
-@@ -2456,9 +3170,17 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2456,9 +3187,17 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                          }
                      }
                      if (mnCharSel_803F0DFC.doors[cursor->x4].p_kind == 0) {
@@ -181410,7 +181728,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                          mnCharSel_804D6CB0->vs.start.players[cursor->x4]
                              .nametag = 0x78;
                          mnCharSel_803F0E8C[cursor->x4].data->use_tag = 0;
-@@ -2536,6 +3258,14 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2536,6 +3275,14 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                  if (-22.0f > cursor->x10) {
                      cursor->x10 = -22.0f;
                  }
@@ -181425,7 +181743,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                  if (26.0f < cursor->xC) {
                      cursor->xC = 26.0f;
                  }
-@@ -2544,6 +3274,31 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2544,6 +3291,31 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                  }
              }
          }
@@ -181457,7 +181775,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
          {
              u8 port = cursor->x4;
-@@ -2551,7 +3306,14 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2551,12 +3323,20 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
              if (tag->state == 0) {
                  if (cursor->x5 == 1) {
                      door = cursor->x6;
@@ -181473,7 +181791,14 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                      case 0:
                      case 1:
                      case 2:
-@@ -2565,7 +3327,7 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+                     case 3:
+-                        if (cursor->x10 < 0.2f) {
++                        if (cursor->x10 < 0.2f)
++                        {
+                             if ((s32) port != (s32) door ||
+                                 ((s32) port == (s32) door &&
+                                  mnCharSel_803F0DFC.doors[door].p_kind == 3))
+@@ -2565,7 +3345,7 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                  lbAudioAx_800237A8(0xB8, 0x7F, 0x40);
                              } else {
                                  mnCharSel_804A0BD0[door]->x5 = 0;
@@ -181482,7 +181807,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                  {
                                      s32 player_idx;
                                      if (mnCharSel_804D6CF5 == 1) {
-@@ -2586,7 +3348,15 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2586,7 +3366,15 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                              cursor->x5 = 2;
                          } else {
                              a_press = trigger & HSD_PAD_A;
@@ -181499,7 +181824,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                  struct CSSCharModel* m =
                                      mnCharSel_804A0BD0[door];
                                  if (m->xC < 6.0f && m->xC > -1.0f &&
-@@ -2594,14 +3364,14 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2594,14 +3382,14 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                       (m->x8 > 24.4f && m->x8 < 30.2f)))
                                  {
                                      s32 icon_count;
@@ -181516,7 +181841,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                          mnCharSel_8025FB50(door, 0);
                                          while (true) {
                                              mnCharSel_803F0DFC.doors[door]
-@@ -2617,6 +3387,10 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2617,6 +3405,10 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                                  break;
                                              }
                                          }
@@ -181527,7 +181852,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                          mnCharSel_8025DB34(door);
                                          cursor->x5 = 2;
                                          lbAudioAx_800237A8(0xB8, 0x7F, 0x40);
-@@ -2629,13 +3403,17 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2629,13 +3421,17 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                  struct CSSCharModel* m2 =
                                      mnCharSel_804A0BD0[door];
                                  s32 i;
@@ -181546,7 +181871,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                          mnCharSel_803F0DFC.doors[door]
                                              .sel_icon = (u8) i;
                                          mnCharSel_8025DB34(door);
-@@ -2652,6 +3430,14 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2652,6 +3448,14 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                              } else {
                                                  player_idx = door;
                                              }
@@ -181561,7 +181886,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                              mnCharSel_804D6CB0->vs.start
                                                  .players[player_idx]
                                                  .ckind =
-@@ -2661,12 +3447,12 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2661,12 +3465,12 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                                      .char_kind;
                                              if (mnCharSel_804D6CF5 == 1) {
                                                  lb_80011E24(
@@ -181578,7 +181903,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                              }
                                              HSD_ForeachAnim(sp98, JOBJ_TYPE,
                                                              TOBJ_MASK,
-@@ -2709,15 +3495,28 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2709,15 +3513,28 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                      }
                                  }
                                  mnCharSel_803F0DFC.doors[door].sel_icon_prev =
@@ -181610,7 +181935,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                          }
                                      } else {
                                          mnCharSel_CostumeChange((s32) door,
-@@ -2731,7 +3530,7 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2731,7 +3548,7 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                      case 5:
                      case 6:
                      case 7: {
@@ -181619,7 +181944,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                          updateGrabbedSlider(
                              cursor, &mnCharSel_803F0DFC.doors[slider_door],
                              slider_door, trigger, &sp98, &sp88, false);
-@@ -2740,7 +3539,7 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2740,7 +3557,7 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                      case 9:
                      case 0xA:
                      case 0xB: {
@@ -181628,7 +181953,23 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                          updateGrabbedSlider(
                              cursor, &mnCharSel_803F0DFC.doors[hc_door],
                              hc_door, trigger, &sp98, &sp88, true);
-@@ -2879,6 +3678,9 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2749,7 +3566,8 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+                     goto update_display;
+                 }
+ 
+-                if ((cursor->xC > 17.3f) && (cursor->x10 > 22.0f)) {
++                if ((cursor->xC > 17.3f) && (cursor->x10 > 22.0f))
++                {
+                     cursor->x8 = 1;
+                     if (trigger & HSD_PAD_A) {
+                         mnCharSel_804D6CF6 = 2;
+@@ -2875,10 +3693,14 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+ 
+                 if (mnCharSel_804D6CB0->match_type != 2) {
+                     f32 cx3 = cursor->xC;
+-                    if (cx3 > -17.0f && cx3 < 15.0f && cursor->x10 > 22.0f) {
++                    if (cx3 > -17.0f && cx3 < 15.0f && cursor->x10 > 22.0f)
++                    {
                          cursor->x8 = 1;
                          if (trigger & HSD_PAD_A) {
                              s32 loop_i;
@@ -181638,7 +181979,17 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                              mnCharSel_804D6CF6 = 3;
                              for (loop_i = 0; loop_i < (s32) mnCharSel_804D6CF5;
                                   loop_i++)
-@@ -2910,6 +3712,9 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2895,7 +3717,8 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+                     }
+                 }
+ 
+-                if (cursor->xC < -25.5f && cursor->x10 > 22.0f) {
++                if (cursor->xC < -25.5f && cursor->x10 > 22.0f)
++                {
+                     switch ((s32) mnCharSel_804D6CB0->match_type) {
+                     case VS_MELEE:
+                     case VS_CAMERA:
+@@ -2910,6 +3733,9 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                      case VS_SLOWMO:
                          cursor->x8 = 1;
                          if (trigger & HSD_PAD_A) {
@@ -181648,19 +181999,14 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                              sfxMove();
                              {
                                  u8* is_teams = &mnCharSel_804D6CB0->vs.start
-@@ -2999,9 +3804,23 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -2999,9 +3825,18 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                          /* Retail nudges both toggle-box
                                           * bounds outward by 1/10485760. */
                                          if (cy4 < 0.20000009536743146 &&
 -                                            cy4 > -4.600000095367432)
 +                                            cy4 > -4.600000095367432
 +#ifdef MU_NATIVE
-+                                            /* General Codes, "Fix A Button
-+                                             * Buffer When Exiting Name
-+                                             * Entry": not while the cursor
-+                                             * is in state 2. */
-+                                            && !(mu_general_codes() &&
-+                                                 cursor->x5 == 2)
++                                            && !(mu_general_codes() && cursor->x5 == 2)
 +#endif
 +                                        )
                                          {
@@ -181673,7 +182019,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                              {
                                                  u8 new_kind;
                                                  new_kind = mnCharSel_803F0DFC
-@@ -3019,9 +3838,19 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -3019,9 +3854,19 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                                          .p_kind = 3;
                                                      break;
                                                  case 4:
@@ -181693,18 +182039,17 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                                      {
                                                          mnCharSel_803F0DFC
                                                              .doors[door]
-@@ -3042,11 +3871,18 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -3042,11 +3887,18 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                              if (mnCharSel_803F0DFC.doors[door]
                                                      .p_kind == 1)
                                              {
--                                                mnCharSel_804D6CB0->vs.start
 +#ifdef MU_NATIVE
 +                                                /* General Codes, "Closing CSS
 +                                                 * Door Preserves Nametag". */
 +                                                if (!mu_general_codes())
 +#endif
 +                                                {
-+                                                mnCharSel_804D6CB0->vs.start
+                                                 mnCharSel_804D6CB0->vs.start
                                                      .players[door]
                                                      .nametag = 0x78;
                                                  mnCharSel_803F0E8C[door]
@@ -181713,25 +182058,147 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                                  if (mnCharSel_803F0DFC
                                                              .doors[door]
                                                              .selected_since_load ==
-@@ -3101,7 +3937,7 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
-                                                 cursor->x10 - (1.7f + sp88.y);
-                                             if ((dx * dx + dy * dy) < 5.0f) {
-                                                 cursor->x5 = 1;
+@@ -3078,38 +3930,40 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+                                         mnCharSel_803F0DFC.doors[door]
+                                                 .p_kind == 1)
+                                     {
+-                                        GameRules* rules2 =
+-                                            gmMainLib_GetGameRules();
+-                                        if (rules2->handicap != 0) {
+-                                            lb_80011E24(
+-                                                mnCharSel_804D6CC0, &sp98,
+-                                                mnCharSel_803F0DFC.doors[door]
+-                                                    .cpuslider2_joint,
+-                                                -1);
+-                                        } else {
+-                                            lb_80011E24(
+-                                                mnCharSel_804D6CC0, &sp98,
+-                                                mnCharSel_803F0DFC.doors[door]
+-                                                    .cpuslider_joint,
+-                                                -1);
+-                                        }
+-                                        lb_8000B1CC(sp98, NULL, (&sp88));
+                                         {
+-                                            f32 dx =
+-                                                cursor->xC - (-2.9f + sp88.x);
+-                                            f32 dy =
+-                                                cursor->x10 - (1.7f + sp88.y);
+-                                            if ((dx * dx + dy * dy) < 5.0f) {
+-                                                cursor->x5 = 1;
 -                                                cursor->x6 = (u8) (door + 4);
-+                                                cursor->x6 = (u8) (door + MU_CSS_DOORS);
-                                                 cursor->xC =
-                                                     (f32) (-2.9f + sp88.x);
-                                                 cursor->x10 =
-@@ -3145,7 +3981,7 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
-                                                     {
-                                                         cursor->x5 = 1;
-                                                         cursor->x6 =
+-                                                cursor->xC =
+-                                                    (f32) (-2.9f + sp88.x);
+-                                                cursor->x10 =
+-                                                    (f32) (1.7f + sp88.y);
+-                                                mnCharSel_803F0DFC.doors[door]
+-                                                    .is_hold_cpu_slider = 1;
+-                                                lbAudioAx_800237A8(0xB7, 0x7F,
+-                                                                   0x40);
++                                            GameRules* rules2 =
++                                                gmMainLib_GetGameRules();
++                                            if (rules2->handicap != 0) {
++                                                lb_80011E24(
++                                                    mnCharSel_804D6CC0, &sp98,
++                                                    mnCharSel_803F0DFC.doors[door]
++                                                        .cpuslider2_joint,
++                                                    -1);
++                                            } else {
++                                                lb_80011E24(
++                                                    mnCharSel_804D6CC0, &sp98,
++                                                    mnCharSel_803F0DFC.doors[door]
++                                                        .cpuslider_joint,
++                                                    -1);
++                                            }
++                                            lb_8000B1CC(sp98, NULL, (&sp88));
++                                            {
++                                                f32 dx =
++                                                    cursor->xC - (-2.9f + sp88.x);
++                                                f32 dy =
++                                                    cursor->x10 - (1.7f + sp88.y);
++                                                if ((dx * dx + dy * dy) < 5.0f) {
++                                                    cursor->x5 = 1;
++                                                    cursor->x6 = (u8) (door + MU_CSS_DOORS);
++                                                    cursor->xC =
++                                                        (f32) (-2.9f + sp88.x);
++                                                    cursor->x10 =
++                                                        (f32) (1.7f + sp88.y);
++                                                    mnCharSel_803F0DFC.doors[door]
++                                                        .is_hold_cpu_slider = 1;
++                                                    lbAudioAx_800237A8(0xB7, 0x7F,
++                                                                       0x40);
++                                                }
+                                             }
+                                         }
+                                     }
+@@ -3127,37 +3981,39 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+                                                 (pk == 1 ||
+                                                  door == (s32) cursor->x4))
+                                             {
+-                                                lb_80011E24(
+-                                                    mnCharSel_804D6CC0, &sp98,
+-                                                    mnCharSel_803F0DFC
+-                                                        .doors[door]
+-                                                        .cpuslider_joint,
+-                                                    -1);
+-                                                lb_8000B1CC(sp98, NULL,
+-                                                            (&sp88));
+                                                 {
+-                                                    f32 hdx = cursor->xC -
+-                                                              (-2.9f + sp88.x);
+-                                                    f32 hdy = cursor->x10 -
+-                                                              (1.7f + sp88.y);
+-                                                    if ((hdx * hdx +
+-                                                         hdy * hdy) < 5.0f)
+-                                                    {
+-                                                        cursor->x5 = 1;
+-                                                        cursor->x6 =
 -                                                            (u8) (door + 8);
-+                                                            (u8) (door + 2 * MU_CSS_DOORS);
-                                                         cursor->xC =
-                                                             (f32) (-2.9f +
-                                                                    sp88.x);
-@@ -3186,6 +4022,10 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+-                                                        cursor->xC =
+-                                                            (f32) (-2.9f +
+-                                                                   sp88.x);
+-                                                        cursor->x10 =
+-                                                            (f32) (1.7f +
+-                                                                   sp88.y);
++                                                    lb_80011E24(
++                                                        mnCharSel_804D6CC0, &sp98,
+                                                         mnCharSel_803F0DFC
+                                                             .doors[door]
+-                                                            .is_hold_handicap_slider =
+-                                                            1;
+-                                                        lbAudioAx_800237A8(
+-                                                            0xB7, 0x7F, 0x40);
++                                                            .cpuslider_joint,
++                                                        -1);
++                                                    lb_8000B1CC(sp98, NULL,
++                                                                (&sp88));
++                                                    {
++                                                        f32 hdx = cursor->xC -
++                                                                  (-2.9f + sp88.x);
++                                                        f32 hdy = cursor->x10 -
++                                                                  (1.7f + sp88.y);
++                                                        if ((hdx * hdx +
++                                                             hdy * hdy) < 5.0f)
++                                                        {
++                                                            cursor->x5 = 1;
++                                                            cursor->x6 =
++                                                                (u8) (door + 2 * MU_CSS_DOORS);
++                                                            cursor->xC =
++                                                                (f32) (-2.9f +
++                                                                       sp88.x);
++                                                            cursor->x10 =
++                                                                (f32) (1.7f +
++                                                                       sp88.y);
++                                                            mnCharSel_803F0DFC
++                                                                .doors[door]
++                                                                .is_hold_handicap_slider =
++                                                                1;
++                                                            lbAudioAx_800237A8(
++                                                                0xB7, 0x7F, 0x40);
++                                                        }
+                                                     }
+                                                 }
+                                             }
+@@ -3186,34 +4042,36 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                          -1);
                                  }
                                  lb_8000B1CC(sp98, NULL, (&sp88));
@@ -181741,8 +182208,65 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 +#endif
                                  {
                                      if (cursor->xC > (sp88.x - 4.7f) &&
-                                         cursor->xC < (5.2f + sp88.x))
-@@ -3232,7 +4072,7 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+-                                        cursor->xC < (5.2f + sp88.x))
++                                        cursor->xC < (5.2f + sp88.x) &&
++                                        cursor->x10 < (2.0f + sp88.y) &&
++                                        cursor->x10 > (sp88.y - 1.0f))
+                                     {
+-                                        if (cursor->x10 < (2.0f + sp88.y) &&
+-                                            cursor->x10 > (sp88.y - 1.0f))
+-                                        {
+-                                            if (mnCharSel_804D6CF5 == 1) {
+-                                                lb_80011E24(
+-                                                    mnCharSel_804D6CC0, &sp74,
+-                                                    mnCharSel_803F0EBC
+-                                                        .name_list_joint,
+-                                                    -1);
+-                                            } else {
+-                                                lb_80011E24(
+-                                                    mnCharSel_804D6CC0, &sp74,
+-                                                    mnCharSel_803F0E8C
+-                                                        [cursor->x4]
+-                                                            .list_joint,
+-                                                    -1);
+-                                            }
+-                                            lb_8000B1CC(sp74, NULL, (&sp88));
+-                                            cursor->xC = sp88.x;
+-                                            cursor->x10 =
+-                                                (f32) (sp88.y - 5.0f);
+-                                            mnCharSel_803F0E8C[cursor->x4]
+-                                                .data->state = 1;
++                                        if (mnCharSel_804D6CF5 == 1) {
++                                            lb_80011E24(
++                                                mnCharSel_804D6CC0, &sp74,
++                                                mnCharSel_803F0EBC
++                                                    .name_list_joint,
++                                                -1);
++                                        } else {
++                                            lb_80011E24(
++                                                mnCharSel_804D6CC0, &sp74,
++                                                mnCharSel_803F0E8C
++                                                    [cursor->x4]
++                                                        .list_joint,
++                                                -1);
+                                         }
++                                        lb_8000B1CC(sp74, NULL, (&sp88));
++                                        cursor->xC = sp88.x;
++                                        cursor->x10 =
++                                            (f32) (sp88.y - 5.0f);
++                                        mnCharSel_803F0E8C[cursor->x4]
++                                            .data->state = 1;
+                                     }
+                                 }
+                             }
+@@ -3227,12 +4085,13 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+                                  ci++)
+                             {
+                                 f32 cy7 = cursor->x10;
+-                                if (!(cy7 < 0.2f) && !(cy7 > 22.0f)) {
++                                if (!(cy7 < 0.2f) && !(cy7 > 22.0f))
++                                {
+                                     u8 pk2 =
                                          mnCharSel_803F0DFC.doors[ci].p_kind;
                                      if (pk2 != 3 &&
                                          mnCharSel_803F0DFC.doors[ci].sel_icon <
@@ -181751,7 +182275,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                          (pk2 != 0 || (s32) cursor->x4 == ci))
                                      {
                                          struct CSSCharModel* mc =
-@@ -3252,7 +4092,14 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -3252,7 +4111,14 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                  }
                              }
  
@@ -181767,7 +182291,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                  u8 cport4 = cursor->x4;
                                  s32 closest_door = (u8) closest;
                                  mnCharSel_804A0BD0[(u8) closest]->x5 =
-@@ -3273,12 +4120,17 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -3273,15 +4139,21 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                             -2.0f);
                              }
                          }
@@ -181786,8 +182310,21 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 +                                (u32) CSS_NONE)
                          {
                              f32 cy8 = cursor->x10;
-                             if (cy8 > 0.2f && cy8 < 22.0f) {
-@@ -3306,7 +4158,18 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+-                            if (cy8 > 0.2f && cy8 < 22.0f) {
++                            if (cy8 > 0.2f && cy8 < 22.0f)
++                            {
+                                 if (mnCharSel_804A0BD0[cursor->x4]->x5 == 0) {
+                                     mnCharSel_804A0BD0[cport5]->x5 =
+                                         (u8) (cport5 + 1);
+@@ -3300,13 +4172,25 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+ 
+                     {
+                         f32 cy9 = cursor->x10;
+-                        if (cy9 > 0.2f && cy9 < 22.0f) {
++                        if (cy9 > 0.2f && cy9 < 22.0f)
++                        {
+                             u8 cport6 = cursor->x4;
+                             if (cport6 != 3 ||
                                  mnCharSel_804D6CB0->match_type != 1)
                              {
                                  if (mnCharSel_803F0DFC.doors[cport6].p_kind ==
@@ -181807,7 +182344,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                  {
                                      mnCharSel_803F0DFC.doors[cport6].p_kind =
                                          0;
-@@ -3320,7 +4183,7 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -3320,7 +4204,7 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
                                  {
                                      u8 cport7 = cursor->x4;
                                      if (mnCharSel_803F0DFC.doors[cport7]
@@ -181816,7 +182353,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                                      {
                                          mnCharSel_804A0BD0[cport7]->x5 =
                                              (u8) (next_port = cport7 + 1);
-@@ -3362,6 +4225,18 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
+@@ -3362,6 +4246,18 @@ void mnCharSel_CursorThink(HSD_GObj* gobj)
  
  update_display:
      updateCursorDisplay(jobj, cursor, &state_jobj, &color_jobj);
@@ -181835,7 +182372,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  }
  static inline int getDoorCount(CSSData* css)
  {
-@@ -3408,7 +4283,7 @@ void fn_80262648(HSD_GObj* gobj)
+@@ -3408,7 +4304,7 @@ void fn_80262648(HSD_GObj* gobj)
          u8 door = model->x4;
  
          if ((p_kind = mnCharSel_803F0DFC.doors[door].p_kind) == 3 ||
@@ -181844,7 +182381,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          {
              HSD_JObjSetFlagsAll(jobj, JOBJ_HIDDEN);
              return;
-@@ -3435,6 +4310,12 @@ void fn_80262648(HSD_GObj* gobj)
+@@ -3435,6 +4331,12 @@ void fn_80262648(HSD_GObj* gobj)
                  mnCharSel_804D50E0[mnCharSel_803F0DFC.doors[door].team];
          }
      }
@@ -181857,7 +182394,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
      HSD_JObjClearFlagsAll(jobj, JOBJ_HIDDEN);
      model->x7 = (u8) (model->x7 + 1);
-@@ -3446,7 +4327,12 @@ void fn_80262648(HSD_GObj* gobj)
+@@ -3446,7 +4348,12 @@ void fn_80262648(HSD_GObj* gobj)
                  if (mnCharSel_804D6CF5 == 1) {
                      animateCharModel(jobj, (f32) (mnCharSel_804D6CF0 * 4));
                  } else {
@@ -181870,7 +182407,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                  }
              } else {
                  animateCharModel(jobj, 16.0f);
-@@ -3474,7 +4360,7 @@ void fn_80262648(HSD_GObj* gobj)
+@@ -3474,7 +4381,7 @@ void fn_80262648(HSD_GObj* gobj)
  
                  for (j = 0; j < (s32) n_doors; j++) {
                      if (j != (s32) model->x4 && (*bdp)->x5 == 0 &&
@@ -181879,7 +182416,48 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                      {
                          f32 dx;
                          f32 dy;
-@@ -3624,6 +4510,7 @@ void fn_80262F44(HSD_GObj* gobj)
+@@ -3511,10 +4418,12 @@ void fn_80262648(HSD_GObj* gobj)
+ 
+                 {
+                     f32 x;
++                    f32 margin_x = 1.5f;
++                    f32 margin_y = 1.5f;
+ 
+                     x = model->x8;
+                     if (x <
+-                        1.5f +
++                        margin_x +
+                             icons[mnCharSel_803F0DFC.doors[model->x4].sel_icon]
+                                 .bound_l)
+                     {
+@@ -3533,7 +4442,7 @@ void fn_80262648(HSD_GObj* gobj)
+                     x = model->x8;
+                     if (x > icons[mnCharSel_803F0DFC.doors[model->x4].sel_icon]
+                                     .bound_r -
+-                                1.5f)
++                                margin_x)
+                     {
+                         model->x8 = x - 0.02f;
+                         if (model->x8 >
+@@ -3550,7 +4459,7 @@ void fn_80262648(HSD_GObj* gobj)
+                     x = model->xC;
+                     if (x > icons[mnCharSel_803F0DFC.doors[model->x4].sel_icon]
+                                     .bound_u -
+-                                1.5f)
++                                margin_y)
+                     {
+                         model->xC = x - 0.02f;
+                         if (model->xC >
+@@ -3566,7 +4475,7 @@ void fn_80262648(HSD_GObj* gobj)
+ 
+                     x = model->xC;
+                     if (x <
+-                        1.5f +
++                        margin_y +
+                             icons[mnCharSel_803F0DFC.doors[model->x4].sel_icon]
+                                 .bound_d)
+                     {
+@@ -3624,6 +4533,7 @@ void fn_80262F44(HSD_GObj* gobj)
  {
      HSD_JObj* jobj = GET_JOBJ(gobj);
      int i;
@@ -181887,7 +182465,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      PAD_STACK(0x8);
  
      if (mnCharSel_804D6CB0->match_type == VS_CAMERA) {
-@@ -3640,7 +4527,7 @@ void fn_80262F44(HSD_GObj* gobj)
+@@ -3640,7 +4550,7 @@ void fn_80262F44(HSD_GObj* gobj)
  
      if (mnCharSel_804D6CF5 == 1) {
          if (mnCharSel_804A0BC0[0]->x5 == 1 ||
@@ -181896,7 +182474,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          {
              mnCharSel_804D6CF7 = 0;
          } else {
-@@ -3648,18 +4535,23 @@ void fn_80262F44(HSD_GObj* gobj)
+@@ -3648,18 +4558,23 @@ void fn_80262F44(HSD_GObj* gobj)
          }
          HSD_JObjSetFlagsAll(jobj, JOBJ_HIDDEN);
      } else {
@@ -181922,7 +182500,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              if (mnCharSel_804D6CB0->vs.start.rules.is_teams == 1) {
                  for (i = 0; i < (s32) (mnCharSel_804D6CF5 - 1); i++) {
                      s32 j;
-@@ -3721,6 +4613,41 @@ void fn_80262F44(HSD_GObj* gobj)
+@@ -3721,6 +4636,41 @@ void fn_80262F44(HSD_GObj* gobj)
              }
          }
  
@@ -181964,7 +182542,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          if (mnCharSel_804D6CF2 == 0 && (trigger & HSD_PAD_START)) {
              if (mnCharSel_804D6CF7 != 0) {
                  mnCharSel_804D6CF6 = 1;
-@@ -3750,12 +4677,23 @@ void fn_80262F44(HSD_GObj* gobj)
+@@ -3750,12 +4700,23 @@ void fn_80262F44(HSD_GObj* gobj)
              }
          }
      }
@@ -181989,7 +182567,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          HSD_JObjReqAnimAll(jobj, 0.0F);
      }
      HSD_JObjAnimAll(jobj);
-@@ -3820,6 +4758,12 @@ void fn_802633B0(HSD_GObj* gobj)
+@@ -3820,6 +4781,12 @@ void fn_802633B0(HSD_GObj* gobj)
      } else {
          num_entries = num_entries - 7;
      }
@@ -182002,7 +182580,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
      if (mnCharSel_804D6CF5 == 1) {
          lb_80011E24(mnCharSel_804D6CC0, &list_jobj, mnCharSel_803F0EBC.xc4,
-@@ -3834,9 +4778,9 @@ void fn_802633B0(HSD_GObj* gobj)
+@@ -3834,9 +4801,9 @@ void fn_802633B0(HSD_GObj* gobj)
      switch ((s32) tag->state) {
      case 1:
          mnCharSel_8025D1C4((s32) tag->port, 1);
@@ -182014,7 +182592,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              {
                  HSD_SisLib_803A70A0(tag->name_ls, 0,
                                      (char*) mnCharSel_803F0A48.gnw_name);
-@@ -3939,13 +4883,25 @@ void fn_802633B0(HSD_GObj* gobj)
+@@ -3939,13 +4906,25 @@ void fn_802633B0(HSD_GObj* gobj)
          }
  
          HSD_SisLib_803A746C(tag->name_ls, 0, 0.0f, tag->x8);
@@ -182040,7 +182618,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              for (j = 0; j < 9; j++) {
                  row_idx = j - page_off;
                  if (row_idx < 0) {
-@@ -3977,6 +4933,10 @@ void fn_802633B0(HSD_GObj* gobj)
+@@ -3977,6 +4956,10 @@ void fn_802633B0(HSD_GObj* gobj)
          }
  
          if (trigger & HSD_PAD_A) {
@@ -182051,7 +182629,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              if (mnCharSel_804D6CF5 == 1) {
                  lb_80011E24(mnCharSel_804D6CC0, &list_origin_jobj,
                              mnCharSel_803F0EBC.name_list_joint, -1);
-@@ -3992,11 +4952,18 @@ void fn_802633B0(HSD_GObj* gobj)
+@@ -3992,11 +4975,18 @@ void fn_802633B0(HSD_GObj* gobj)
  
              if ((s32) cursor_row == 0) {
                  if (lbLang_IsSavedLanguageUS() != 0 &&
@@ -182071,7 +182649,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                      HSD_SisLib_803A70A0(
                          tag->text, 0,
                          (char*) gm_80160980(
-@@ -4004,7 +4971,7 @@ void fn_802633B0(HSD_GObj* gobj)
+@@ -4004,7 +4994,7 @@ void fn_802633B0(HSD_GObj* gobj)
                                  .char_kind));
                  }
                  tag->text->default_kerning = 1;
@@ -182080,7 +182658,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                      tag->text->hidden = 0;
                  } else {
                      tag->text->hidden = 1;
-@@ -4039,7 +5006,14 @@ void fn_802633B0(HSD_GObj* gobj)
+@@ -4039,7 +5029,14 @@ void fn_802633B0(HSD_GObj* gobj)
                  goto check_cancel;
              }
  
@@ -182095,7 +182673,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                  if (IsNameListFull() == 0) {
                      if (mnCharSel_804D6CF5 == 1) {
                          mnCharSel_804D6CF9 = mnCharSel_804D6CF0;
-@@ -4063,7 +5037,12 @@ void fn_802633B0(HSD_GObj* gobj)
+@@ -4063,7 +5060,12 @@ void fn_802633B0(HSD_GObj* gobj)
                  goto check_cancel;
              }
  
@@ -182108,7 +182686,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                  {
                      s32 p;
                      for (p = 0; p < (s32) mnCharSel_804D6CF5; p++) {
-@@ -4125,7 +5104,11 @@ void fn_802633B0(HSD_GObj* gobj)
+@@ -4125,7 +5127,11 @@ void fn_802633B0(HSD_GObj* gobj)
          HSD_ForeachAnim(list_jobj, JOBJ_TYPE, ALL_TYPE_MASK, HSD_AObjReqAnim,
                          AOBJ_ARG_AF, 20.0f);
          tag->name_ls->hidden = 1;
@@ -182120,7 +182698,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          {
              {
                  s32 hval;
-@@ -4178,6 +5161,40 @@ void fn_8026407C(HSD_GObj* gobj)
+@@ -4178,6 +5184,40 @@ void fn_8026407C(HSD_GObj* gobj)
      HSD_FogSet(GET_FOG(gobj));
  }
  
@@ -182161,7 +182739,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  static const GXColor mnCharSel_804DC580 = { 255, 255, 0, 255 };
  static const GXColor mnCharSel_804DC584 = { 20, 80, 160, 255 };
  static const GXColor mnCharSel_804DC588 = { 60, 140, 80, 255 };
-@@ -4185,6 +5202,750 @@ static const GXColor mnCharSel_804DC58C = { 160, 160, 0, 255 };
+@@ -4185,6 +5225,1032 @@ static const GXColor mnCharSel_804DC58C = { 160, 160, 0, 255 };
  static const GXColor mnCharSel_804DC590 = { 180, 80, 0, 255 };
  static const GXColor mnCharSel_804DC594 = { 220, 0, 0, 255 };
  
@@ -182310,6 +182888,288 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 +#endif
 +        names[i] = mu_hp_ckind_name(fighter, 1);
 +        if (names[i] == NULL && fighter <= ChKind_Popo) names[i] = lbl_803D4FDC[fighter];
++    }
++    {
++        unsigned int unlocked_mask = 0;
++        int is_mex = (mu_mex_active() || icons != icons_retail) ? 1 : 0;
++        int css_fallback = is_mex || mu_lobby_css() || mu_ranked_rank_animating()
++#if MU_SQUAD
++            || gmSquad_OnlineChosen() || gmSquad_LobbyChosen() || gmSquad_Any()
++#endif
++            ;
++        for (i = 0; i < 26; ++i) {
++            if (icons[i].state != 0) unlocked_mask |= (1u << i);
++        }
++        unlocked_mask |= (1u << 25); /* Slot 25 (Random ?) is always selectable in Redesigned CSS */
++        {
++            const int is_online = mu_slippi_css_online() ? 1 : 0;
++            const int online_mode = is_online ? (int) mu_slippi_state()->mode : 0;
++            const int is_teams = mnCharSel_804D6CB0 != NULL && mnCharSel_804D6CB0->vs.start.rules.is_teams ? 1 : 0;
++            const int match_type = mnCharSel_804D6CB0 != NULL ? (int) mnCharSel_804D6CB0->match_type : 0;
++            GameRules* gr = gmMainLib_GetGameRules();
++            const int mode = gr != NULL ? (int) gr->mode
++                                        : (mnCharSel_804D6CB0 != NULL ? (int) mnCharSel_804D6CB0->vs.start.rules.match_kind : 1);
++            const int stocks = gr != NULL ? (int) gr->stock_count : 4;
++            const int time_min = mnCharSel_804D6CB0 != NULL ? (int) (mnCharSel_804D6CB0->vs.start.rules.time_limit / 60) : 8;
++            int mode_kind = 0;
++            int hover_hdr = 0;
++            if (is_online) mode_kind = 8;
++            else if (gm_GetCurrentGameMode() == GM_TOURNAMENT) mode_kind = 10;
++            else if (match_type == TRAINING_MODE) mode_kind = 4;
++            else if (match_type == REG_CLASSIC) mode_kind = 1;
++            else if (match_type == REG_ADVENTURE) mode_kind = 2;
++            else if (match_type == REG_ALLSTAR) mode_kind = 3;
++            else if (match_type == EVENT_MATCH) mode_kind = 9;
++            else if (match_type == STADIUM_TARGET) mode_kind = 5;
++            else if (match_type == STADIUM_HOMERUN) mode_kind = 6;
++            else if (match_type >= STADIUM_MULTIMAN_10 && match_type <= STADIUM_CRUEL_MELEE) mode_kind = 7;
++
++            for (i = 0; i < (int) mnCharSel_804D6CF5 && i < 4; ++i) {
++                if (mnCharSel_804A0BC0[i] != NULL && mnCharSel_804A0BC0[i]->x5 == 0) {
++                    f32 cx = mnCharSel_804A0BC0[i]->xC;
++                    f32 cy = mnCharSel_804A0BC0[i]->x10;
++                    if (cy > 22.0f) {
++                        if (cx > 17.3f) { hover_hdr = 1; break; }
++                        if (cx > -17.0f && cx < 15.0f) { hover_hdr = 3; break; }
++                        if (cx < -25.5f) { hover_hdr = 2; break; }
++                    }
++                }
++            }
++
++            mu_rui_note_css_header(mnCharSel_804D6CF7 != 0, (int) mnCharSel_804D6CF7,
++                                   is_teams, match_type, mode, stocks, time_min,
++                                   coin_count, is_mex, css_fallback, is_online, online_mode,
++                                   mode_kind, hover_hdr, (int) mnCharSel_803F0EBC.cpu_level,
++                                   (int) data2.stocks, unlocked_mask);
++            {
++                int items_on = (mnCharSel_804D6CB0 != NULL &&
++                                mnCharSel_804D6CB0->vs.start.rules.item_freq >= 0) ? 1 : 0;
++                const char* btag = mu_ucf_enabled() ? "UCF 0.84" : "";
++                mu_rui_note_css_rules(items_on, btag);
++            }
++        }
++        mu_rui_sync_css_bounds(icons, 26, is_mex || css_fallback);
++        /* Publish read-only vanilla 9/9/7+Random icon rects, door rects, subzones & header rects. */
++        if (!is_mex) {
++            float icon_rects[26][4];
++            float door_rects[4][4];
++            float toggle_rects[4][4];
++            float team_rects[4][4];
++            float tag_rects[4][4];
++            float slider_rects[4][4];
++            float header_rects[3][4] = {
++                { -35.0f, -25.5f, 25.0f, 22.0f }, /* MU_RUI_CSS_HDR_RECT_MODE */
++                { -17.0f,  15.0f, 25.0f, 22.0f }, /* MU_RUI_CSS_HDR_RECT_RULES */
++                {  17.3f,  26.0f, 25.0f, 22.0f }  /* MU_RUI_CSS_HDR_RECT_BACK */
++            };
++            GameRules* gr_r = gmMainLib_GetGameRules();
++            int k;
++            for (k = 0; k < 25; ++k) {
++                icon_rects[k][0] = icons[k].bound_l;
++                icon_rects[k][1] = icons[k].bound_r;
++                icon_rects[k][2] = icons[k].bound_u;
++                icon_rects[k][3] = icons[k].bound_d;
++            }
++            /* Index 25: vanilla Random corner right of Roy on row 2 (mncharsel.c random corner hit). */
++            icon_rects[25][0] = 24.4f;
++            icon_rects[25][1] = 30.2f;
++            icon_rects[25][2] = 6.0f;
++            icon_rects[25][3] = -1.0f;
++
++            for (k = 0; k < 4; ++k) {
++                CSSDoor* dr = &mnCharSel_803F0DFC.doors[k];
++                HSD_JObj* tag_jobj = NULL;
++                HSD_JObj* sld_jobj = NULL;
++                Point3d pos;
++                door_rects[k][0] = dr->togglebtn_left;
++                door_rects[k][1] = dr->teambtn_right;
++                door_rects[k][2] = 0.2f;
++                door_rects[k][3] = -22.0f;
++
++                toggle_rects[k][0] = dr->togglebtn_left;
++                toggle_rects[k][1] = dr->togglebtn_right;
++                toggle_rects[k][2] = 0.2f;
++                toggle_rects[k][3] = -4.6f;
++
++                if (mu_slippi_css_teams() && k == 0) {
++                    team_rects[k][0] = -23.5f;
++                    team_rects[k][1] = -17.5f;
++                    team_rects[k][2] = -2.5f;
++                    team_rects[k][3] = -5.0f;
++                } else {
++                    team_rects[k][0] = dr->teambtn_left;
++                    team_rects[k][1] = dr->teambtn_right;
++                    team_rects[k][2] = -1.0f;
++                    team_rects[k][3] = -5.8f;
++                }
++
++                tag_rects[k][0] = dr->togglebtn_left;
++                tag_rects[k][1] = dr->teambtn_right;
++                tag_rects[k][2] = -17.0f;
++                tag_rects[k][3] = -21.0f;
++                if (mnCharSel_804D6CC0 != NULL) {
++                    if (mnCharSel_804D6CF5 == 1 && k == 0) {
++                        lb_80011E24(mnCharSel_804D6CC0, &tag_jobj, mnCharSel_803F0EBC.tag_box_joint, -1);
++                    } else {
++                        lb_80011E24(mnCharSel_804D6CC0, &tag_jobj, mnCharSel_803F0E8C[k].name_jointl, -1);
++                    }
++                    if (tag_jobj != NULL) {
++                        lb_8000B1CC(tag_jobj, NULL, &pos);
++                        tag_rects[k][0] = pos.x - 4.7f;
++                        tag_rects[k][1] = pos.x + 5.2f;
++                        tag_rects[k][2] = pos.y + 2.0f;
++                        tag_rects[k][3] = pos.y - 1.0f;
++                    }
++                }
++
++                slider_rects[k][0] = dr->togglebtn_left + 1.0f;
++                slider_rects[k][1] = dr->teambtn_right - 1.0f;
++                slider_rects[k][2] = -13.0f;
++                slider_rects[k][3] = -17.0f;
++                if (mnCharSel_804D6CC0 != NULL) {
++                    u8 sj = (gr_r != NULL && gr_r->handicap != 0) ? dr->cpuslider2_joint : dr->cpuslider_joint;
++                    lb_80011E24(mnCharSel_804D6CC0, &sld_jobj, sj, -1);
++                    if (sld_jobj != NULL) {
++                        lb_8000B1CC(sld_jobj, NULL, &pos);
++                        slider_rects[k][0] = pos.x - 2.9f;
++                        slider_rects[k][1] = pos.x - 2.9f + 10.0f;
++                        slider_rects[k][2] = pos.y + 3.7f;
++                        slider_rects[k][3] = pos.y - 0.3f;
++                    }
++                }
++            }
++            mu_rui_note_css_rects(icon_rects, door_rects, toggle_rects, team_rects,
++                                  tag_rects, slider_rects, header_rects);
++        }
++        for (i = 0; i < 4; ++i) {
++            CSSDoor* door = &mnCharSel_803F0DFC.doors[i];
++            int locked = i < coin_count && mnCharSel_804A0BD0[i] != NULL && mnCharSel_804A0BD0[i]->x5 == 0;
++            int holding = i < coin_count && mnCharSel_804A0BD0[i] != NULL && mnCharSel_804A0BD0[i]->x5 != 0;
++            float hx = (i < 4 && mnCharSel_804A0BC0[i] != NULL) ? mnCharSel_804A0BC0[i]->xC : 0.0f;
++            float hy = (i < 4 && mnCharSel_804A0BC0[i] != NULL) ? mnCharSel_804A0BC0[i]->x10 : 0.0f;
++            float px = (i < 4 && mnCharSel_804A0BD0[i] != NULL) ? mnCharSel_804A0BD0[i]->x8 : hx;
++            float py = (i < 4 && mnCharSel_804A0BD0[i] != NULL) ? mnCharSel_804A0BD0[i]->xC : hy;
++            int sel_icon = (int) door->sel_icon;
++            int fighter = -1;
++            int costume_count = 0;
++            int p_idx = (mnCharSel_804D6CF5 == 1 && i == 0) ? (int) (u8) mnCharSel_804D6CF0 : i;
++            int cpu_lvl = mnCharSel_804D6CB0 != NULL ? (int) mnCharSel_804D6CB0->vs.start.players[p_idx].cpu_level : 1;
++            int team = (mu_slippi_css_teams() && i == 0) ? (mu_slippi_css_team_idx() - 1) : (int) door->team;
++            GameRules* gr = gmMainLib_GetGameRules();
++            int hc_active = (door->is_hold_handicap_slider ||
++                             (gr != NULL && gr->handicap == 2 && door->p_kind != 3)) ? 1 : 0;
++            int hc_level = mnCharSel_804D6CB0 != NULL ? (int) mnCharSel_804D6CB0->vs.start.players[p_idx].handicap : 9;
++            const char* tag = NULL;
++            char tag_raw[9]; /* namedata is 8 bytes and need not end in a terminator */
++
++            if (door->p_kind == 3) {
++                sel_icon = -1;
++            } else if (holding && door->sel_icon_prev >= CSS_NONE) {
++                if (py < 6.0f && py > -1.0f &&
++                    ((px > -30.0f && px < -24.4f) || (px > 24.4f && px < 30.2f))) {
++                    sel_icon = 25;
++                } else {
++                    sel_icon = -1;
++                }
++            } else if (sel_icon >= CSS_NONE) {
++                sel_icon = -1;
++            }
++            if (sel_icon >= 0 && sel_icon < CSS_NONE) {
++                fighter = icons[sel_icon].char_kind;
++                costume_count = (int) gm_GetNumCostumesForCKind((u8) fighter);
++            }
++            if (mnCharSel_804D6CB0 != NULL && p_idx >= 0 && p_idx < 4) {
++                u8 tag_idx = mnCharSel_804D6CB0->vs.start.players[p_idx].nametag;
++                const char* name = tag_idx < 0x78 ? GetNameText(tag_idx) : NULL;
++                if (name != NULL) {
++                    int b;
++                    for (b = 0; b < 8; ++b) tag_raw[b] = name[b];
++                    tag_raw[8] = '\0';
++                    tag = tag_raw;
++                }
++            }
++            mu_rui_note_css_port(i, door->p_kind, sel_icon, fighter, door->costume, costume_count,
++                                 team, cpu_lvl, door->is_hold_cpu_slider ? 1 : 0,
++                                 hc_active, hc_level, locked, holding, hx, hy, px, py, tag);
++            {
++                int hover_icon = -1;
++                int connected = (p_idx >= 0 && p_idx < 4 && HSD_PadCopyStatus[p_idx].err == 0) ? 1 : 0;
++                int is_local = mu_slippi_css_online() ? (i == 0 ? 1 : 0) : (door->p_kind == 0 ? 1 : 0);
++                if (door->p_kind != 3 && !is_mex) {
++                    float tx = holding ? px : (hx + 2.7f);
++                    float ty = holding ? py : (hy - 2.0f);
++                    int k;
++                    for (k = 0; k < 25; ++k) {
++                        if (tx > icons[k].bound_l && tx < icons[k].bound_r &&
++                            ty < icons[k].bound_u && ty > icons[k].bound_d) {
++                            hover_icon = k;
++                            break;
++                        }
++                    }
++                    if (hover_icon < 0 && ty < 6.0f && ty > -1.0f &&
++                        ((tx > -30.0f && tx < -24.4f) || (tx > 24.4f && tx < 30.2f))) {
++                        hover_icon = 25;
++                    }
++                }
++                mu_rui_note_css_port_meta(i, hover_icon, is_local, connected);
++            }
++
++            /* Publish live CSSTagData nametag dropdown rows for Redesigned CSS. */
++            {
++                CSSTagData* td = mnCharSel_803F0E8C[i].data;
++                if (td != NULL && (td->state == 2 || td->state == 3) && mnCharSel_804A0BC0[i] != NULL) {
++                    HSD_JObj* origin_jobj = NULL;
++                    Point3d origin;
++                    int total_rows = (int) td->next_tag + 1;
++                    int scroll = (int) ((-td->x8) / 32.0f + 0.5f);
++                    int cursor_row = 0;
++                    int sel_in_win = 0;
++                    int vis_count = 0;
++                    int te_top = mu_te_general();
++                    const char* entries[8] = { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
++                    char names[8][9]; /* namedata is 8 bytes and need not end in a terminator */
++                    int k;
++
++                    if (scroll < 0) scroll = 0;
++                    if (mnCharSel_804D6CF5 == 1) {
++                        lb_80011E24(mnCharSel_804D6CC0, &origin_jobj, mnCharSel_803F0EBC.name_list_joint, -1);
++                    } else {
++                        lb_80011E24(mnCharSel_804D6CC0, &origin_jobj, mnCharSel_803F0E8C[i].list_joint, -1);
++                    }
++                    if (origin_jobj != NULL) {
++                        lb_8000B1CC(origin_jobj, NULL, &origin);
++                        cursor_row = (int) (0.5f * (0.8f + (origin.y - mnCharSel_804A0BC0[i]->x10)) - (td->x8 / 32.0f));
++                    }
++                    if (cursor_row < 0) cursor_row = 0;
++                    if (cursor_row >= total_rows) cursor_row = total_rows - 1;
++                    sel_in_win = cursor_row - scroll;
++                    if (sel_in_win < 0) sel_in_win = 0;
++                    if (sel_in_win > 7) sel_in_win = 7;
++
++                    for (k = 0; k < 8; ++k) {
++                        int r = scroll + k;
++                        if (r >= total_rows) break;
++                        if (r == 0) {
++                            entries[k] = "NO TAG";
++                        } else if (te_top ? (r == 1) : (r == (int) td->next_tag)) {
++                            entries[k] = "NAME ENTRY";
++                        } else {
++                            const char* name = GetNameText(te_top ? r - 2 : r - 1);
++                            if (name != NULL) {
++                                int b;
++                                for (b = 0; b < 8; ++b) names[k][b] = name[b];
++                                names[k][8] = '\0';
++                                entries[k] = names[k];
++                            }
++                        }
++                        vis_count++;
++                    }
++                    mu_rui_note_css_tag_dropdown(i, 1, sel_in_win, vis_count, scroll, entries);
++                } else {
++                    mu_rui_note_css_tag_dropdown(i, 0, 0, 0, 0, NULL);
++                }
++            }
++        }
 +    }
 +    mu_css_state_log(gm_GetCurrentGameMode(), gm_GetCurrentSceneIndex(), doors, names);
 +    mu_friends4_css_frame();
@@ -182912,7 +183772,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  s32 mnCharSel_802640A0(void)
  {
      HSD_JObj* sp108;
-@@ -4220,9 +5981,18 @@ s32 mnCharSel_802640A0(void)
+@@ -4220,9 +6286,18 @@ s32 mnCharSel_802640A0(void)
      u8 match_type = mnCharSel_804D6CB0->match_type;
  
      if (match_type != 0) {
@@ -182931,7 +183791,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          switch (gmMainLib_GetGameRules()->mode) {
          case 0:
              lbAudioAx_800237A8(0x7535, 0x7F, 0x40);
-@@ -4239,11 +6009,21 @@ s32 mnCharSel_802640A0(void)
+@@ -4239,11 +6314,21 @@ s32 mnCharSel_802640A0(void)
          }
      }
  
@@ -182953,7 +183813,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      mnCharSel_804D6CF3 = 0;
      {
          u8* mt_p = &mnCharSel_804D6CB0->match_type;
-@@ -4255,6 +6035,27 @@ s32 mnCharSel_802640A0(void)
+@@ -4255,6 +6340,27 @@ s32 mnCharSel_802640A0(void)
              mnCharSel_804D6CF5 = 4;
              num_players = 4;
          }
@@ -182981,7 +183841,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          if (*mt_p == TRAINING_MODE) {
              num_players = 2;
          }
-@@ -4272,25 +6073,34 @@ s32 mnCharSel_802640A0(void)
+@@ -4272,25 +6378,34 @@ s32 mnCharSel_802640A0(void)
      if ((u8) mnCharSel_804D6CF4 != 0) {
          mnCharSel_804D6CF4 = 0;
          for (i = 0; i < num_players; i++) {
@@ -183020,7 +183880,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          HSD_LObjSetNext(lobj0, lobj1);
          HSD_GObjObject_80390A70(gobj, HSD_GObj_LightKind, lobj0);
      }
-@@ -4298,48 +6108,152 @@ s32 mnCharSel_802640A0(void)
+@@ -4298,48 +6413,152 @@ s32 mnCharSel_802640A0(void)
  
      gobj = GObj_Create(0xE, 2, 0);
      {
@@ -183186,7 +184046,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          row_a = 2;
          row_b = 0x13;
      } else {
-@@ -4363,8 +6277,12 @@ s32 mnCharSel_802640A0(void)
+@@ -4363,8 +6582,12 @@ s32 mnCharSel_802640A0(void)
      icons[row_b].bound_u = ICONROWHT_TOP_TOP;
      icons[row_b].bound_d = ICONROWHT_MID_TOP;
  
@@ -183200,7 +184060,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          icons[icon].anim_timer = 0;
          if (mnCharSel_804D6CF5 == 1) {
              lb_80011E24(mnCharSel_804D6CC0, &sp108, icons[icon].joint_id_1p,
-@@ -4404,21 +6322,24 @@ s32 mnCharSel_802640A0(void)
+@@ -4404,21 +6627,24 @@ s32 mnCharSel_802640A0(void)
              break;
          }
      }
@@ -183229,7 +184089,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              HSD_JObjReqAnimAll(mnCharSel_804D6CC8, 0.0f);
              HSD_ForeachAnim(mnCharSel_804D6CC8, JOBJ_TYPE, ALL_TYPE_MASK,
                              HSD_AObjStopAnim, AOBJ_ARG_AOV, 0, 0);
-@@ -4428,22 +6349,31 @@ s32 mnCharSel_802640A0(void)
+@@ -4428,22 +6654,31 @@ s32 mnCharSel_802640A0(void)
      if (mnCharSel_804D6CB0->match_type == 0x17) {
          u8 ck;
          gobj = GObj_Create(4, 5, 0x80);
@@ -183266,7 +184126,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              } while (icons[i].state == 0);
              char_kinds = &icons[0].char_kind;
              icon_off = getIconOffset(i);
-@@ -4457,14 +6387,14 @@ s32 mnCharSel_802640A0(void)
+@@ -4457,14 +6692,14 @@ s32 mnCharSel_802640A0(void)
  
      if (mnCharSel_804D6CB0->match_type == 1) {
          gobj = GObj_Create(4, 5, 0x80);
@@ -183285,7 +184145,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          HSD_JObjReqAnimAll(mnCharSel_804D6CCC, 0.0f);
      }
  
-@@ -4472,19 +6402,22 @@ s32 mnCharSel_802640A0(void)
+@@ -4472,19 +6707,22 @@ s32 mnCharSel_802640A0(void)
          HSD_GObj* cursor_gobj;
          struct CSSCursorData* cursor;
          cursor_gobj = GObj_Create(4, 5, 0x80);
@@ -183312,7 +184172,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          mnCharSel_804A0BC0[i] = cursor;
          cursor->gobj = cursor_gobj;
          cursor->x4 = i;
-@@ -4493,14 +6426,19 @@ s32 mnCharSel_802640A0(void)
+@@ -4493,14 +6731,19 @@ s32 mnCharSel_802640A0(void)
          cursor->x7 = 0;
          cursor->x6 = 0;
          cursor->x5 = 2;
@@ -183334,7 +184194,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              {
                  int player;
                  struct CSSCharModel* model = HSD_MemAlloc(sizeof(*model));
-@@ -4508,15 +6446,21 @@ s32 mnCharSel_802640A0(void)
+@@ -4508,15 +6751,21 @@ s32 mnCharSel_802640A0(void)
                  GObj_InitUserData(model_gobj, 4, HSD_Free, model);
                  GObj_SetupGXLink(model_gobj, HSD_GObj_JObjCallback, 2, 0x80);
                  HSD_GObj_SetupProc(model_gobj, fn_80262648, 2);
@@ -183359,7 +184219,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                  mnCharSel_804A0BD0[slot] = model;
                  model->gobj = model_gobj;
                  model->x4 = i;
-@@ -4532,17 +6476,34 @@ s32 mnCharSel_802640A0(void)
+@@ -4532,17 +6781,34 @@ s32 mnCharSel_802640A0(void)
                  } else {
                      player = i;
                  }
@@ -183396,7 +184256,17 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
                      u8* slot_type;
                      mnCharSel_804D6CB0->vs.start.players[player].ckind =
                          CKind_Playable_Count;
-@@ -4647,9 +6608,25 @@ s32 mnCharSel_802640A0(void)
+@@ -4553,6 +6819,9 @@ s32 mnCharSel_802640A0(void)
+                     }
+                 }
+                 mnCharSel_803F0DFC.doors[slot].sel_icon = found;
++#ifdef MU_NATIVE
++                mu_rui_sync_css_bounds(icons, 26, (mu_mex_active() || icons != icons_retail) ? 1 : 0);
++#endif
+                 model->x8 = model->x10 = 3.4f + icons[found].bound_l;
+                 model->xC = model->x14 = -3.0f + icons[found].bound_u;
+             }
+@@ -4647,9 +6916,25 @@ s32 mnCharSel_802640A0(void)
              text = td->text;
              text->box_size_x = 160.0f;
              text->box_size_y = 32.0f;
@@ -183423,7 +184293,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          if (mnCharSel_804D6CF5 == 1) {
              lb_80011E24(mnCharSel_804D6CC0, &sp108,
                          mnCharSel_803F0EBC.name_list_joint, -1);
-@@ -4661,6 +6638,10 @@ s32 mnCharSel_802640A0(void)
+@@ -4661,6 +6946,10 @@ s32 mnCharSel_802640A0(void)
              }
          }
          lb_8000B1CC(sp108, NULL, &spEC);
@@ -183434,7 +184304,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          td->name_ls = HSD_SisLib_803A6754(0, ctx);
          td->name_ls->default_fitting = 1;
          text = td->name_ls;
-@@ -4697,6 +6678,9 @@ s32 mnCharSel_802640A0(void)
+@@ -4697,6 +6986,9 @@ s32 mnCharSel_802640A0(void)
              HSD_SisLib_803A6B98(td->name_ls, 10.0f, 0.0f,
                                  "\x81\x45\x81\x45\x81\x45\x81\x45");
          }
@@ -183444,7 +184314,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          for (found = 0; found < 0x78; found++) {
              if (GetNameText((u8) found) == NULL) {
                  break;
-@@ -4745,10 +6729,14 @@ s32 mnCharSel_802640A0(void)
+@@ -4745,10 +7037,14 @@ s32 mnCharSel_802640A0(void)
                  mnCharSel_804D6CF8 - 1;
              mnCharSel_804D6CF8 = td->next_tag;
          }
@@ -183459,7 +184329,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              td->use_tag = 1;
              HSD_SisLib_803A70A0(
                  td->text, 0,
-@@ -5156,6 +7144,33 @@ s32 mnCharSel_802640A0(void)
+@@ -5156,6 +7452,33 @@ s32 mnCharSel_802640A0(void)
          u8 mt;
          s32 clear;
          mnCharSel_803F0EBC.scroll_flag = 0;
@@ -183493,7 +184363,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          text =
              HSD_SisLib_803A5ACC(0, ctx, -12.0f, -23.3f, 0.0f, 450.0f, 32.0f);
          text->default_alignment = 1;
-@@ -5164,6 +7179,13 @@ s32 mnCharSel_802640A0(void)
+@@ -5164,6 +7487,13 @@ s32 mnCharSel_802640A0(void)
          text->font_size.x = 0.07f;
          text->font_size.y = 0.07f;
          HSD_SisLib_803A6368(text, 0x4A);
@@ -183507,7 +184377,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          mnCharSel_8025BD30();
          mt = mnCharSel_804D6CB0->match_type;
          if ((s32) mt < 3) {
-@@ -5190,6 +7212,26 @@ s32 mnCharSel_802640A0(void)
+@@ -5190,6 +7520,26 @@ s32 mnCharSel_802640A0(void)
                  text->font_size.x = 0.07f;
                  text->font_size.y = 0.07f;
                  mnCharSel_8025D1C4(i, 0);
@@ -183534,7 +184404,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              }
          } else {
              for (i = 0; i < (s32) mnCharSel_804D6CF5; i++) {
-@@ -5203,13 +7245,13 @@ s32 mnCharSel_802640A0(void)
+@@ -5203,13 +7553,13 @@ s32 mnCharSel_802640A0(void)
      (void) ((u8*) text)[num_players];
      (void) icons[num_players];
      gobj = GObj_Create(4, 5, 0x80);
@@ -183552,7 +184422,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      HSD_JObjReqAnimAll(jobj, 0.0f);
      HSD_ForeachAnim(jobj, JOBJ_TYPE, ALL_TYPE_MASK, HSD_AObjStopAnim,
                      AOBJ_ARG_AOV, 0, 0);
-@@ -5296,6 +7338,12 @@ s32 mnCharSel_802640A0(void)
+@@ -5296,6 +7646,12 @@ s32 mnCharSel_802640A0(void)
          }
      }
  
@@ -183565,7 +184435,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      mnCharSel_8025EE8C(mnCharSel_804D6CB0->match_type);
      PAD_STACK(0x20);
      return lbAudioAx_80023F28(gmMainLib_8015ECB0());
-@@ -5305,9 +7353,22 @@ void mnCharSel_Scene_OnEnter(void* arg0)
+@@ -5305,9 +7661,22 @@ void mnCharSel_Scene_OnEnter(void* arg0)
  {
      PAD_STACK(8);
  
@@ -183588,7 +184458,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
      mnCharSel_804D6CF0 = mnCharSel_804D6CB0->unk_0x0 - 1;
  
-@@ -5341,6 +7402,24 @@ void mnCharSel_Scene_OnEnter(void* arg0)
+@@ -5341,6 +7710,24 @@ void mnCharSel_Scene_OnEnter(void* arg0)
      css_data_table = HSD_ArchiveGetPublicAddress(mnCharSel_804D6CD0,
                                                   "MnSelectChrDataTable");
      css_models = &css_data_table->models;
@@ -183613,7 +184483,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      if (lbLang_IsSavedLanguageJP() != 0) {
          HSD_SisLib_803A62A0(0, "SdSlChr.dat", "SIS_SelCharData");
      } else {
-@@ -5348,10 +7427,26 @@ void mnCharSel_Scene_OnEnter(void* arg0)
+@@ -5348,10 +7735,27 @@ void mnCharSel_Scene_OnEnter(void* arg0)
      }
      mnCharSel_804D6CF4 = 0;
      mnCharSel_802640A0();
@@ -183623,6 +184493,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 +    mu_ranked_rank_enter();
 +    mu_ranked_reveal_enter();
 +    mu_css_state_frame();
++    mu_live3d_css_enter();
 +#endif
  }
  
@@ -183640,7 +184511,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      int num_slots;
      u8 slot_type;
      struct GameCache* cache;
-@@ -5359,6 +7454,20 @@ void mnCharSel_Scene_OnFrame(void)
+@@ -5359,6 +7763,36 @@ void mnCharSel_Scene_OnFrame(void)
  
      PAD_STACK(8);
  
@@ -183649,6 +184520,22 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 +    mu_doubles_css_frame();
 +#endif
 +    if (mu_friends_css_frames < 2) ++mu_friends_css_frames;
++    {
++        /* Display only: the doors as the preload cache below reads them (a placed coin on a
++         * fighter), for the live fighter in the door. Reads game state, writes none. Called before the
++         * join lock's return so the module sees the lock itself and stops (live-3d.md 5.10). */
++        int live_locked[4], live_kind[4], live_costume[4];
++        for (i = 0; i < 4; i++) {
++            slot_type = mnCharSel_804D6CB0->vs.start.players[i].slot_type;
++            live_kind[i] = mnCharSel_804D6CB0->vs.start.players[i].ckind;
++            live_costume[i] = mnCharSel_804D6CB0->vs.start.players[i].color;
++            live_locked[i] = mnCharSel_804D6CF5 != 1 && (slot_type == 0 || slot_type == 1) &&
++                             mnCharSel_804A0BD0[i] != NULL && mnCharSel_804A0BD0[i]->x5 == 0 &&
++                             mnCharSel_803F0DFC.doors[i].sel_icon < CSS_NONE &&
++                             icons[mnCharSel_803F0DFC.doors[i].sel_icon].char_kind == live_kind[i];
++        }
++        mu_live3d_css_frame(mnCharSel_804D6CF6 <= 1, live_locked, live_kind, live_costume);
++    }
 +    /* A room arrival locks before input/START can decide a scene change. */
 +    if (mu_css_join_locked()) { mnCharSel_804D6CF6 = 0; return; }
 +#if MU_SQUAD
@@ -183661,7 +184548,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      mnCharSel_804D6CEC += 1;
      if (mnCharSel_804D6CF6 <= 1) {
          cache = &lbDvd_GetPreloadCacheScene()->game_cache;
-@@ -5400,6 +7509,11 @@ void mnCharSel_Scene_OnFrame(void)
+@@ -5400,6 +7834,11 @@ void mnCharSel_Scene_OnFrame(void)
              } else {
                  num_slots = 4;
              }
@@ -183673,7 +184560,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
  
              for (i = 0; i < num_slots; i++) {
                  slot_type = mnCharSel_804D6CB0->vs.start.players[i].slot_type;
-@@ -5415,9 +7529,50 @@ void mnCharSel_Scene_OnFrame(void)
+@@ -5415,9 +7854,50 @@ void mnCharSel_Scene_OnFrame(void)
                  }
              }
          }
@@ -183725,7 +184612,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
          sfxBack();
          lb_800145F4();
          mn_8022F138(1, 8);
-@@ -5441,9 +7596,29 @@ void mnCharSel_Scene_OnFrame(void)
+@@ -5441,9 +7921,29 @@ void mnCharSel_Scene_OnFrame(void)
          }
          if (mnCharSel_804D6CF6 != 0) {
              gm_801A4B60();
@@ -183755,7 +184642,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
              sfxForward();
          }
          break;
-@@ -5466,16 +7641,41 @@ void mnCharSel_Scene_OnFrame(void)
+@@ -5466,16 +7966,45 @@ void mnCharSel_Scene_OnFrame(void)
          sfxForward();
          break;
      }
@@ -183766,7 +184653,11 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 +    mu_ranked_reveal_frame();
 +#endif
 +#ifdef MU_NATIVE
-+    mu_css_state_frame();
++    /* 5: Custom Rules or Name Entry is open over the select (case 3 and 4 above). The select still
++     * runs, but it does not report itself, so the Redesigned UI shows that screen (rui_rules_live). */
++    if (mnCharSel_804D6CF6 != 5) {
++        mu_css_state_frame();
++    }
 +#endif
  }
  
@@ -183797,7 +184688,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
      if (mnCharSel_804D6CD0 != NULL) {
          lbArchive_80016EFC(mnCharSel_804D6CD0);
          mnCharSel_804D6CD0 = NULL;
-@@ -5526,3 +7726,35 @@ void mnCharSel_Scene_OnExit(void* unused)
+@@ -5526,3 +8055,35 @@ void mnCharSel_Scene_OnExit(void* unused)
      lbAudioAx_8002702C(4, tmp);
      lbAudioAx_80027168();
  }
@@ -188169,7 +189060,7 @@ index a9841632c..9f22ab616 100644
      gobjproc =
          HSD_GObj_SetupProc(GObj_Create(0, 1, 0x80), mnLanguage_8024BFE0, 0);
 diff --git a/src/melee/mn/mnmain.c b/src/melee/mn/mnmain.c
-index dc6746eee..3a07df6c2 100644
+index dc6746eee..6b297e255 100644
 --- a/src/melee/mn/mnmain.c
 +++ b/src/melee/mn/mnmain.c
 @@ -1,4 +1,7 @@
@@ -188660,7 +189551,7 @@ index dc6746eee..3a07df6c2 100644
  {
      HSD_FogSet(gobj->hsd_obj);
  }
-@@ -1628,7 +1849,7 @@ void mn_8022BD8C(void)
+@@ -1628,13 +1849,16 @@ void mn_8022BD8C(void)
      mn_804D6BB0->gxlink_prios = 0x80;
  }
  
@@ -188669,7 +189560,41 @@ index dc6746eee..3a07df6c2 100644
  {
      HSD_Fog* fog = GET_FOG(mn_804D6BA8);
      if (HSD_CObjSetCurrent(GET_COBJ(gobj)) != 0) {
-@@ -1685,6 +1906,9 @@ void mn_8022BEDC(HSD_GObj* gobj)
+         HSD_SetEraseColor(fog->color.r, fog->color.g, fog->color.b,
+                           fog->color.a);
+         HSD_CObjEraseScreen(GET_COBJ(gobj), 1, 0, 1);
++#ifdef MU_NATIVE
++        if (!mu_rui_menus_active())
++#endif
+         HSD_GObj_80390ED0(gobj, 7);
+         HSD_CObjEndCurrent();
+     }
+@@ -1671,6 +1895,16 @@ static inline HSD_GObj* mn_8022BE34_OnEnter(Vec3* pos)
+     return gobj;
+ }
+ 
++#ifdef MU_NATIVE
++static void mu_rui_menu_text_cam(HSD_GObj* gobj, intptr_t pass)
++{
++    if (mu_rui_menus_active()) {
++        return;
++    }
++    HSD_GObj_803910D8(gobj, pass);
++}
++#endif
++
+ void mn_8022BEDC(HSD_GObj* gobj)
+ {
+     HSD_GObj* temp_r3;
+@@ -1681,10 +1915,17 @@ void mn_8022BEDC(HSD_GObj* gobj)
+     mn_804D6BB0 = temp_r3;
+     cobj = HSD_CObjLoadDesc(MenMain_cam);
+     HSD_GObjObject_80390A70(temp_r3, HSD_GObj_CameraKind, cobj);
++#ifdef MU_NATIVE
++    GObj_SetupGXLinkMax(temp_r3, mu_rui_menu_text_cam, 0);
++#else
+     GObj_SetupGXLinkMax(temp_r3, HSD_GObj_803910D8, 0);
++#endif
      temp_r3->gxlink_prios = 0x80;
      HSD_GObj_SetupProc(temp_r3, mn_8022BA1C, 0);
      mn_804D6BB4 = HSD_SisLib_803A611C(0, temp_r3, 7, 8, 0x80, 7, 0x80, 0);
@@ -188679,7 +189604,7 @@ index dc6746eee..3a07df6c2 100644
  }
  
  GXColor* mn_8022BFBC(int arg0)
-@@ -1727,6 +1951,9 @@ int mn_8022C010(int menu_kind, int selection)
+@@ -1727,6 +1968,9 @@ int mn_8022C010(int menu_kind, int selection)
      case MENU_KIND_RULES_ITEMS:
      case MENU_KIND_RULES_STAGE:
      case MENU_KIND_NAME_ENTRY:
@@ -188689,7 +189614,7 @@ index dc6746eee..3a07df6c2 100644
          return 1;
      case MENU_KIND_TOY:
          return 2;
-@@ -1996,6 +2223,57 @@ void mn_8022C4F4(HSD_GObj* gp)
+@@ -1996,6 +2240,57 @@ void mn_8022C4F4(HSD_GObj* gp)
  
  MenuFlow mn_804A04F0;
  
@@ -188747,7 +189672,7 @@ index dc6746eee..3a07df6c2 100644
  static inline u8 mn_8022C7CC_inline(void)
  {
      int i;
-@@ -2164,7 +2442,11 @@ void mn_8022CC28(HSD_GObj* gp)
+@@ -2164,7 +2459,11 @@ void mn_8022CC28(HSD_GObj* gp)
          case SEL_REG_ALLSTAR:
              sfxForward();
              data = gm_GetCurrentSceneExitData();
@@ -188759,7 +189684,7 @@ index dc6746eee..3a07df6c2 100644
              gm_801A4B60();
              return;
          }
-@@ -2482,9 +2764,36 @@ void mn_8022D594(HSD_GObj* gp)
+@@ -2482,9 +2781,36 @@ void mn_8022D594(HSD_GObj* gp)
              gm_801A4B60();
              break;
          case SEL_VS_TOURNAMENT:
@@ -188796,7 +189721,7 @@ index dc6746eee..3a07df6c2 100644
              gm_801A4B60();
              break;
          case SEL_VS_SPECIAL:
-@@ -2596,9 +2905,20 @@ void mn_8022D7F4(HSD_GObj* gp)
+@@ -2596,9 +2922,20 @@ void mn_8022D7F4(HSD_GObj* gp)
              break;
          case SEL_1P_EVENT:
              sfxForward();
@@ -188818,7 +189743,27 @@ index dc6746eee..3a07df6c2 100644
          case SEL_1P_TRAINING:
              sfxForward();
              data = gm_GetCurrentSceneExitData();
-@@ -2727,7 +3047,7 @@ void mnMain_Scene_OnFrame(void)
+@@ -2722,12 +3059,27 @@ void mn_8022DB10(HSD_GObj* gp)
+ void mnMain_Scene_OnFrame(void)
+ {
+     MenuExitData* data;
++#ifdef MU_NATIVE
++    {
++        int kind = (int) mn_804A04F0.cur_menu;
++        int count = (kind >= 0 && kind < 0x22) ? (int) (mn_803EB6B0[kind].selection_count & 0xFF) : 0;
++        unsigned int mask = 0;
++        int i;
++        for (i = 0; i < count && i < 32; ++i) {
++            if (mn_80229938((MenuKind) kind, i)) mask |= (1u << i);
++        }
++        mu_rui_note_menu(kind, (int) mn_804A04F0.prev_menu, (int) mn_804A04F0.hovered_selection,
++                         count, (int) mn_804A04F0.entering_menu, mask,
++                         kind == MENU_KIND_8 ? mu_online_pages_page() : 0,
++                         kind == MENU_KIND_8 ? mu_slippi_online_pages() : 0);
++    }
++#endif
+     if (mn_8022F218() && mn_804A04F0.cur_menu != MENU_KIND_MAIN) {
+         lbAudioAx_80023694();
          sfxBack();
          mn_8022F268();
          gm_801603B0();
@@ -188827,7 +189772,7 @@ index dc6746eee..3a07df6c2 100644
          lbMthp_8001F800();
          mn_8022EBDC();
          HSD_SisLib_803A5E70();
-@@ -2776,6 +3096,9 @@ void mnMain_Scene_OnEnter(void* user_data)
+@@ -2776,6 +3128,9 @@ void mnMain_Scene_OnEnter(void* user_data)
      *hovered_selection = data->hovered_selection;
      mn_804D6BAC = NULL;
      mn_804D6BB0 = NULL;
@@ -188837,7 +189782,7 @@ index dc6746eee..3a07df6c2 100644
      if (data->load_assets != false) {
          mn_804D6BB8 = lbArchive_LoadSymbols(
              "MnMaAll", &MenMainBack_Top.joint, "MenMainBack_Top_joint",
-@@ -2924,7 +3247,19 @@ void mnMain_Scene_OnEnter(void* user_data)
+@@ -2924,7 +3279,19 @@ void mnMain_Scene_OnEnter(void* user_data)
              &MenMainCursorSs_Top.shapeanim_joint,
              "MenMainCursorSs_Top_shapeanim_joint",
  
@@ -188858,7 +189803,7 @@ index dc6746eee..3a07df6c2 100644
  
          if (lbLang_IsSavedLanguageUS()) {
              HSD_SisLib_803A62A0(0, "SdMenu.usd", "SIS_MenuData");
-@@ -2944,7 +3279,7 @@ void mnMain_Scene_OnEnter(void* user_data)
+@@ -2944,7 +3311,7 @@ void mnMain_Scene_OnEnter(void* user_data)
  
      switch (data->menu_kind) {
      case MENU_KIND_EVENT:
@@ -188867,7 +189812,7 @@ index dc6746eee..3a07df6c2 100644
          break;
      case MENU_KIND_MULTI_VS:
          mnHyaku_8024CD64(data->hovered_selection);
-@@ -2959,7 +3294,11 @@ void mnMain_Scene_OnEnter(void* user_data)
+@@ -2959,7 +3326,11 @@ void mnMain_Scene_OnEnter(void* user_data)
          break;
      }
      lbAudioAx_80023F28(gmMainLib_8015ECB0());
@@ -188880,7 +189825,7 @@ index dc6746eee..3a07df6c2 100644
  }
  
  char null_terminator[1] = "\0";
-@@ -3043,3 +3382,48 @@ void mn_8022EBDC(void)
+@@ -3043,3 +3414,48 @@ void mn_8022EBDC(void)
  /// fn_8022F538\n"); } void mn_8022FB88() { OSPanic(__FILE__, __LINE__, "not
  /// implemented: mn_8022FB88\n"); } void mn_8022FD18() { OSPanic(__FILE__,
  /// __LINE__, "not implemented: mn_8022FD18\n"); }
@@ -189816,6 +190761,7 @@ index 4c04e0c55..6cb2b79c5 100644
  
  #endif
 diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
+index 7dad285d6..73efb5c70 100644
 --- a/src/melee/mn/mnnamenew.c
 +++ b/src/melee/mn/mnnamenew.c
 @@ -1,3 +1,6 @@
@@ -189833,7 +190779,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  #include <melee/gm/gm_1A3F.h>
  #include <melee/gm/gmmain_lib.h>
  #include <melee/gm/gmtoulib.h>
-@@ -64,11 +68,17 @@
+@@ -64,11 +68,17 @@ typedef struct MnNameNewDataLayout {
      Vec3 x8D8;
  } MnNameNewDataLayout;
  
@@ -189855,7 +190801,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  extern u8 mnNameNew_804D4F7C[8];
  HSD_GObj* mnNameNew_804D6C08;
  
-@@ -220,7 +230,228 @@
+@@ -220,7 +230,228 @@ static MnNameNewGlyphTable mnNameNew_GlyphTable = {
  };
  
  Vec3 unk_vec = { -0.8f, 0.4f, 0.0f };
@@ -190084,7 +191030,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  
  void mnNameNew_8023B0F8(HSD_GObj* arg0, u8 arg1)
  {
-@@ -269,7 +500,7 @@
+@@ -269,7 +500,7 @@ void mnNameNew_8023B224(u8 arg0)
      data = mnNameNew_804D6C08->user_data;
      name_index = data->name_index;
      if (arg0 != 0) {
@@ -190093,7 +191039,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      }
      if (gm_GetCurrentGameMode() == GM_TOURNAMENT) {
          HSD_SisLib_803A5E70();
-@@ -318,7 +549,7 @@
+@@ -318,7 +549,7 @@ void mnNameNew_8023B314(NameNewEntry* arg0, s32 arg1)
      text = arg0->desc_text;
      idx = mnNameNew_804D4F7C[selection - 0x32];
      if (text != NULL) {
@@ -190102,7 +191048,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
              return;
          }
          HSD_SisLib_803A5CC4(arg0->desc_text);
-@@ -328,6 +559,14 @@
+@@ -328,6 +559,14 @@ void mnNameNew_8023B314(NameNewEntry* arg0, s32 arg1)
      arg0->desc_text = text;
      text->font_size.x = 0.0521f;
      text->font_size.y = 0.0521f;
@@ -190117,7 +191063,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      HSD_SisLib_803A6368(text, (s32) idx);
  }
  
-@@ -384,15 +623,15 @@
+@@ -384,15 +623,15 @@ HSD_Text* mnNameNew_KeySetup(NameNewEntry* arg0, u8 arg1)
      switch ((s32) arg1) {
      case 0:
          arg0->mode = 0;
@@ -190136,7 +191082,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          break;
      }
  
-@@ -419,7 +658,7 @@
+@@ -419,7 +658,7 @@ HSD_Text* mnNameNew_KeySetup(NameNewEntry* arg0, u8 arg1)
          }
      }
  
@@ -190145,7 +191091,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      pos_x = text_pos.x;
      pos_y = -text_pos.y;
      pos_z = text_pos.z;
-@@ -562,7 +801,7 @@
+@@ -562,7 +801,7 @@ s32 mnNameNew_8023BAA8(NameNewEntry* arg0, s32 arg1, u8 arg2)
      return (s32) arg2;
  }
  
@@ -190154,7 +191100,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  {
      return (*names)[char_idx];
  }
-@@ -662,6 +901,9 @@
+@@ -662,6 +901,9 @@ s32 PickAutoName(HSD_GObj* arg0)
      PAD_STACK(16);
      return PickAutoNameInline(arg0);
  }
@@ -190164,28 +191110,26 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  
  #line 779 "mnnamenew.c"
  bool NameContainsOnlySpaces(void)
-@@ -684,49 +926,34 @@
+@@ -684,49 +926,34 @@ bool NameContainsOnlySpaces(void)
      return true;
  }
  
 -static inline void CopyCurrentNameToNametag(struct NameTagData* nametag)
--{
--    s32 idx;
 +s32 WriteCharactersForNameAtIndex(u8 slot, s32 port)
-+{
-+    struct NameTagData* nametag = GetPersistentNameData(slot);
-+    s32 i;
-+    s32 ret;
-+    u8* ptr;
-     u8 ch;
+ {
+-    s32 idx;
+-    u8 ch;
 -    u8* text;
 -    s8 null_ch;
--    s32 i;
--
++    struct NameTagData* nametag = GetPersistentNameData(slot);
+     s32 i;
++    s32 ret;
++    u8* ptr;
++    u8 ch;
++    s32 len = 0;
+ 
 -    text = (u8*) mnNameNew_CurrentNameText;
 -    idx = 0;
-+    s32 len = 0;
-+
      for (i = 0; i < 4; i++) {
 -        u8* ptr;
 -
@@ -190201,9 +191145,14 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
 -            nametag->namedata[idx] = (s8) ch;
 -            idx += 1;
 -            ptr += 1;
--        }
++        ptr = (u8*) &mnNameNew_CurrentNameText[i * 3];
++        while ((s8) *mnNameNew_NullCharacter != (s8) (ch = *ptr)) {
++            nametag->namedata[len] = ch;
++            len++;
++            ptr++;
+         }
 -        text += 3;
--    }
+     }
 -    nametag->namedata[idx] = (s8) *mnNameNew_NullCharacter;
 -}
 -
@@ -190215,13 +191164,6 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
 -    nametag = GetPersistentNameData((s32) arg0);
 -    CopyCurrentNameToNametag(nametag);
 -    ret = GetRumbleSettingOfPort(arg1);
-+        ptr = (u8*) &mnNameNew_CurrentNameText[i * 3];
-+        while ((s8) *mnNameNew_NullCharacter != (s8) (ch = *ptr)) {
-+            nametag->namedata[len] = ch;
-+            len++;
-+            ptr++;
-+        }
-+    }
 +    nametag->namedata[len] = *mnNameNew_NullCharacter;
 +    ret = GetRumbleSettingOfPort(port);
      nametag->rumble_enabled = ret;
@@ -190234,7 +191176,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  static inline char** AddCharacterToName_getGlyphs(GlyphRow* arg0, u8 arg1)
  {
      return (char**) &arg0[arg1];
-@@ -749,17 +976,17 @@
+@@ -749,17 +976,17 @@ char* AddCharacterToName(char* arg0, u8 arg1, u8 arg2, u8 arg3)
          if ((u8) (arg1 - 0x30) <= 1U) {
              if ((arg2 % 2) != 0) {
                  table =
@@ -190256,7 +191198,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          }
          dest = arg0;
  
-@@ -773,9 +1000,9 @@
+@@ -773,9 +1000,9 @@ char* AddCharacterToName(char* arg0, u8 arg1, u8 arg2, u8 arg3)
          break;
      }
      case 2:
@@ -190269,7 +191211,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          break;
      }
      return arg0;
-@@ -809,12 +1036,29 @@
+@@ -809,12 +1036,29 @@ void mnNameNew_GlyphVariantInput(HSD_GObj* gobj)
          cur_pos = data->cursor_pos;
          old_hover = mn_804A04F0.hovered_selection;
          count = (s32) old_hover;
@@ -190277,8 +191219,6 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
 -            data->cursor_pos = (u8) (cur_pos + 1);
 -        } else {
 -            mn_804A04F0.hovered_selection = 0x39;
--        }
--        mnNameNew_8023CE4C();
 +#ifdef MU_NATIVE
 +        if (mu_slippi_menus_enabled()) {
 +            /* Allow8CharactersJapanese, then OnEnterJpText */
@@ -190301,11 +191241,12 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
 +                mn_804A04F0.hovered_selection = 0x39;
 +            }
 +            mnNameNew_8023CE4C();
-+        }
+         }
+-        mnNameNew_8023CE4C();
          if (((count != 0x30) && (count != 0x31)) &&
              ((mn_804A04F0.confirmed_selection % 2) != 0))
          {
-@@ -920,11 +1164,43 @@
+@@ -920,11 +1164,43 @@ static inline s32 mnNameNew_CountVariants(GlyphRow* glyphs, u8 selected_key)
      return count;
  }
  
@@ -190350,7 +191291,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      NameNewEntry* data;
      MnNameNewDataLayout* layout;
      u32 buttons;
-@@ -946,6 +1222,13 @@
+@@ -946,6 +1222,13 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
          return;
      }
  
@@ -190364,7 +191305,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      buttons = (mn_804A04F0.buttons = mn_80229624((u32) mnNameNew_PortInUse));
      n = 0;
  
-@@ -953,7 +1236,7 @@
+@@ -953,7 +1236,7 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
          u16 sel = *(hovered = &mn_804A04F0.hovered_selection);
          if (sel < 0x32U) {
              if (data->mode != 2 && sel < 0x32U) {
@@ -190373,7 +191314,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
                  space_lead = "　"[0];
                  if (space_lead == (s8) key_char[0] &&
                      (s8) "　"[1] == (s8) key_char[1])
-@@ -965,7 +1248,7 @@
+@@ -965,7 +1248,7 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
                  if (n == 0) {
                      lbAudioAx_80024030(1);
                      mn_804A04F0.confirmed_selection = 0;
@@ -190382,7 +191323,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
                                                  (u8) *hovered);
                      {
                          u8 variant_count = (u8) (n * 2);
-@@ -980,6 +1263,13 @@
+@@ -980,6 +1263,13 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
                  mnNameNew_CurrentNameText[cursor * 3 + 2] =
                      *((GlyphChar*) mnNameNew_NullCharacter);
                  lbAudioAx_80024030(1);
@@ -190396,7 +191337,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
                  if (data->cursor_pos < 3) {
                      data->cursor_pos = (u8) (data->cursor_pos + 1);
                  } else {
-@@ -992,6 +1282,13 @@
+@@ -992,6 +1282,13 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
                  &mnNameNew_CurrentNameText[data->cursor_pos * 3], sel, 0U,
                  data->mode);
              lbAudioAx_80024030(1);
@@ -190410,7 +191351,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
              if (data->cursor_pos < 3) {
                  data->cursor_pos = (u8) (data->cursor_pos + 1);
              } else {
-@@ -1037,6 +1334,13 @@
+@@ -1037,6 +1334,13 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
                  break;
  
              case 0x36:
@@ -190424,7 +191365,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
                  lbAudioAx_80024030(0);
                  cursor = data->cursor_pos;
                  (void) cursor;
-@@ -1089,40 +1393,29 @@
+@@ -1089,40 +1393,29 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
                  } else {
                      data->cursor_pos = (u8) n;
                  }
@@ -190480,7 +191421,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
                  return;
              }
          }
-@@ -1131,37 +1424,27 @@
+@@ -1131,37 +1424,27 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
              mn_804A04F0.hovered_selection == 0x39)
          {
              copyName(mnNameNew_CurrentNameText, name_buffer);
@@ -190531,7 +191472,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          if (buttons & 0x40) {
              u8 mode = data->mode;
  
-@@ -1182,6 +1465,14 @@
+@@ -1182,6 +1465,14 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
                             (u8) mn_804A04F0.hovered_selection);
          mnNameNew_8023B314(data, (s32) mn_804A04F0.hovered_selection);
          return;
@@ -190546,7 +191487,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      } else if (buttons & 0x20) {
          lbAudioAx_80024030(0);
          if ((s8) mnNameNew_CurrentNameText[0] ==
-@@ -1193,6 +1484,13 @@
+@@ -1193,6 +1484,13 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
              mnNameNew_8023B224(0U);
              return;
          }
@@ -190560,7 +191501,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          {
              u8 cursor_pos = data->cursor_pos;
              cursor = cursor_pos;
-@@ -1251,9 +1549,14 @@
+@@ -1251,9 +1549,14 @@ void mnNameNew_8023CE4C(void)
      f32 char_spacing;
      f32 first_x;
      s32 i;
@@ -190575,7 +191516,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      data = mnNameNew_GetEntryData();
      jobj_a = data->jobjs[14];
      jobj_b = data->jobjs[15];
-@@ -1274,15 +1577,27 @@
+@@ -1274,15 +1577,27 @@ void mnNameNew_8023CE4C(void)
      text->font_size.x = 0.04f;
      text->font_size.y = 0.05f;
      text->text_color = mnNameNew_804D4F6C;
@@ -190605,7 +191546,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          HSD_SisLib_803A74F0(text, i, name_char_color_ptr[0]);
      }
      data->name_disp_text = text;
-@@ -1384,7 +1699,7 @@
+@@ -1384,7 +1699,7 @@ HSD_Text* mnNameNew_8023D130(GlyphVariantEntry* arg0, u16 arg1, u8 arg2,
      jobj14 = arg0->jobjs[4];
      jobj18 = arg0->jobjs[5];
      jobj1C = arg0->jobjs[6];
@@ -190614,7 +191555,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      pos_x = text_pos.x;
      pos_y = -text_pos.y;
      pos_z = text_pos.z;
-@@ -1399,9 +1714,9 @@
+@@ -1399,9 +1714,9 @@ HSD_Text* mnNameNew_8023D130(GlyphVariantEntry* arg0, u16 arg1, u8 arg2,
      y_range =
          -(HSD_JObjGetTranslationY(jobj1C) - HSD_JObjGetTranslationY(jobj14));
      table_upper =
@@ -190626,7 +191567,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      arg1 = (u8) arg1;
      for (i = 0; i < (s32) arg1; i++) {
          char* str;
-@@ -1435,10 +1750,6 @@
+@@ -1435,10 +1750,6 @@ HSD_Text* mnNameNew_8023D130(GlyphVariantEntry* arg0, u16 arg1, u8 arg2,
  
  static const Vec3 mnNameNew_803B8528 = { -0.5f, 0.7f, 0.0f };
  
@@ -190637,7 +191578,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  static inline void GlyphVariantCount(u16 count, s32* out)
  {
      count &= 0xFF;
-@@ -1452,7 +1763,7 @@
+@@ -1452,7 +1763,7 @@ static inline void AnimateGlyphVariant(HSD_JObj* variant,
      HSD_JObjAnimAll(variant);
  }
  
@@ -190646,7 +191587,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
                                        GlyphVariantEntry* user_data, s32 i,
                                        HSD_JObj** out)
  {
-@@ -1478,10 +1789,10 @@
+@@ -1478,10 +1789,10 @@ HSD_GObj* mnNameNew_GlyphVariantSetup(NameNewEntry* arg0, u16 arg1, s32 arg2)
      Vec3 offset;
      f32 dx;
      f32 dy;
@@ -190659,7 +191600,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  
      setup_desc = &mnNameNew_804A0710;
      gobj = GObj_Create(6U, 7U, 0x80U);
-@@ -1551,9 +1862,6 @@
+@@ -1551,9 +1862,6 @@ HSD_GObj* mnNameNew_GlyphVariantSetup(NameNewEntry* arg0, u16 arg1, s32 arg2)
          return gobj;
      }
  }
@@ -190669,7 +191610,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  
  s32 mnNameNew_8023DA08(NameNewEntry* arg0)
  {
-@@ -1608,15 +1916,15 @@
+@@ -1608,15 +1916,15 @@ void fn_8023DAEC(HSD_GObj* arg0)
          data->desc_text = NULL;
      }
      all_anims_done = 1;
@@ -190689,7 +191630,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          all_anims_done = 0;
      }
      if (all_anims_done != 0 || mn_804A04F0.x10 == 1) {
-@@ -1624,10 +1932,6 @@
+@@ -1624,10 +1932,6 @@ void fn_8023DAEC(HSD_GObj* arg0)
      }
  }
  
@@ -190700,7 +191641,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  void fn_8023DBE8(HSD_GObj* arg0)
  {
      MenuFlow* flow;
-@@ -1734,14 +2038,14 @@
+@@ -1734,14 +2038,14 @@ void fn_8023DBE8(HSD_GObj* arg0)
          mn_8022F298(data->jobjs[13]))
      {
          cursor = data->cursor_pos;
@@ -190718,7 +191659,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  
  void mnNameNew_8023E0D8(NameNewEntry* arg0)
  {
-@@ -1752,7 +2056,7 @@
+@@ -1752,7 +2056,7 @@ void mnNameNew_8023E0D8(NameNewEntry* arg0)
      s32 i;
  
      layout = (MnNameNewDataLayout*) mnNameNew_803EDA58;
@@ -190727,7 +191668,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      jobj = arg0->jobjs[12];
      HSD_JObjReqAnim(jobj, anim[2].start_frame);
      HSD_JObjAnim(jobj);
-@@ -1781,7 +2085,7 @@
+@@ -1781,7 +2085,7 @@ void mnNameNew_8023E0D8(NameNewEntry* arg0)
      HSD_JObjReqAnim(jobj, anim[0].start_frame);
      HSD_JObjAnim(jobj);
  
@@ -190736,7 +191677,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      for (i = 0x32; i < 0x3A; i++) {
          jobj = arg0->jobjs[jobj_ids[i - 0x32]];
          HSD_JObjReqAnimAll(jobj, (f32) (arg0->x1 == i));
-@@ -1799,7 +2103,12 @@
+@@ -1799,7 +2103,12 @@ s32 InitNameEntryUIState(NameNewEntry* arg0, s32 arg1)
      PAD_STACK(0x20);
  
      arg0->x1 = (count = (u8) mn_804A04F0.hovered_selection);
@@ -190749,7 +191690,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      if (result) {
          arg0->mode = 2;
      } else {
-@@ -1859,7 +2168,7 @@
+@@ -1859,7 +2168,7 @@ void mnNameNew_8023E32C(s32 arg0)
      HSD_JObj* root_jobj;
      NameNewEntry* user_data;
      s32 i;
@@ -190758,7 +191699,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  
      PAD_STACK(8);
  
-@@ -1896,6 +2205,11 @@
+@@ -1896,6 +2205,11 @@ void mnNameNew_EnterFromMnName(UNK_T arg0)
      char unused[8];
      char* text = mnNameNew_CurrentNameText;
  
@@ -190770,7 +191711,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      mn_804A04F0.x10 = 1;
      if (lbLang_IsSavedLanguageUS()) {
          mn_804A04F0.hovered_selection = 0x2d;
-@@ -1928,7 +2242,15 @@
+@@ -1928,7 +2242,15 @@ void mnNameNew_EnterFromMnCharSel(HSD_Archive* arg0, s32 arg1)
      mn_804A04F0.prev_menu = mn_804A04F0.cur_menu;
      mn_804A04F0.cur_menu = 0x12;
  
@@ -190786,7 +191727,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          mn_804A04F0.hovered_selection = 0x2D;
      } else {
          mn_804A04F0.hovered_selection = 0;
-@@ -1988,15 +2310,31 @@
+@@ -1988,15 +2310,31 @@ void mnNameNew_EnterFromMnCharSel(HSD_Archive* arg0, s32 arg1)
  
          NULL);
  
@@ -190820,7 +191761,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      }
  
      mn_8022C304();
-@@ -2007,9 +2345,21 @@
+@@ -2007,9 +2345,21 @@ void mnNameNew_EnterFromMnCharSel(HSD_Archive* arg0, s32 arg1)
  
      name_count = (u8) GetNameCount();
  
@@ -191740,7 +192681,7 @@ index e03ab11ef..488225f8d 100644
      proc = HSD_GObj_SetupProc(GObj_Create(0U, 1U, 0x80U), fn_8024B2B0, 0U);
      proc->flags_3 = (u16) HSD_GObj_804D783C;
 diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
-index dfb2b5510..876234150 100644
+index dfb2b5510..f49e10f13 100644
 --- a/src/melee/mn/mnstagesel.c
 +++ b/src/melee/mn/mnstagesel.c
 @@ -2,9 +2,9 @@
@@ -191754,7 +192695,7 @@ index dfb2b5510..876234150 100644
  #include <melee/gm/gm_unsplit.h>
  #include <melee/gm/gmmain_lib.h>
  #include <melee/lb/lb_00B0.h>
-@@ -15,6 +15,18 @@
+@@ -15,6 +15,19 @@
  #include <melee/lb/lblanguage.h>
  #include <melee/lb/types.h>
  #include <sysdolphin/baselib/controller.h>
@@ -191767,13 +192708,14 @@ index dfb2b5510..876234150 100644
 +#include <mu_native.h>
 +#endif
 +#include <sysdolphin/baselib/dobj.h>
++#include <sysdolphin/baselib/displayfunc.h>
 +#include <sysdolphin/baselib/mobj.h>
 +#include <sysdolphin/baselib/robj.h>
 +#endif
  #include <sysdolphin/baselib/fog.h>
  #include <sysdolphin/baselib/gobj.h>
  #include <sysdolphin/baselib/gobjgxlink.h>
-@@ -27,6 +39,255 @@
+@@ -27,6 +40,255 @@
  #include <sysdolphin/baselib/memory.h>
  #include <sysdolphin/baselib/random.h>
  
@@ -192029,7 +192971,7 @@ index dfb2b5510..876234150 100644
  /// @todo .sdata2 order hack
  #ifdef MUST_MATCH
  static void order_sdata2(void)
-@@ -35,6 +296,390 @@ static void order_sdata2(void)
+@@ -35,6 +297,390 @@ static void order_sdata2(void)
  }
  #endif
  
@@ -192420,7 +193362,7 @@ index dfb2b5510..876234150 100644
  /// Random stage selection
  /// Returns an internal stage ID - 2 (since first 2 internal stage IDs are
  /// invalid)
-@@ -45,9 +690,14 @@ int mnStageSel_802599EC(void)
+@@ -45,9 +691,14 @@ int mnStageSel_802599EC(void)
      bool var_r29 = true;
      int i;
  
@@ -192436,7 +193378,7 @@ index dfb2b5510..876234150 100644
          {
              break;
          }
-@@ -65,7 +715,7 @@ int mnStageSel_802599EC(void)
+@@ -65,7 +716,7 @@ int mnStageSel_802599EC(void)
          }
          for (i = 0; i < NUM_STAGES; i++) {
              if (mnStageSel_803F06D0[i].x4 == 0 &&
@@ -192445,7 +193387,7 @@ index dfb2b5510..876234150 100644
              {
                  var_r29 = false;
              }
-@@ -75,7 +725,7 @@ int mnStageSel_802599EC(void)
+@@ -75,7 +726,7 @@ int mnStageSel_802599EC(void)
          int tmp = HSD_Randi(NUM_STAGES);
          i = tmp;
          if (mnStageSel_803F06D0[i].x4 == 0) {
@@ -192454,7 +193396,7 @@ index dfb2b5510..876234150 100644
                  break;
              }
          }
-@@ -106,6 +756,39 @@ void mnStageSel_80259C28(void)
+@@ -106,6 +757,39 @@ void mnStageSel_80259C28(void)
      if (mnStageSel_804D6CA4 != 0) {
          return;
      }
@@ -192494,7 +193436,7 @@ index dfb2b5510..876234150 100644
      switch (mnStageSel_804D6CAE) {
      case 30:
          if (!(mnStageSel_804D6CA0 & 0x1000)) {
-@@ -131,18 +814,38 @@ void mnStageSel_80259C28(void)
+@@ -131,18 +815,38 @@ void mnStageSel_80259C28(void)
      }
      mnStageSel_804D6CAE = mnStageSel_802599EC();
  skip_randomize:
@@ -192538,7 +193480,7 @@ index dfb2b5510..876234150 100644
      sfxForward();
  }
  
-@@ -166,7 +869,34 @@ void fn_80259D84(HSD_GObj* gobj)
+@@ -166,7 +870,34 @@ void fn_80259D84(HSD_GObj* gobj)
          if (mnStageSel_804D6CAF == 0) {
              mnStageSel_80259C28();
          }
@@ -192573,7 +193515,7 @@ index dfb2b5510..876234150 100644
              if (temp_r31->x0 < 0x1E &&
                  mnStageSel_803F06D0[temp_r31->x0].x8 >= 2)
              {
-@@ -175,7 +905,11 @@ void fn_80259D84(HSD_GObj* gobj)
+@@ -175,7 +906,11 @@ void fn_80259D84(HSD_GObj* gobj)
              sfxMove();
              temp_r31->x4 = 0;
              temp_r31->x2 = 2;
@@ -192585,7 +193527,7 @@ index dfb2b5510..876234150 100644
          }
          break;
      case 2:
-@@ -204,17 +938,47 @@ void mnStageSel_80259ED8(int id)
+@@ -204,17 +939,47 @@ void mnStageSel_80259ED8(int id)
      u8 _[4];
  
      gobj = GObj_Create(HSD_GOBJ_CLASS_FIGHTER, 5, 0x80);
@@ -192637,7 +193579,7 @@ index dfb2b5510..876234150 100644
      temp_r3_2->x0 = id;
      temp_r3_2->x4 = 0;
      temp_r3_2->x2 = 0;
-@@ -232,6 +996,12 @@ void fn_8025A090(HSD_GObj* gobj)
+@@ -232,6 +997,12 @@ void fn_8025A090(HSD_GObj* gobj)
      }* temp_r30;
      HSD_JObj* jobj;
  
@@ -192650,20 +193592,65 @@ index dfb2b5510..876234150 100644
      jobj = GET_JOBJ(gobj);
      temp_r30 = HSD_GObjGetUserData(gobj);
      var_r3 = mnStageSel_804D6CAE;
-@@ -299,6 +1069,12 @@ void fn_8025A310(HSD_GObj* gobj)
+@@ -266,6 +1037,24 @@ void fn_8025A090(HSD_GObj* gobj)
+     }
+ }
+ 
++#ifdef MU_NATIVE
++static float mu_rui_sss_cur_x;
++static float mu_rui_sss_cur_y;
++static int mu_rui_sss_hover_ok;
++static void mu_rui_sss_camera_render(HSD_GObj* gobj, intptr_t pass)
++{
++    if (mu_rui_sss_active()) {
++        if (HSD_CObjSetCurrent(gobj->hsd_obj)) {
++            HSD_SetEraseColor(10, 15, 24, 255);
++            HSD_CObjEraseScreen(gobj->hsd_obj, 1, 0, 1);
++            HSD_CObjEndCurrent();
++        }
++        return;
++    }
++    HSD_GObj_803910D8(gobj, pass);
++}
++#endif
++
+ void fn_8025A310(HSD_GObj* gobj)
+ {
+     Vec3 sp1C;
+@@ -299,6 +1088,32 @@ void fn_8025A310(HSD_GObj* gobj)
  
      HSD_JObjSetTranslate(jobj, &sp1C);
      lb_8000B1CC(jobj, NULL, &sp1C);
 +#ifdef MU_NATIVE
++    mu_rui_sss_cur_x = sp1C.x;
++    mu_rui_sss_cur_y = sp1C.y;
 +    if (mexsel_map != NULL) {
 +        mnStageSel_MexHover(&sp1C);
++        return;
++    }
++    if (mu_rui_sss_active()) {
++        unsigned int unlocked_mask = 0;
++        int hit = -1;
++        for (i = 0; i < NUM_STAGES; ++i) {
++            if (mnStageSel_803F06D0[i].x8 != 0 || mu_te_struck[i]) unlocked_mask |= (1u << i);
++        }
++        if (mu_rui_sss_hit_test(sp1C.x, sp1C.y, unlocked_mask, &hit)) {
++            mu_rui_sss_hover_ok = 1;
++            if (mnStageSel_SlippiExtras()) {
++                mnStageSel_CursorOnHover(jobj, hit);
++            }
++            mnStageSel_804D6CAE = (u8) hit;
++        } else {
++            mu_rui_sss_hover_ok = 0;
++            mnStageSel_804D6CAE = 30;
++        }
 +        return;
 +    }
 +#endif
      for (i = 0; i < 0x1E; i++) {
          if (mnStageSel_803F06D0[i].x8 != 0) {
              lb_8000B1CC(mnStageSel_803F06D0[i].x0, NULL, &sp10);
-@@ -308,6 +1084,11 @@ void fn_8025A310(HSD_GObj* gobj)
+@@ -308,6 +1123,11 @@ void fn_8025A310(HSD_GObj* gobj)
                  if (sp10.y - mnStageSel_803F06D0[i].x10 < sp1C.y &&
                      sp10.y + mnStageSel_803F06D0[i].x10 > sp1C.y)
                  {
@@ -192675,7 +193662,7 @@ index dfb2b5510..876234150 100644
                      mnStageSel_804D6CAE = i;
                      return;
                  }
-@@ -325,6 +1106,23 @@ void fn_8025A560(HSD_GObj* gobj)
+@@ -325,6 +1145,23 @@ void fn_8025A560(HSD_GObj* gobj)
      HSD_JObj* jobj = GET_JOBJ(gobj);
      temp_r30 = HSD_GObjGetUserData(gobj);
  
@@ -192699,7 +193686,7 @@ index dfb2b5510..876234150 100644
      if (mnStageSel_804D6CAE < 0x16 && (mnStageSel_804D6CAE & 1) &&
          mnStageSel_803F06D0[mnStageSel_804D6CAE].x8 == 0)
      {
-@@ -360,7 +1158,7 @@ void fn_8025A91C(HSD_GObj* gobj)
+@@ -360,7 +1197,7 @@ void fn_8025A91C(HSD_GObj* gobj)
      }
  }
  
@@ -192708,7 +193695,7 @@ index dfb2b5510..876234150 100644
  {
      HSD_FogSet(gobj->hsd_obj);
  }
-@@ -372,26 +1170,26 @@ static inline void make_stage_icon(HSD_JObj** out)
+@@ -372,26 +1209,26 @@ static inline void make_stage_icon(HSD_JObj** out)
      HSD_GObj* gobj;
      HSD_JObj* jobj;
      gobj = GObj_Create(4, 5, 0x80);
@@ -192743,7 +193730,7 @@ index dfb2b5510..876234150 100644
  }
  
  static inline void make_bg_model(HSD_JObj** out)
-@@ -399,13 +1197,18 @@ static inline void make_bg_model(HSD_JObj** out)
+@@ -399,13 +1236,18 @@ static inline void make_bg_model(HSD_JObj** out)
      HSD_GObj* gobj;
      HSD_JObj* jobj;
      gobj = GObj_Create(4, 5, 0x80);
@@ -192766,7 +193753,7 @@ index dfb2b5510..876234150 100644
      *out = gobj->hsd_obj;
  }
  
-@@ -414,13 +1217,13 @@ static inline void make_icon_root(HSD_JObj** icons)
+@@ -414,13 +1256,13 @@ static inline void make_icon_root(HSD_JObj** icons)
      HSD_GObj* gobj;
      HSD_JObj* jobj;
      gobj = GObj_Create(4, 5, 0x80);
@@ -192784,7 +193771,7 @@ index dfb2b5510..876234150 100644
      icons[0] = GET_JOBJ(gobj)->child;
      HSD_JObjReqAnimAll(icons[0], 0.0F);
      HSD_JObjAnimAll(icons[0]);
-@@ -439,35 +1242,77 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -439,41 +1281,88 @@ void mnStageSel_Scene_OnEnter(void* arg0)
      Vec3 spCC;
  
      int i;
@@ -192805,6 +193792,7 @@ index dfb2b5510..876234150 100644
 +    mexsel_positions = NULL;
 +    mexsel_hover = -1;
 +    mexsel_started = 0;
++    mu_rui_sss_hover_ok = 0;
 +#endif
  
      if (sss_data->force_stage_id < 0) {
@@ -192873,7 +193861,17 @@ index dfb2b5510..876234150 100644
  
          {
              HSD_GObj* gobj = mnStageSel_804D6C9C = GObj_Create(2, 3, 0x80);
-@@ -483,8 +1328,8 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+             HSD_CObj* cobj = HSD_CObjLoadDesc(MenMain_cam);
+             HSD_GObjObject_80390A70(gobj, HSD_GObj_CameraKind, cobj);
++#ifdef MU_NATIVE
++            GObj_SetupGXLinkMax(gobj, mu_rui_sss_camera_render, 0);
++#else
+             GObj_SetupGXLinkMax(gobj, HSD_GObj_803910D8, 0);
++#endif
+             gobj->gxlink_prios = 0x11;
+             HSD_GObj_SetupProc(gobj, mn_8022BA1C, 5);
+         }
+@@ -483,8 +1372,8 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_LObj* lobj1;
              HSD_LObj* lobj2;
              gobj = GObj_Create(3, 4, 0x80);
@@ -192884,7 +193882,7 @@ index dfb2b5510..876234150 100644
              HSD_LObjSetNext(lobj1, lobj2);
              HSD_GObjObject_80390A70(gobj, (u8) HSD_GObj_LightKind, lobj1);
              GObj_SetupGXLink(gobj, HSD_GObj_LObjCallback, 0, 0x80);
-@@ -492,7 +1337,7 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -492,7 +1381,7 @@ void mnStageSel_Scene_OnEnter(void* arg0)
  
          {
              HSD_GObj* gobj = GObj_Create(0xE, 0xF, 0);
@@ -192893,7 +193891,7 @@ index dfb2b5510..876234150 100644
              HSD_GObjObject_80390A70(gobj, HSD_GObj_FogKind, fog);
              GObj_SetupGXLink(gobj, fn_8025A974, 0, 0x80);
          }
-@@ -518,6 +1363,12 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -518,6 +1407,12 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_JObjAnimAll(temp_r22_4);
          }
  
@@ -192906,7 +193904,7 @@ index dfb2b5510..876234150 100644
          make_icon_root(spDC);
  
          for (i = 0; i < 0x12; i++) {
-@@ -529,6 +1380,9 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -529,6 +1424,9 @@ void mnStageSel_Scene_OnEnter(void* arg0)
          for (i = 0; i < 0x1D; i++) {
              mnStageSel_803F06D0[i].x8 =
                  gm_80164430(mnStageSel_803F06D0[i].stkind) ? 2 : 1;
@@ -192916,7 +193914,7 @@ index dfb2b5510..876234150 100644
          }
  
          for (i = 0; i <= 0xA; i++) {
-@@ -578,13 +1432,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -578,13 +1476,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
              s32 temp_r22_7;
              HSD_JObj* temp_r23_3;
@@ -192934,7 +193932,7 @@ index dfb2b5510..876234150 100644
              temp_r23_3 = gobj->hsd_obj;
              lb_8000C1C0(temp_r23_3, spDC[i]);
              mnStageSel_803F06D0[i + 13].x0 = temp_r23_3;
-@@ -606,13 +1460,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -606,13 +1504,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_JObj* jobj;
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
              HSD_JObj* temp_r22_8;
@@ -192952,7 +193950,7 @@ index dfb2b5510..876234150 100644
              temp_r22_8 = gobj->hsd_obj;
              lb_8000C1C0(temp_r22_8, spDC[0x10]);
              do_anim(temp_r22_8, 2);
-@@ -625,14 +1479,14 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -625,14 +1523,14 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
              s32 temp_r22_9;
              HSD_JObj* temp_r23_6;
@@ -192971,7 +193969,7 @@ index dfb2b5510..876234150 100644
  
              temp_r23_6 = gobj->hsd_obj;
              lb_8000C1C0(temp_r23_6, spDC[i]);
-@@ -650,24 +1504,36 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -650,24 +1548,36 @@ void mnStageSel_Scene_OnEnter(void* arg0)
                  break;
              }
          }
@@ -193012,7 +194010,7 @@ index dfb2b5510..876234150 100644
                  g = gobj;
                  jobj2 = jobj;
                  HSD_GObj_SetupProc(g, fn_8025A310, 2);
-@@ -680,20 +1546,24 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -680,20 +1590,24 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_JObj* jobj;
              HSD_GObj* gobj;
              gobj = GObj_Create(HSD_GOBJ_CLASS_FIGHTER, 5, 0x80);
@@ -193041,7 +194039,7 @@ index dfb2b5510..876234150 100644
                  userdata->x4 = 0;
                  userdata->x2 = 0;
              }
-@@ -702,13 +1572,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -702,13 +1616,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
          {
              HSD_JObj* jobj;
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
@@ -193059,7 +194057,7 @@ index dfb2b5510..876234150 100644
  
              {
                  HSD_GObj* g;
-@@ -735,14 +1605,14 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -735,14 +1649,14 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_JObj* jobj;
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
              HSD_JObj* temp_r3_15 =
@@ -193078,7 +194076,7 @@ index dfb2b5510..876234150 100644
              jobj = gobj->hsd_obj;
              temp_r3_16 = HSD_MemAlloc(sizeof(*temp_r3_16));
              GObj_InitUserData(gobj, 4, HSD_Free, temp_r3_16);
-@@ -763,18 +1633,85 @@ static inline HSD_PadStatus* get_pad(u8 i)
+@@ -763,18 +1677,104 @@ static inline HSD_PadStatus* get_pad(u8 i)
  /// OnFrame
  void mnStageSel_Scene_OnFrame(void)
  {
@@ -193129,6 +194127,25 @@ index dfb2b5510..876234150 100644
 +            return;
 +        }
 +    }
++    {
++        unsigned int unlocked_mask = 0, struck_mask = 0;
++        int i;
++        int hover = (int) mnStageSel_804D6CAE;
++        int stkind = (hover >= 0 && hover < 30) ? (int) mnStageSel_803F06D0[hover].stkind : 0;
++        int is_online = mu_slippi_on_online_sss() ? 1 : 0;
++        int strike_en = mu_te2(MU_TE2_STAGE_STRIKE) ? 1 : 0;
++        int frozen_tog_en = (mu_te2(MU_TE2_FROZEN_TOGGLE) || mnStageSel_SlippiExtras()) ? 1 : 0;
++        int frozen_ps = (mu_slippi_sss_frozen() || (!is_online && (mu_stadium_frozen_option() || mu_te(MU_TE_FROZEN_STAGES)))) ? 1 : 0;
++        for (i = 0; i < NUM_STAGES; ++i) {
++            if (mnStageSel_803F06D0[i].x8 != 0 || mu_te_struck[i]) unlocked_mask |= (1u << i);
++            if (mu_te_struck[i]) struck_mask |= (1u << i);
++        }
++        mu_rui_note_sss(mexsel_map != NULL ? 1 : 0, mnStageSel_804D6CAF != 0 ? 1 : 0,
++                        mnStageSel_804D6CAF == 2 ? 1 : 0, hover, stkind,
++                        frozen_ps, strike_en, frozen_tog_en, is_online,
++                        mu_rui_sss_hover_ok, unlocked_mask, struck_mask,
++                        mu_rui_sss_cur_x, mu_rui_sss_cur_y);
++    }
 +#endif
      if (sss_data->force_stage_id >= 0) {
          mnStageSel_804D6CAF = 2;
@@ -193164,7 +194181,7 @@ index dfb2b5510..876234150 100644
          gm_801A4B60();
          return;
      }
-@@ -819,15 +1756,58 @@ void mnStageSel_Scene_OnFrame(void)
+@@ -819,15 +1819,58 @@ void mnStageSel_Scene_OnFrame(void)
          mnStageSel_804D6CA4 -= 1;
          return;
      }
@@ -193223,7 +194240,7 @@ index dfb2b5510..876234150 100644
          gm_801A4B60();
      }
  }
-@@ -838,6 +1818,10 @@ void mnStageSel_Scene_OnExit(UNUSED void* exit_data)
+@@ -838,6 +1881,10 @@ void mnStageSel_Scene_OnExit(UNUSED void* exit_data)
          lbArchive_80016EFC(mnStageSel_804D6C94);
          mnStageSel_804D6C94 = NULL;
      }
@@ -193234,7 +194251,7 @@ index dfb2b5510..876234150 100644
      {
          SSSData* sss = sss_data;
          sss->start_game = mnStageSel_804D6CAF == 2 ? true : false;
-@@ -851,10 +1835,22 @@ void mnStageSel_Scene_OnExit(UNUSED void* exit_data)
+@@ -851,10 +1898,22 @@ void mnStageSel_Scene_OnExit(UNUSED void* exit_data)
  
  int mnSelStageRandom(void)
  {

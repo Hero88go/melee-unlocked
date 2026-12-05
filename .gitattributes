@@ -7,3 +7,7 @@ port/linux/*.sh text eol=lf
 tools/*.sh text eol=lf
 port/tests/*.sh text eol=lf
 release/build-102/*.patch -text whitespace=-blank-at-eol,-blank-at-eof
+# Upstream stores these two with CRLF; keep their bytes as-is so the branch diff against
+# upstream stays the real hunks (core.autocrlf=true would otherwise store them as LF).
+sourceport/game/include/mu_native.h -text
+sourceport/game/shim/mu_online_abi.c -text

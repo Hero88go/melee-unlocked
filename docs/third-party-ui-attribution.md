@@ -65,3 +65,33 @@ will remove those additions without affecting the other appearance options.
 YAMPP's source credits list licenses for components it uses, but the review
 checkout did not provide a top-level YAMPP license grant. Do not copy a YAMPP
 file into this project until its applicable file-level license is confirmed.
+
+## Redesigned UI (optional)
+
+The optional Redesigned UI refresh (`port/runtime/gx/ui_sources/redesigned/`,
+invoked through `port/runtime/gx/redesigned_ui.h` and `redesigned_ui.cpp`) is a
+clean-room GPL-2.0-or-later implementation inspired visually by Dave Abarra's
+"Melee Redesigned" concept videos (`XbPBV71g1_s` and `ZC3DofH1h7Q`). No assets,
+wallpapers, fonts, or code from Dave Abarra or Nintendo are stored in this
+repository (the bundled fonts below are separately licensed): fighter portraits, stock icons, and stage previews are decoded at
+runtime from the player's own Melee NTSC 1.02 ISO when present, with procedural
+vector fallbacks otherwise. See `port/runtime/gx/ui_sources/redesigned/ORIGIN.md`
+for the full boundary and removal checklist.
+
+### Bundled fonts (SIL Open Font License 1.1)
+
+The Redesigned UI ("Main Stage", `docs/redesigned-ui/DIRECTION.md`) ships three type families in
+`port/runtime/gx/ui_sources/redesigned/assets/fonts/`, unmodified static TTFs from their upstream
+releases, each under the SIL Open Font License 1.1:
+
+| Family | Files | Copyright | Licence text |
+|---|---|---|---|
+| Barlow Condensed | `BarlowCondensed-SemiBold/Bold/ExtraBold/Black.ttf` | 2017 The Barlow Project Authors (https://github.com/jpt/barlow) | `docs/licenses/barlow-condensed-OFL.txt` |
+| Barlow | `Barlow-Medium/SemiBold/Bold.ttf` | 2017 The Barlow Project Authors (https://github.com/jpt/barlow) | `docs/licenses/barlow-OFL.txt` |
+| JetBrains Mono | `JetBrainsMono-Medium/Bold.ttf` | 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) | `docs/licenses/jetbrains-mono-OFL.txt` |
+
+The Barlow files come from the Google Fonts repository (`ofl/barlowcondensed`, `ofl/barlow`) and
+the JetBrains Mono files from `JetBrains/JetBrainsMono` (`fonts/ttf`). The same licence texts sit
+beside the fonts (`OFL-*.txt`), and the release packages copy them into `Licenses/`. The fonts are
+not sold on their own and keep their Reserved Font Names; obliques are drawn by shearing the
+upright glyphs at render time, so no modified font file exists.

@@ -216,6 +216,7 @@ int mu_slippi_menu_option(int row) { return row; }
 int mu_slippi_menu_label_kind(int row) { (void) row; return 0; }
 /* The two online pages are part of the online menus: off here. */
 int mu_slippi_online_pages(void) { return 0; }
+int mu_online_pages_page(void) { return 0; }
 int mu_online_pages_label(int row) { (void) row; return 0; }
 void mu_online_pages_describe(HSD_Text* text, int row) { (void) text; (void) row; }
 #if !MU_SQUAD
@@ -333,3 +334,28 @@ void* mu_slippi_sss_slpcss(void) { return NULL; }
 int mu_slippi_sss_frozen(void) { return 0; }
 void mu_slippi_sss_frozen_flip(void) {}
 void mu_slippi_sss_run_callback(int stage_behavior) { (void) stage_behavior; }
+
+/* ---- Redesigned UI online/ranked/chat getters: off without Slippi ---- */
+int mu_slippi_rui_menu_info(MuRuiOnlineMenuInfo* out)
+{
+    if (out != NULL) memset(out, 0, sizeof *out);
+    return 0;
+}
+void mu_slippi_rui_css_info(MuRuiOnlineCssInfo* out)
+{
+    if (out != NULL) memset(out, 0, sizeof *out);
+}
+void mu_slippi_rui_player_name(int slot, char* out, unsigned int cap)
+{
+    (void) slot;
+    if (out != NULL && cap > 0) out[0] = '\0';
+}
+void mu_slippi_chat_latest(char* out, unsigned int cap)
+{
+    if (out != NULL && cap > 0) out[0] = '\0';
+}
+int mu_ranked_rank_animating(void) { return 0; }
+void mu_ranked_rank_summary(char* out, unsigned int cap)
+{
+    if (out != NULL && cap > 0) out[0] = '\0';
+}

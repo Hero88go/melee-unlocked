@@ -11,6 +11,7 @@
 #include "controls.h"   // tap jump off and tilt stick (MuHostApi.control_flags)
 #include "../runtime/host/mu_plugin.h"
 #include "test_env.h"
+#include "flow_trace.h"   // MELEE_TEST_FLOW_TRACE: tools/flow_audit.py
 #include "layer_fingerprint.h"
 #ifdef YOUGAME_AGENT_TEST_HOOK
 #include "yougame_agent_paths.h"
@@ -71,6 +72,9 @@
 #include "gx_retro.h"
 #include "gx_shader.h"
 #include "render_options.h"
+#include "redesigned_ui.h"
+#include "host_skin.h"
+#include "net_overlay.h"
 #include "training_overlay.h"
 #include "ghost_ai.h"
 #include "practice_cpu.h"
@@ -1753,6 +1757,107 @@ int32_t h_console_has_save() {
   return g_console_boot && yougame::console::console_active() &&
       !yougame::console::console_engine().config().card_digest.empty();
 }
+// Tests only (tools/console_pair.py): MELEE_TEST_CONSOLE_PAIR_LOG=<file> writes one CSV row per
+// session frame, at the boundary the engine digests (before the body): the frame, the scene, the
+// match frame, the engine's state digest and a hash of all game memory (main memory, the image's
+// data and bss) minus the snapshot exclusions, the sound driver's state and the host's own API
+// pointer, which is the set the Friends handoff moves between processes. Two seats of one session
+// must write identical rows. MELEE_TEST_CONSOLE_PAIR_MEM=<n> hashes memory every n-th frame only
+// (0: never). Unset: nothing is read, hashed or written.
+struct ConsolePairLog {
+  FILE* file = nullptr;
+  uint32_t mem_every = 1;
+  std::vector<native_savestate::Span> spans[3];   // main memory, data, bss
+};
+ConsolePairLog g_pair_log;
+void append_sound_driver_exclusions(std::vector<MuStateRegion>& exclusions);
+
+void console_pair_log_begin(const MuStateRegion* regions, uint32_t count, std::vector<MuStateRegion> exclusions,
+                            const MuHostApi* api) {
+  const char* path = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_LOG");
+  if (!path || !*path || count != 3) return;
+  if (const char* every = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_MEM"); every && *every)
+    g_pair_log.mem_every = (uint32_t)std::strtoul(every, nullptr, 10);
+  append_sound_driver_exclusions(exclusions);
+  const uintptr_t binding = reinterpret_cast<uintptr_t>(api);
+  for (uint32_t j = 0; j < count; ++j) {
+    auto* p = static_cast<uint8_t*>(regions[j].address);
+    for (size_t k = 0; k + sizeof binding <= regions[j].size; k += alignof(uintptr_t))
+      if (!std::memcmp(p + k, &binding, sizeof binding)) exclusions.push_back({p + k, sizeof binding});
+  }
+  // MELEE_TEST_CONSOLE_PAIR_SKIP=<hex lo>-<hex hi>[,...]: more process-local ranges to leave out (the
+  // tool passes the C runtime's own state and other host pointers it finds in the library's symbols).
+  for (const char* p = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_SKIP"); p && *p;) {
+    char* end = nullptr;
+    const unsigned long long lo = std::strtoull(p, &end, 16);
+    if (!end || *end != '-') break;
+    const unsigned long long hi = std::strtoull(end + 1, &end, 16);
+    if (hi > lo) exclusions.push_back(MuStateRegion{(void*)(uintptr_t)lo, (uint32_t)(hi - lo)});
+    p = end;
+    while (*p == ',') ++p;
+  }
+  for (uint32_t j = 0; j < count; ++j)
+    g_pair_log.spans[j] = native_savestate::subtract(std::vector<MuStateRegion>(regions + j, regions + j + 1), exclusions);
+  g_pair_log.file = std::fopen(path, "w");
+  if (!g_pair_log.file) { host::log("console: pair log: cannot open %s", path); return; }
+  std::fprintf(g_pair_log.file, "frame,scene_major,scene,match_frame,rng,stage,digest,mem1,data,bss\n");
+  std::fflush(g_pair_log.file);
+  host::log("console: pair log %s (memory every %u frames)", path, g_pair_log.mem_every);
+}
+
+void console_pair_log_row(uint32_t frame, const MuStatePod& state) {
+  char mem[3][17] = {"-", "-", "-"};
+  if (g_pair_log.mem_every && frame % g_pair_log.mem_every == 0)
+    for (int j = 0; j < 3; ++j)
+      std::snprintf(mem[j], sizeof mem[j], "%016llx", (unsigned long long)native_savestate::hash_spans(g_pair_log.spans[j]));
+  std::fprintf(g_pair_log.file, "%u,%u,%u,%u,%08x,%d,%016llx,%s,%s,%s\n", frame, state.scene_major, state.scene,
+               state.match_frame, state.rng, state.console_valid ? (int)state.console_stage : -1,
+               (unsigned long long)yougame::console::Engine::state_digest(state), mem[0], mem[1], mem[2]);
+  std::fflush(g_pair_log.file);   // the process ends with ExitProcess, which keeps no stdio buffer
+  // MELEE_TEST_CONSOLE_PAIR_DUMP=<frame>[,<frame>...]: at those frames, <log>.<frame>.blocks gets
+  // one hash per block of the same memory (4 KB of main memory, 256 bytes of data and bss), so two
+  // seats' files show where they differ.
+  static const std::vector<uint32_t> dumps = [] {
+    std::vector<uint32_t> out;
+    for (const char* p = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_DUMP"); p && *p;) {
+      char* end = nullptr;
+      out.push_back((uint32_t)std::strtoul(p, &end, 10));
+      if (end == p) break;
+      p = *end == ',' ? end + 1 : end;
+    }
+    return out;
+  }();
+  if (std::find(dumps.begin(), dumps.end(), frame) == dumps.end()) return;
+  const char* path = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_LOG");
+  FILE* out = std::fopen((std::string(path) + "." + std::to_string(frame) + ".blocks").c_str(), "w");
+  if (!out) return;
+  static const char* const names[3] = {"mem1", "data", "bss"};
+  for (int j = 0; j < 3; ++j)
+    for (const auto& span : g_pair_log.spans[j]) {
+      const uint32_t block = j == 0 ? 4096 : 256;
+      for (uint32_t at = 0; at < span.size; at += block) {
+        const native_savestate::Span part{span.address + at, std::min(block, span.size - at)};
+        std::fprintf(out, "%s %llx %u %016llx\n", names[j], (unsigned long long)(uintptr_t)part.address, part.size,
+                     (unsigned long long)native_savestate::hash_spans({part}));
+      }
+    }
+  std::fclose(out);
+  // MELEE_TEST_CONSOLE_PAIR_RAW=<hex address>:<bytes>: the bytes themselves, beside the blocks.
+  if (const char* raw = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_RAW"); raw && *raw) {
+    char* end = nullptr;
+    const uintptr_t at = (uintptr_t)std::strtoull(raw, &end, 16);
+    const size_t size = end && *end == ':' ? (size_t)std::strtoul(end + 1, nullptr, 10) : 0;
+    bool inside = false;
+    for (const auto& spans : g_pair_log.spans)
+      for (const auto& span : spans)
+        inside |= at >= (uintptr_t)span.address && at + size <= (uintptr_t)span.address + span.size;
+    if (FILE* bin = inside ? std::fopen((std::string(path) + "." + std::to_string(frame) + ".raw").c_str(), "wb") : nullptr) {
+      std::fwrite(reinterpret_cast<const void*>(at), 1, size, bin);
+      std::fclose(bin);
+    }
+  }
+}
+
 int32_t h_console_frame_begin() {
   try {
 #ifdef MELEE_DOUBLES
@@ -1856,6 +1961,62 @@ static int (*g_update_ranked_busy)() = nullptr;
 static void (*g_look_snapshot)(MuLookSnapshot*) = nullptr;
 static void (*g_look_items)(MuLookItems*) = nullptr;
 static void (*g_look_extras)(MuLookExtras*) = nullptr;
+// Redesigned UI feeds (DIRECTION.md 6.4, 6.12, 6.15), four times a second on the game thread while
+// the Redesigned UI is on. Display only: nothing here reads or writes game memory.
+//   Net telemetry: the last second of the online session trace (ping, deepest rollback, waits, the
+//   stability word) and the Slippi input delay setting, for the player card and the match's net line.
+//   Replay Coach: the frame data the game measured, counted per port, for the Results ADVANCED tab.
+static void publish_redesigned_ui_feeds() {
+  if (!(gx::redesigned_ui::flags() & MU_RUI_FLAG_ENABLED)) return;
+  static double last = 0.0;
+  const double now = host::now_seconds();
+  if (now - last < 0.25) return;
+  last = now;
+
+  gx::redesigned_ui::NetTelemetry t = gx::redesigned_ui::net_telemetry();   // keeps what others set
+  const net_overlay::Summary s = net_overlay::summary();
+  const bool online = slippi::online::is_online_match();
+  const bool was_valid = t.valid;
+  t.valid = online || s.live;
+  if (t.valid) {
+    t.ping_ms = s.live ? s.ping_ms : slippi::online::ping_ms();
+    // The setting; with auto delay on the match may pick another from the ping (no live figure yet).
+    t.input_delay_frames = slippi::online::config().delay;
+    t.rollback_frames = s.deepest;
+    t.stability = (gx::redesigned_ui::NetStability)std::clamp(s.stability, 0, 2);
+    const std::vector<int> remote = slippi::online::remote_pings_ms();
+    t.opp_ping_ms = remote.empty() ? -1 : remote.front();
+  }
+  if (t.valid || was_valid) gx::redesigned_ui::set_net_telemetry(t);
+
+  // Game thread: a lock-free revision check first, so the events are copied (and the moments rebuilt)
+  // only after they changed, not every quarter second. The size alone missed a replaced event.
+  static uint64_t coach_seen = ~uint64_t{0};
+  const uint64_t coach_rev = replay_coach::revision();
+  if (coach_rev == coach_seen) return;
+  coach_seen = coach_rev;
+  const std::vector<replay_coach::Event> events = replay_coach::events();
+  gx::redesigned_ui::CoachStats c;
+  c.valid = !events.empty();
+  for (const replay_coach::Event& e : events) {
+    if (e.actor < 0 || e.actor > 3) continue;
+    if (e.kind == replay_coach::Kind::Landing && e.lcancel != 0) {
+      ++c.lcancel_total[e.actor];
+      if (e.lcancel == 1) ++c.lcancel_hit[e.actor];
+    } else if (e.kind == replay_coach::Kind::Tech) {
+      ++c.tech_total[e.actor];
+      if (e.advantage) ++c.tech_hit[e.actor];
+    }
+  }
+  for (int port = 0; port < 4 && c.valid; ++port)
+    for (const replay_coach::Moment& m : replay_coach::moments(events, port))
+      if (m.type == replay_coach::Moment::Unsafe) { ++c.unsafe[port]; if (m.punished) ++c.punished[port]; }
+  gx::redesigned_ui::set_coach_stats(c);
+}
+
+// A saved replay shows no toast (owner 2026-12-05: it was seen after every game, at the end and
+// again on the next screen). The log line is the record; the online results say REPLAY SAVED.
+
 void native_retrace() {
   ConsoleServiceScope service;
   struct ConsoleRetraceScope {
@@ -1873,6 +2034,7 @@ void native_retrace() {
     g_game.fire_alarms(engine.alarm_ticks());
   } else g_game.fire_alarms(host::cpu->tb);
   g_game.retrace();
+  publish_redesigned_ui_feeds();
   if (g_look_snapshot && lab::active()) {
     MuLookSnapshot snapshot{};
     g_look_snapshot(&snapshot);
@@ -6093,11 +6255,22 @@ int32_t h_card_boot_confirm(uint32_t channel, uint32_t decision) {
   return yougame::memcard::confirm(yougame::active(), channel, decision);
 }
 
+// A console session's game reads no diagnostic switch (the same input on every machine), except in
+// the loopback test session (MELEE_TEST_CONSOLE_LOOPBACK, tools/console_pair.py): there it reads the
+// two log switches the pair's checks read back, and the negative check's switch.
+const char* console_test_getenv(const char* name) {
+  static const bool loopback = [] { const char* v = host::test_env::getenv("MELEE_TEST_CONSOLE_LOOPBACK"); return v && *v; }();
+  if (!loopback) return nullptr;
+  for (const char* allowed : {"MELEE_TEST_RUI_BOUNDS_LOG", "MELEE_TEST_LIVE3D_LOG", "MELEE_TEST_RUI_IGNORE_SESSION"})
+    if (!std::strcmp(name, allowed)) return host::test_env::getenv(name);
+  return nullptr;
+}
+
 MuHostApi make_host() {
   MuHostApi h{};
   h.version = MU_HOST_API_VERSION;
   h.test_getenv = [](const char* name) -> const char* {
-    return yougame::console::console_active() ? nullptr : host::test_env::getenv(name);
+    return yougame::console::console_active() ? console_test_getenv(name) : host::test_env::getenv(name);
   };
   h.console_frame_begin = h_console_frame_begin;
   h.console_seed = h_console_seed;
@@ -6170,6 +6343,12 @@ MuHostApi make_host() {
   h.meleevs_tag_bind = h_meleevs_tag_bind;
   h.meleevs_battle = h_meleevs_battle;
   h.meleevs_lobby = h_meleevs_lobby;
+  // version 42: optional Redesigned UI refresh (mu_redesigned_ui.h)
+  h.redesigned_ui_flags = []() -> uint32_t { return gx::redesigned_ui::game_flags(); };
+  h.redesigned_ui_snapshot = [](const MuRedesignedUiSnapshot* snap) {
+    host::flow_trace::snapshot(snap);
+    gx::redesigned_ui::publish_snapshot(snap);
+  };
   return h;
 }
 
@@ -6343,6 +6522,18 @@ bool begin_console(std::unique_ptr<yougame::console::SessionLink> link,
     host::window_pump(); // same message pump as host::retrace, without time, alarms, or game callbacks
     if (host::exit_requested()) yougame::console::console_engine().end("window closed");
   };
+  // Tests only: the loopback session (tools/console_pair.py) plays this seat's --script and can log
+  // every frame's state and memory hash (console_pair_log_begin).
+  if (const char* loop = host::test_env::getenv("MELEE_TEST_CONSOLE_LOOPBACK"); loop && *loop) {
+    hooks.local_sample = [](MuPadStatus& pad) {
+      host::PadState p{};
+      if (!host::input_script_seat_pad(p)) return;
+      pad.button = p.button; pad.stick_x = p.stick_x; pad.stick_y = p.stick_y; pad.sub_x = p.sub_x; pad.sub_y = p.sub_y;
+      pad.trigger_l = p.trig_l; pad.trigger_r = p.trig_r; pad.analog_a = p.analog_a; pad.analog_b = p.analog_b; pad.err = p.err;
+    };
+    if (const char* log = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_LOG"); log && *log)
+      hooks.admitted = [](uint32_t frame, const MuStatePod& state) { if (g_pair_log.file) console_pair_log_row(frame, state); };
+  }
   const bool rollback = yougame::console::rollback_setting(std::getenv("MELEE_CONSOLE_ROLLBACK"));
   if (!yougame::console::console_engine().begin(std::move(link), config, std::move(hooks), rollback)) return false;
   // Friends (2 seats) whose host couldn't share its save: same fresh card on every seat, say so.
@@ -6894,6 +7085,133 @@ int run(void (*shutdown)(int)) {
     host::log(g_slippi_menus ? "resume: online (existing boot-to-Online menu; no search)"
                             : "resume: online ignored (Online boot menu unavailable)");
   apply_content_mode(-1);   // offline: the mod's files, if a profile is loaded
+  {
+    struct RuiFileEntry {
+      uint32_t offset = 0;
+      uint32_t length = 0;
+      uint32_t vanilla_start = 0;
+      bool is_cosmetic = false;
+    };
+    std::unordered_map<std::string, RuiFileEntry> ui_files;
+    ui_files.reserve(g_paths.size());
+    for (const auto& kv : g_paths) {
+      const int32_t entry = resolve_disc_entrynum(kv.first);
+      if (entry <= 0 || entry >= (int32_t)g_fst.size() || g_fst[(size_t)entry].dir) continue;
+      const FstFile& f = g_fst[(size_t)entry];
+      RuiFileEntry rec{f.offset, f.length, 0, false};
+      if (f.offset >= kCosmeticBase && !g_cosmetic_files.empty()) {
+        const auto upper = std::upper_bound(
+            g_cosmetic_files.begin(), g_cosmetic_files.end(), f.offset,
+            [](uint32_t addr, const CosmeticFile& cf) { return addr < cf.start; });
+        if (upper != g_cosmetic_files.begin()) {
+          const CosmeticFile& cf = *std::prev(upper);
+          if (f.offset >= cf.start && f.offset < cf.start + cf.length) {
+            rec.vanilla_start = cf.vanilla_start;
+            rec.is_cosmetic = true;
+          }
+        }
+      }
+      ui_files[kv.first] = rec;
+    }
+    host::log("redesigned ui: disc assets ready (%zu files)", ui_files.size());
+    auto read_mu = std::make_shared<std::mutex>();
+    // Shared, not copied: every HD asset job holds a copy of this reader (assets.inl HdAssetJob).
+    auto files = std::make_shared<const std::unordered_map<std::string, RuiFileEntry>>(std::move(ui_files));
+    gx::redesigned_ui::set_disc_reader([files = std::move(files), read_mu = std::move(read_mu)](const char* filename) -> std::vector<uint8_t> {
+      if (!filename || !*filename) return {};
+      // Virtual query: "@texpack:<base_name>" -> packed RGBA8 ("MURB" + u32 w + u32 h + pixels)
+      if (std::strncmp(filename, "@texpack:", 9) == 0) {
+        const std::string base(filename + 9);
+        if (base.empty() || (!gx::texpack::enabled() && !gx::texpack::cosmetics_enabled())) return {};
+        if (!gx::texpack::has(base)) return {};
+        auto rep = gx::texpack::load(base, 64ull * 1024 * 1024);
+        if (!rep || rep->width == 0 || rep->height == 0 || rep->width > 4096 || rep->height > 4096) return {};
+        const size_t level0 = (size_t)rep->width * (size_t)rep->height * 4u;
+        if (rep->pixels.size() < level0) return {};
+        std::vector<uint8_t> packed(12u + level0);
+        packed[0] = 'M'; packed[1] = 'U'; packed[2] = 'R'; packed[3] = 'B';
+        std::memcpy(packed.data() + 4, &rep->width, 4);
+        std::memcpy(packed.data() + 8, &rep->height, 4);
+        std::memcpy(packed.data() + 12, rep->pixels.data(), level0);
+        return packed;
+      }
+      // Virtual query: "@override:<rel_path>" -> raw PNG bytes from <exe_dir>/TexturePacks/RedesignedUI/<rel_path>
+      if (std::strncmp(filename, "@override:", 10) == 0) {
+        const char* rel = filename + 10;
+        if (!*rel || std::strstr(rel, "..") != nullptr || rel[0] == '/' || rel[0] == '\\') return {};
+#ifdef _WIN32
+        wchar_t mod_buf[32768];
+        const DWORD mn = GetModuleFileNameW(nullptr, mod_buf, (DWORD)_countof(mod_buf));
+        if (!mn || mn >= _countof(mod_buf)) return {};
+        const std::filesystem::path p =
+            std::filesystem::path(std::wstring(mod_buf, mn)).parent_path() / L"TexturePacks" / L"RedesignedUI" /
+            std::filesystem::u8path(rel);
+#else
+        const std::filesystem::path p = std::filesystem::path("TexturePacks") / "RedesignedUI" / std::filesystem::u8path(rel);
+#endif
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(p, ec)) return {};
+        std::ifstream f(p, std::ios::binary | std::ios::ate);
+        if (!f) return {};
+        const auto sz = f.tellg();
+        if (sz <= 0 || sz > 32 * 1024 * 1024) return {};
+        std::vector<uint8_t> png((size_t)sz);
+        f.seekg(0);
+        if (!f.read((char*)png.data(), (std::streamsize)sz)) return {};
+        return png;
+      }
+      // Virtual query: "@companion:<kind>:<target_path>" -> raw PNG bytes of active cosmetic companion
+      if (std::strncmp(filename, "@companion:", 11) == 0) {
+        const char* rest = filename + 11;
+        const char* colon = std::strchr(rest, ':');
+        if (!colon || colon == rest || !colon[1]) return {};
+        std::string kind(rest, (size_t)(colon - rest));
+        std::string target(colon + 1);
+        for (char& c : kind) c = (char)std::tolower((unsigned char)c);
+        for (char& c : target) c = (char)std::tolower((unsigned char)c);
+        for (const auto& item : host::cosmetics::active_companions()) {
+          std::string ik = item.kind, it = item.target_path;
+          for (char& c : ik) c = (char)std::tolower((unsigned char)c);
+          for (char& c : it) c = (char)std::tolower((unsigned char)c);
+          if (ik == kind && it == target && !item.path.empty()) {
+            std::ifstream f(std::filesystem::u8path(item.path), std::ios::binary | std::ios::ate);
+            if (!f) return {};
+            const auto sz = f.tellg();
+            if (sz <= 0 || sz > 32 * 1024 * 1024) return {};
+            std::vector<uint8_t> png((size_t)sz);
+            f.seekg(0);
+            if (!f.read((char*)png.data(), (std::streamsize)sz)) return {};
+            return png;
+          }
+        }
+        return {};
+      }
+      // Full FST lookup (case-insensitive, with or without leading '/') for UI, fighter, and stage DATs.
+      std::string key;
+      key.reserve(std::strlen(filename) + 2);
+      if (filename[0] != '/') key.push_back('/');
+      for (const char* p = filename; *p; ++p) key.push_back((char)std::tolower((unsigned char)*p));
+      const auto it = files->find(key);
+      if (it == files->end()) return {};
+      const RuiFileEntry& rec = it->second;
+      if (rec.length < 0x20 || rec.length > 64u * 1024 * 1024) return {};
+      std::vector<uint8_t> out(rec.length);
+      if (rec.is_cosmetic) {
+        // No read_mu: cosmetics::read is safe on any thread (an atomic snapshot of the runtime state,
+        // its own lock for stage pins, host::disc_read's lock), as the game's DVD worker relies on.
+        if (host::cosmetics::read(rec.vanilla_start, 0, out.data(), rec.length) !=
+            host::cosmetics::OverrideRead::Success) {
+          return {};
+        }
+        return out;
+      }
+      {
+        std::lock_guard<std::mutex> lock(*read_mu);
+        if (!jukebox_disc_read(rec.offset, out.data(), rec.length)) return {};
+      }
+      return out;
+    });
+  }
 #ifndef MELEE_NO_SLIPPI
   // A YouGame start boots on the main menu unless the app asked for Online (build 103).
   if (g_resume_online) slippi::online::request_boot_online();
@@ -7118,6 +7436,7 @@ int run(void (*shutdown)(int)) {
 #endif
   host::native_retrace = native_retrace;
   publish_handoff_join_info(game_regions,region_count,exclusions,&api);
+  if (g_console_boot) console_pair_log_begin(game_regions, region_count, exclusions, &api);   // tests only
 #ifdef YOUGAME_AGENT_TEST_HOOK
   handoff_start(game_regions, region_count, exclusions, &api);
 #endif

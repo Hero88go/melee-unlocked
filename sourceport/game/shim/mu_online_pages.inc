@@ -724,3 +724,177 @@ static void pages_frame(HSD_GObj* menu, int canvas, int idle)
     pages_arrows_show(data, !agent_copy && !lobby_page && mn_804A04F0.cur_menu == MENU_KIND_8 &&
                             data->state != MENU_STATE_EXIT_FROM && data->state != MENU_STATE_ENTER_FROM);
 }
+
+/* Read-only snapshot helpers for Redesigned UI (shim/mu_redesigned_ui.c). Display only. */
+static void rui_copy_str(char* dst, unsigned int cap, const char* src)
+{
+    unsigned int n = 0;
+    if (dst == NULL || cap == 0) return;
+    if (src == NULL) { dst[0] = '\0'; return; }
+    while (src[n] != '\0' && n + 1 < cap) {
+        dst[n] = src[n];
+        n++;
+    }
+    dst[n] = '\0';
+}
+
+static const char* rui_online_label_str(int opt, int use_pages)
+{
+    if (use_pages) {
+        switch (pages_label_of(opt, slippi_submenu)) {
+        case MP_L_YG_RANKED:         return "YOUGAME RANKED";
+        case MP_L_YG_DOUBLES_RANKED: return "YOUGAME RANKED";   /* its slider chip says DOUBLES */
+        case MP_L_YG_UNRANKED:       return "YOUGAME UNRANKED";
+        case MP_L_BOTH_UNRANKED:     return "BOTH UNRANKED";
+        case MP_L_SLP_UNRANKED:      return "SLIPPI UNRANKED";
+        case MP_L_SLP_DIRECT:        return "SLIPPI DIRECT";
+        case MP_L_SLP_TEAMS:         return "SLIPPI TEAMS";
+        case MP_L_SLP_PARTY:         return "SLIPPI PARTY";
+        case MP_L_YG_FRIENDS:        return "YOUGAME FRIENDS";
+        case MP_L_YG_DOUBLES:        return "YOUGAME DOUBLES";
+        case MP_L_YG_SQUAD:          return "SQUAD STRIKE";
+        case MP_L_TOURNAMENT:        return "TOURNAMENT";
+        default: break;
+        }
+    }
+    switch (opt) {
+    case MU_SLP_MODE_RANKED:    return "RANKED";
+    case MU_SLP_MODE_UNRANKED:  return "UNRANKED";
+    case MU_SLP_MODE_DIRECT:    return "DIRECT";
+    case MU_SLP_MODE_TEAMS:     return "TEAMS";
+    case MU_SLP_MODE_PARTY:     return "PARTY";
+    case MU_SLP_OPT_FRIENDS:    return "FRIENDS";
+#ifdef MELEE_DOUBLES
+    case MU_SLP_OPT_DOUBLES:    return "DOUBLES";
+#endif
+#if MU_SQUAD
+    case MU_SLP_OPT_SQUAD:      return "SQUAD STRIKE";
+#endif
+    case MU_SLP_OPT_TOURNAMENT: return "TOURNAMENT";
+    case MU_SLP_OPT_SLIPPI:     return "SLIPPI";
+    default:                    return "ONLINE";
+    }
+}
+
+static const char* rui_online_desc_str(int opt, int use_pages)
+{
+    const char* w = use_pages ? pages_row_words(opt) : NULL;
+    if (w != NULL) return w;
+    switch (opt) {
+    case MU_SLP_MODE_RANKED:
+        return pages_ranked_doubles(opt) ? "Ranked 2v2, alone or with a friend."
+                                         : "Competitive ranked matchmaking.";
+    case MU_SLP_MODE_UNRANKED:
+        if (use_pages && pages_unranked_value() == 1) return "Search both YouGame and Slippi queues.";
+        return "Quickplay matchmaking without rating.";
+    case MU_SLP_MODE_DIRECT:    return "Play a friend using a connect code.";
+    case MU_SLP_MODE_TEAMS:     return "Play 2v2 doubles using a connect code.";
+    case MU_SLP_MODE_PARTY:     return "Free-for-all matchmaking with items.";
+    case MU_SLP_OPT_FRIENDS:    return "Play with friends on YouGame.";
+#ifdef MELEE_DOUBLES
+    case MU_SLP_OPT_DOUBLES:    return "Play 2v2, alone or with a friend.";
+#endif
+#if MU_SQUAD
+    case MU_SLP_OPT_SQUAD:      return "Play with 4 fighters each.";
+#endif
+    case MU_SLP_OPT_TOURNAMENT: return "Join a live online tournament.";
+    case MU_SLP_OPT_SLIPPI:     return "Switch to Slippi online modes.";
+    default:                    return "";
+    }
+}
+
+int mu_slippi_rui_menu_info(MuRuiOnlineMenuInfo* out)
+{
+    int i, count, use_pages, ranked_slider_row;
+    const char* uname;
+    const char* ucode;
+    if (out == NULL) return 0;
+    memset(out, 0, sizeof *out);
+    if (!mu_slippi_menus_enabled()) return 0;
+
+    use_pages = pages();
+    uname = (const char*) user_name;
+    ucode = (const char*) user_code;
+    if (uname[0] != '\0') {
+        if (ucode[0] != '\0') {
+            snprintf(out->online_tag, sizeof out->online_tag, "%s (%s)", uname, ucode);
+        } else {
+            rui_copy_str(out->online_tag, sizeof out->online_tag, uname);
+        }
+    }
+    if (use_pages) {
+        out->connected = slippi_submenu ? (pages_slippi_open() ? 1 : 0)
+                                        : ((ranked_supported || (yg_flags & YG_ROWS_OPEN) != 0) ? 1 : 0);
+    } else {
+        out->connected = (slp.app_state == MU_SLP_APP_LOGGED_IN || (yg_flags & YG_ROWS_OPEN) != 0) ? 1 : 0;
+    }
+
+    if (mn_804A04F0.cur_menu != MENU_KIND_8) {
+        return 1;
+    }
+
+    count = mu_slippi_menu_count();
+    if (count > 8) count = 8;
+    out->row_count = count;
+    ranked_slider_row = use_pages ? pages_ranked_row() : -1;
+
+    for (i = 0; i < count; ++i) {
+        const int opt = mu_slippi_menu_option(i);
+        rui_copy_str(out->labels[i], sizeof out->labels[i], rui_online_label_str(opt, use_pages));
+        rui_copy_str(out->descs[i], sizeof out->descs[i], rui_online_desc_str(opt, use_pages));
+        if (!mn_80229938(MENU_KIND_8, i)) {
+            out->disabled_mask |= (1u << i);
+        }
+        if (yougame_soon() && !slippi_submenu && opt != MU_SLP_OPT_SLIPPI) {
+            out->coming_soon_mask |= (1u << i);
+        }
+        if (use_pages && !agent_copy) {
+            if (opt == MU_SLP_MODE_UNRANKED) {
+                const int v = pages_unranked_value();
+                out->has_slider[i] = 1;
+                rui_copy_str(out->slider_text[i], sizeof out->slider_text[i],
+                             v == 1 ? "YouGame | [Both] | Slippi"
+                           : v == 2 ? "YouGame | Both | [Slippi]"
+                                    : "[YouGame] | Both | Slippi");
+            } else if (i == ranked_slider_row) {
+                out->has_slider[i] = 1;
+                rui_copy_str(out->slider_text[i], sizeof out->slider_text[i],
+                             doubles_ranked ? "Singles | [Doubles]"
+                                            : "[Singles] | Doubles");
+            }
+        }
+    }
+
+    if (pages_notice != NULL && mn_804A04F0.hovered_selection == pages_notice_row) {
+        rui_copy_str(out->notice, sizeof out->notice, pages_notice);
+    } else if (slippi_link_notice) {
+        rui_copy_str(out->notice, sizeof out->notice, "Sign in to Slippi (press Y to link account).");
+    } else if (tournament_text[0] != '\0' &&
+               mu_slippi_menu_option(mn_804A04F0.hovered_selection) == MU_SLP_OPT_TOURNAMENT) {
+        rui_copy_str(out->notice, sizeof out->notice, tournament_text);
+    }
+    return 1;
+}
+
+void mu_slippi_rui_player_name(int slot, char* out, unsigned int cap)
+{
+    const char* src = NULL;
+    if (out == NULL || cap == 0) return;
+    out[0] = '\0';
+    if (slot < 0 || slot >= 4 || !mu_slippi_menus_enabled() || !mu_slippi_in_online_game()) return;
+    if (last_match.names[slot][0] != '\0') {
+        src = (const char*) last_match.names[slot];
+    } else if (slot == (int) (last_match.local_index & 3) && last_match.local_name[0] != '\0') {
+        src = (const char*) last_match.local_name;
+    } else if (slot == (int) (last_match.remote_index & 3) && last_match.opp_name[0] != '\0') {
+        src = (const char*) last_match.opp_name;
+    }
+    if (src != NULL) {
+        unsigned int n = 0;
+        while (n < 31 && src[n] != '\0' && n + 1 < cap) {
+            out[n] = src[n];
+            n++;
+        }
+        out[n] = '\0';
+    }
+}

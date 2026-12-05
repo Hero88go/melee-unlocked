@@ -241,3 +241,15 @@ void mu_css_pick_preview(int door, int port, unsigned char* ck, unsigned char* c
     if (d->sel_icon < CSS_NONE && icons[d->sel_icon].char_kind == p->ckind) *color = d->costume;
     if (!held) *ck = (unsigned char) p->ckind;
 }
+
+/* Redesigned UI: the longest B hold of a hand on the select, in frames. The game counts it in the
+ * cursor (xA) and leaves the screen after 30; the BACK blade fills with it. */
+int mu_css_back_hold_frames(void)
+{
+    int i, best = 0;
+    for (i = 0; i < MU_CSS_DOORS; i++) {
+        const struct CSSCursorData* c = mnCharSel_804A0BC0[i];
+        if (c != NULL && (int) c->xA > best) best = (int) c->xA;
+    }
+    return best;
+}

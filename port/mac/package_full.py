@@ -84,7 +84,7 @@ def main():
     (res/'Shaders').mkdir()
     (res/'Shaders/crt-shaders.pak').write_bytes(packaging['shader_pak']())
     copy(ROOT/'port/app/bailey_cut.bmp',res/'ui/bailey.bmp')
-    for source in ['gd_melee','mockups','menu_previews','vendor']:
+    for source in ['gd_melee','mockups','menu_previews','vendor','redesigned']:
         copy(ROOT/'port/runtime/gx/ui_sources'/source/'assets',res/'ui_sources'/source)
     copy(ROOT/'docs/training-mods.md',res/'TrainingMods.md')
     # Keep the same notices as the Linux packaging script, without executing Linux packaging.

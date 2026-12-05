@@ -15,6 +15,7 @@
 // it back, Start cancels.
 // SPDX-License-Identifier: GPL-3.0-only
 #include "phob_menu.h"
+#include "host_skin.h"
 #include "phob_adapter_input.h"
 #include "yougame_link.h"
 #include "host.h"
@@ -1204,6 +1205,7 @@ PhobNativeOut phob_native_frame(const PhobNativeIn& in_frame) {
   }
   pm::font_ensure();
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
+  gx::host_skin::Recolor palette(dl);   // Redesigned UI: Main Stage tokens (DIRECTION.md 6.15); no-op otherwise
   const float gx0 = in_frame.x0, gy0 = in_frame.y0, gx1 = in_frame.x1, gy1 = in_frame.y1;
   const float u = (gy1 - gy0) / 720.0f, W = gx1 - gx0;
   const float a = ease((float)(in_frame.time - g_changed_at) / 0.12f) * 0.25f + 0.75f;

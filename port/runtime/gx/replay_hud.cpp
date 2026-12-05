@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "host.h"
 #include "replay_hud.h"
+#include "host_skin.h"
 
 #include "practice_menu.h"
 #include "replay_bar.h"
@@ -102,13 +103,20 @@ ImU32 c_value(int sign, float a) {
 }
 ImU32 c_live(float a) { return rgba(214, 40, 58, a); }
 
+// Redesigned UI (DIRECTION.md 6.15): Main Stage plates instead of the fades, Barlow instead of the
+// game's font, and the colours through the skin's palette pass (gold becomes signal). Same layout.
+bool g_skin = false;   // this frame
+float g_u = 1.0f;
+
 // Fades to nothing at its right end.
 void edge_plate(ImDrawList* dl, float x0, float y0, float x1, float y1, float a) {
+  if (g_skin) { gx::host_skin::plate(dl, ImVec2(x0, y0), ImVec2(x1, y1), 0.9f * a, 6.0f * g_u, gx::host_skin::col::signal(a)); return; }
   dl->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(x1, y1), rgba(0, 0, 0, 0.66f * a), rgba(0, 0, 0, 0.0f),
                               rgba(0, 0, 0, 0.0f), rgba(0, 0, 0, 0.66f * a));
 }
 // Dark in the middle, fading out at both ends.
 void banner(ImDrawList* dl, float cx, float y0, float w, float h, float a) {
+  if (g_skin) { gx::host_skin::plate(dl, ImVec2(cx - w * 0.5f, y0), ImVec2(cx + w * 0.5f, y0 + h), a, 8.0f * g_u); return; }
   const float solid = w * 0.18f;
   dl->AddRectFilledMultiColor(ImVec2(cx - w * 0.5f, y0), ImVec2(cx - w * 0.5f + solid, y0 + h), rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.76f * a),
                               rgba(0, 0, 0, 0.76f * a), rgba(0, 0, 0, 0));
@@ -117,9 +125,19 @@ void banner(ImDrawList* dl, float cx, float y0, float w, float h, float a) {
                               rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.76f * a));
 }
 
-float tw(float px, const std::string& s) { return practice_menu::text_width(px, s.c_str()); }
+gx::host_skin::Face face_for(float px) {
+  return px >= 20.0f * g_u ? gx::host_skin::Face::Title : gx::host_skin::Face::BodyBold;
+}
+float tw(float px, const std::string& s) {
+  if (g_skin) return gx::host_skin::text_size(face_for(px), px * 1.15f, s.c_str()).x;
+  return practice_menu::text_width(px, s.c_str());
+}
 // The game's text with its shadow; titles lean like the game's.
 void say(ImDrawList* dl, float x, float y, float px, ImU32 c, const std::string& s, float skew = 0.0f) {
+  if (g_skin) {
+    gx::host_skin::outlined_text(dl, face_for(px), px * 1.15f, ImVec2(x, y - px * 0.1f), c, s.c_str(), std::max(1.0f, 1.5f * g_u));
+    return;
+  }
   practice_menu::text(dl, x, y, px, c, s.c_str(), skew, true);
 }
 void say_centered(ImDrawList* dl, float cx, float y, float px, ImU32 c, const std::string& s, float skew = 0.0f) {
@@ -365,6 +383,9 @@ void frame(int style, const practice_menu::Frame& f) {
   if (replay_bar::all_hidden()) return;
 
   // ---- drawing ----
+  g_skin = gx::host_skin::active();
+  g_u = u;
+  gx::host_skin::Recolor palette(dl);   // no-op without the skin
   const float x0 = f.game_x0, x1 = f.game_x1, y0 = f.game_y0, y1 = f.game_y1;
   const float M = kMargin * u, cxm = (x0 + x1) * 0.5f;
   const std::string name = replay_control::player_name(live >= 0 ? live : g.port);
@@ -390,7 +411,8 @@ void frame(int style, const practice_menu::Frame& f) {
     const int32_t limit = try_limit(rs.length);
     if (live >= 0) {
       const float bw = tw(kCaption * u, "LIVE") + 16 * u;
-      dl->AddRectFilled(ImVec2(x, y + 2 * u), ImVec2(x + bw, y + 22 * u), c_live(1), 4 * u);
+      if (g_skin) gx::host_skin::blade(dl, ImVec2(x, y + 2 * u), ImVec2(x + bw, y + 22 * u), c_live(1), 3 * u);
+      else dl->AddRectFilled(ImVec2(x, y + 2 * u), ImVec2(x + bw, y + 22 * u), c_live(1), 4 * u);
       say(dl, x + 8 * u, y + 6 * u, kCaption * u, c_white(1), "LIVE");
       say(dl, x + bw + 10 * u, y, kTitle * u, c_white(1), name, 0.1f);
       std::string right = "Try " + std::to_string(std::max(1, g.tries));

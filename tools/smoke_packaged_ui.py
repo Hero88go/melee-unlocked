@@ -11,17 +11,21 @@ def main() -> None:
     parser.add_argument("--package", type=Path, required=True)
     parser.add_argument("--iso", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--exe", default="melee_port.exe",
+                        help="the packaged game to start: melee_port.exe (Static Recomp) or melee_source.exe")
     args = parser.parse_args()
     package = args.package.resolve()
     iso = args.iso.resolve()
     output = args.out.resolve()
-    exe = package / "melee_port.exe"
+    exe = package / args.exe
     if not exe.is_file() or not iso.is_file():
         raise SystemExit("package executable or ISO is missing")
     output.parent.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["MELEE_SETTINGS_TAB"] = "Customize"
     env["MELEE_TEST_STYLE_GALLERY"] = "1"
+    # Never the player's own cache: the Redesigned UI's art cache goes beside the capture.
+    env.setdefault("MELEE_RUI_HD_CACHE_DIR", str(output.parent / "hd-cache"))
     command = [
         str(exe), "--iso", str(iso), "--hidden", "--load-settings", "--pc-settings-open",
         "--backend", "d3d12", "--frames", "360", "--capture-frame", "0",

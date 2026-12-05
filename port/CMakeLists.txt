@@ -526,6 +526,9 @@ add_test(NAME port_controls_wiring COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURR
 add_test(NAME port_stadium_lab_leftover COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/stadium_lab_leftover_test.py")
 add_test(NAME port_shim_reply_capacity COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/shim_reply_capacity_test.py")
 add_test(NAME port_yougame_merge COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/yougame_merge_test.py")
+# tools/flow_audit.py (docs/flow-audit.md): the trace parser and checks without a game, then the
+# unattended flows in the real game (port_flow_audit_game, at the end of this file).
+add_test(NAME port_flow_audit_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/flow_audit.py" --self-test)
 add_test(NAME port_yougame_0956_merge COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/yougame_0956_merge_test.py")
 add_test(NAME port_yougame_0962_merge COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/yougame_0962_merge_test.py")
 add_test(NAME port_yougame_0963_merge COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/yougame_0963_merge_test.py")
@@ -887,11 +890,40 @@ target_link_libraries(port_gc_adapter_origin_test PRIVATE port_libusb setupapi h
 add_test(NAME port_gc_adapter_origin COMMAND port_gc_adapter_origin_test)
 set_tests_properties(port_gc_adapter_reset PROPERTIES TIMEOUT 10)
 # The disc is the player's own: with MELEE_TEST_ISO set the test also draws four fighters from it.
-add_executable(port_skin_thumbnail_test tests/skin_thumbnail_test.cpp tests/skin_thumbnail_stubs.cpp runtime/host/skin_thumbnail.cpp runtime/gx/gx_texture.cpp)
+add_executable(port_skin_thumbnail_test tests/skin_thumbnail_test.cpp tests/skin_thumbnail_stubs.cpp runtime/host/skin_thumbnail.cpp runtime/host/hsd_model_renderer.cpp runtime/gx/gx_texture.cpp)
 target_include_directories(port_skin_thumbnail_test PRIVATE runtime/host runtime/gx third_party)
 target_compile_features(port_skin_thumbnail_test PRIVATE cxx_std_17)
 target_compile_definitions(port_skin_thumbnail_test PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
 add_test(NAME port_skin_thumbnail COMMAND port_skin_thumbnail_test $ENV{MELEE_TEST_ISO})
+add_executable(port_hsd_model_renderer_test tests/hsd_model_renderer_test.cpp runtime/host/hsd_model_renderer.cpp runtime/gx/gx_texture.cpp)
+target_include_directories(port_hsd_model_renderer_test PRIVATE runtime/host runtime/gx third_party)
+target_compile_features(port_hsd_model_renderer_test PRIVATE cxx_std_17)
+target_compile_definitions(port_hsd_model_renderer_test PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+add_test(NAME port_hsd_model_renderer COMMAND port_hsd_model_renderer_test $ENV{MELEE_TEST_ISO})
+set_tests_properties(port_hsd_model_renderer PROPERTIES TIMEOUT 120)
+if(WIN32)
+  # The Redesigned UI's live GPU fighters (Direct3D 12) against the CPU still they replace
+  add_executable(port_live_fighter_gpu_test tests/live_fighter_gpu_test.cpp runtime/host/hsd_model_renderer.cpp runtime/gx/gx_texture.cpp)
+  target_include_directories(port_live_fighter_gpu_test PRIVATE runtime/host runtime/gx third_party)
+  target_compile_features(port_live_fighter_gpu_test PRIVATE cxx_std_17)
+  target_compile_definitions(port_live_fighter_gpu_test PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN)
+  target_link_libraries(port_live_fighter_gpu_test PRIVATE d3d12 dxgi d3dcompiler)
+  add_test(NAME port_live_fighter_gpu COMMAND port_live_fighter_gpu_test $ENV{MELEE_TEST_ISO})
+  set_tests_properties(port_live_fighter_gpu PROPERTIES TIMEOUT 180)
+  # The same on Direct3D 11 and Vulkan (live_fighter_d3d11.h, live_fighter_vulkan.h)
+  add_executable(port_live_fighter_backends_test tests/live_fighter_backends_test.cpp runtime/host/hsd_model_renderer.cpp runtime/gx/gx_texture.cpp)
+  target_include_directories(port_live_fighter_backends_test PRIVATE runtime/host runtime/gx third_party third_party/vulkan-headers/include)
+  target_compile_features(port_live_fighter_backends_test PRIVATE cxx_std_17)
+  target_compile_definitions(port_live_fighter_backends_test PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN)
+  target_link_libraries(port_live_fighter_backends_test PRIVATE d3d11 dxgi d3dcompiler)
+  foreach(dxc_dll dxcompiler.dll dxil.dll)
+    add_custom_command(TARGET port_live_fighter_backends_test POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${CMAKE_CURRENT_SOURCE_DIR}/third_party/dxc/bin/${dxc_dll}" "$<TARGET_FILE_DIR:port_live_fighter_backends_test>/${dxc_dll}")
+  endforeach()
+  add_test(NAME port_live_fighter_gpu_d3d11 COMMAND port_live_fighter_backends_test --backend=d3d11 "$ENV{MELEE_TEST_ISO}")
+  add_test(NAME port_live_fighter_gpu_vulkan COMMAND port_live_fighter_backends_test --backend=vulkan "$ENV{MELEE_TEST_ISO}")
+  set_tests_properties(port_live_fighter_gpu_d3d11 port_live_fighter_gpu_vulkan PROPERTIES TIMEOUT 240)
+endif()
 add_executable(port_cosmetic_mods_test tests/cosmetic_mods_test.cpp runtime/host/cosmetic_mods.cpp runtime/host/updater.cpp)
 target_include_directories(port_cosmetic_mods_test PRIVATE runtime/host runtime/ppc runtime/hle runtime/gx "${PORT_GEN}" third_party)
 target_compile_features(port_cosmetic_mods_test PRIVATE cxx_std_17)
@@ -936,6 +968,14 @@ if(NOT EXISTS "${PORT_GEN}/guest_sources.cmake")
   message(FATAL_ERROR "port: generated code missing; run python port/recomp/recomp.py")
 endif()
 include("${PORT_GEN}/guest_sources.cmake")
+# A hand-made stub translation (a host build with no disc) must still define what guest_registry.h
+# declares; one without name_table left every target linking guest to fail on guest::name_table_count.
+file(STRINGS "${PORT_GEN}/function_names.cpp" melee_name_table_count REGEX "name_table_count")
+if(NOT melee_name_table_count)
+  message(FATAL_ERROR "port: ${PORT_GEN}/function_names.cpp defines no guest::name_table / name_table_count "
+    "(runtime/ppc/guest_registry.h); regenerate with port/recomp/recomp.py or add empty tables as "
+    "app/source_guest_boundary.cpp does")
+endif()
 # The memory card test above includes hle.h, which needs the generated hle_decls.h: follow
 # PORT_GEN when the translation is somewhere other than port/generated.
 target_include_directories(port_hle_card_test PRIVATE "${PORT_GEN}")
@@ -1190,7 +1230,7 @@ target_link_libraries(port_static_gecko_test PRIVATE runtime guest)
 target_compile_options(port_static_gecko_test PRIVATE /EHsc)
 target_compile_definitions(port_static_gecko_test PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
 add_test(NAME port_static_gecko COMMAND port_static_gecko_test)
-set_tests_properties(port_static_gecko PROPERTIES TIMEOUT 30)
+set_tests_properties(port_static_gecko PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)   # 77: no shipped code handler (stub generated code)
 # Holds native routines (a GCC-built parity library, see sourceport/game) to the translated game bit
 # for bit, routine by routine. Needs the disc.
 add_executable(port_native_parity tests/native_parity.cpp)
@@ -1548,7 +1588,7 @@ target_link_libraries(runtime PUBLIC port_imgui)
 # Lab view: feeds Slippi events through lab::feed and checks where the silhouettes land. Links the
 # ImGui core only (no renderer), so it runs headless. With a .slp and a Lab folder as arguments it
 # dumps draw data for tools/lab_render.py instead (see the test's header).
-add_executable(port_lab_view_test tests/lab_view_test.cpp runtime/gx/lab_view.cpp
+add_executable(port_lab_view_test tests/lab_view_test.cpp runtime/gx/lab_view.cpp runtime/gx/host_skin.cpp
   third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
   third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp)
 target_include_directories(port_lab_view_test PRIVATE runtime/gx runtime/host runtime/ppc third_party third_party/imgui)
@@ -1558,6 +1598,7 @@ add_test(NAME port_lab_view COMMAND port_lab_view_test)
 set_tests_properties(port_lab_view PROPERTIES TIMEOUT 30)
 
 add_executable(port_coming_soon_overlay_test tests/coming_soon_overlay_test.cpp runtime/gx/coming_soon_overlay.cpp
+  runtime/gx/host_skin.cpp
   third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
   third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp)
 target_include_directories(port_coming_soon_overlay_test PRIVATE runtime/gx third_party/imgui)
@@ -1565,6 +1606,18 @@ target_compile_features(port_coming_soon_overlay_test PRIVATE cxx_std_17)
 target_compile_definitions(port_coming_soon_overlay_test PRIVATE MELEE_COMING_SOON_TEST_CLOCK=1)
 add_test(NAME port_coming_soon_overlay COMMAND port_coming_soon_overlay_test)
 set_tests_properties(port_coming_soon_overlay PROPERTIES TIMEOUT 10)
+
+add_executable(port_redesigned_ui_test tests/redesigned_ui_test.cpp
+  runtime/gx/redesigned_ui.cpp runtime/host/hsd_model_renderer.cpp runtime/gx/gx_texture.cpp runtime/gx/host_skin.cpp
+  third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
+  third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp)
+target_include_directories(port_redesigned_ui_test PRIVATE
+  runtime/gx runtime/abi runtime/host runtime/ppc third_party third_party/imgui)
+target_compile_features(port_redesigned_ui_test PRIVATE cxx_std_17)
+target_compile_definitions(port_redesigned_ui_test PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS
+  MU_RUI_FONT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/runtime/gx/ui_sources/redesigned/assets/fonts")
+add_test(NAME port_redesigned_ui COMMAND port_redesigned_ui_test)
+set_tests_properties(port_redesigned_ui PROPERTIES TIMEOUT 30)
 
 # NVIDIA Streamline (DLSS): optional, enabled only when the headers, import library, and core
 # redistributable DLLs are all present. A source archive may intentionally omit proprietary runtime
@@ -1668,3 +1721,11 @@ add_test(NAME port_phob_backup COMMAND port_phob_backup_test)
 
 # The local-only NVIDIA integrator (see melee_add_local_nvidia_integrator at the top).
 melee_add_local_nvidia_integrator(runtime melee_port melee_source)
+
+# tools/flow_audit.py --ctest: the unattended flows in the real game, hidden, scripted pads, signed out.
+# It needs melee_game.dll beside melee_source.exe. 77: no game build or no Melee ISO.
+if(TARGET melee_source)
+  add_test(NAME port_flow_audit_game COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/flow_audit.py" --ctest
+           --exe "$<TARGET_FILE:melee_source>" --out "${CMAKE_BINARY_DIR}/flow-audit")
+  set_tests_properties(port_flow_audit_game PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77 LABELS "game;slow")
+endif()

@@ -837,6 +837,9 @@ bool window_take_partner_tab() {
 void window_prefer_background(bool) {}
 void window_prefer_vulkan(bool) {}   // a Win32 window takes any renderer
 
+// MELEE_TEST_BIG_WINDOW=1 (hidden test runs): keep the exact client size asked for (see window_create).
+static bool g_exact_client_size = false;
+
 void* window_create(int w, int h, const wchar_t* title, bool visible, bool flip) {
   // Starting DLSS and the graphics device keeps this thread away from its messages for 5 to 12 s on some
   // PCs (sl.dlss alone took 5.4 s on 11-19). After about 4 s Windows calls a window that has not read its
@@ -886,6 +889,13 @@ void* window_create(int w, int h, const wchar_t* title, bool visible, bool flip)
   // status line drawn on it) under the taskbar; cap it the way apply_client_size does for later sizes. A hidden
   // test window is never capped: its client is the size asked, so the overlays are drawn at the picture's own size
   // (11-29: capped to 1904x1001 under a 1920x1080 picture, every overlay in a test capture sat ~7% up and left).
+  // MELEE_TEST_BIG_WINDOW=1 on a hidden test run also keeps the exact client size for later sizes
+  // (apply_client_size): screenshot harnesses (tools/rui_capture.py) read a back buffer of that size, and the
+  // overlay must be laid out over the same pixels.
+  {
+    const char* big = host::test_env::getenv("MELEE_TEST_BIG_WINDOW");
+    g_exact_client_size = !visible && big && *big == '1';
+  }
   if (!boxed && !yougame::embed_toplevel() && visible) {
     RECT work{};
     if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) {
@@ -1157,7 +1167,7 @@ void apply_client_size(int w, int h) {
   // A picked size on a maximized window: Windows keeps it maximized and ignores the new frame.
   if (IsZoomed(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
   MONITORINFO info{sizeof(info)};
-  if (GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST), &info)) {
+  if (!g_exact_client_size && GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST), &info)) {
     // A client area larger than the monitor's work area leaves the title bar off screen with no way
     // to drag it back, so cap it at what the desktop can actually show.
     RECT frame{0, 0, w, h};
@@ -3079,6 +3089,16 @@ bool input_script_active() {
 void input_script_peek(uint32_t retrace, PadState out[4]) {
   for (int i = 0; i < 4; ++i) { std::memset(&out[i], 0, sizeof out[i]); out[i].err = -1; }
   if (input_script_active()) script_pads(retrace, false, out);
+}
+
+bool input_script_seat_pad(PadState& out) {
+  if (!input_script_active()) return false;
+  PadState scripted[4];
+  for (auto& p : scripted) { std::memset(&p, 0, sizeof p); p.err = -1; }
+  script_pads(retrace_count(), true, scripted);
+  if (scripted[0].err != 0) return false;
+  out = scripted[0];
+  return true;
 }
 
 std::atomic<bool> g_rumble_enabled{true};

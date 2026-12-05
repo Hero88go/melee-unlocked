@@ -179,7 +179,8 @@ def ship_vulkan_cache(source, target):
     """The warmed Vulkan SPIR-V and its recipes (as tools/package_release.py ships them for Windows):
     SPIR-V is the same on every GPU and driver, so a first Linux session on Vulkan builds its common
     pipelines before the first frame. The recipes ship as vk_recipes.shipped.bin, which an extracted
-    update never writes over the player's own vk_recipes.bin."""
+    update never writes over the player's own vk_recipes.bin. Warm it with tools/vk_warm_cache.py too,
+    so the magnifier's lens is in it at every MSAA count."""
     recipes = source / 'vk_recipes.bin'
     if not recipes.is_file():
         print(f'vulkan cache: none at {source} (first Vulkan sessions compile their shaders)')
@@ -432,7 +433,7 @@ def main():
     (folder / 'ui').mkdir()
     shutil.copy2(ROOT / 'port/app/bailey_cut.bmp', folder / 'ui/bailey.bmp')
     ui_src = ROOT / 'port/runtime/gx/ui_sources'
-    for source in ('gd_melee', 'mockups', 'menu_previews', 'vendor'):
+    for source in ('gd_melee', 'mockups', 'menu_previews', 'vendor', 'redesigned'):
         shutil.copytree(ui_src / source / 'assets', folder / 'ui_sources' / source)
     for sub in ('User/Slippi', 'Replays', 'MusicPacks', 'Borders', 'VideoBackgrounds', 'Mods/Discs', 'Mods/Saves'):
         (folder / sub).mkdir(parents=True, exist_ok=True)
@@ -459,6 +460,9 @@ def main():
                      (ROOT / 'port/third_party/onnxruntime/LICENSE', 'onnxruntime.txt'),
                      (ROOT / 'port/third_party/onnxruntime/ThirdPartyNotices.txt', 'onnxruntime-third-party.txt'),
                      (ROOT / 'port/runtime/gx/ui_sources/gd_melee/assets/kit/SourceSans3-OFL.md', 'source-sans-3-OFL.md'),
+                     (ROOT / 'docs/licenses/barlow-OFL.txt', 'barlow-OFL.txt'),
+                     (ROOT / 'docs/licenses/barlow-condensed-OFL.txt', 'barlow-condensed-OFL.txt'),
+                     (ROOT / 'docs/licenses/jetbrains-mono-OFL.txt', 'jetbrains-mono-OFL.txt'),
                      (ROOT / 'docs/third-party-ui-attribution.md', 'ui-attribution.md'),
                      (ROOT / 'docs/third-party-training-mode-ce.txt', 'training-mode-ce.txt')):
         if not src.is_file():

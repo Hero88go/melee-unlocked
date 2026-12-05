@@ -1,0 +1,92 @@
+# Every symbol shim/mu_live3d.c may link against (docs/redesigned-ui/live-3d.md section 5, rule 11).
+# The melee_game build stops if the object references anything else (sourceport/tools/check_live3d_imports.py).
+# Adding a name here is a review decision: no Fighter_, Player_, Stage_, Ground_, Camera_, Item_, effect,
+# sound (lbAudioAx_), random-number (HSD_Rand*), lbDvd_ or lbArchive_ call, ever.
+
+# The game, read only or display only (rule 11's list)
+ftParts_8007487C
+lbAnim_8001E6D8
+viGetCharAnimByIndex
+gm_GetCurrentGameMode
+ftData_803C1F40
+ftData_803C2360
+ftData_803C2468
+ftData_UnkIntPairs
+CostumeListsForeachCharacter
+HSD_RandSeedPtr
+# HSD's inline setters assert on bad data (review P4: checked per fighter on the allow-list)
+__assert
+
+# HSD: archives, the model, its animation, one camera and three lights
+HSD_ArchiveGetExtern
+HSD_ArchiveGetPublicAddress
+HSD_ArchiveLocateExtern
+HSD_ArchiveParse
+HSD_CObjAlloc
+HSD_CObjEndCurrent
+HSD_CObjSetCurrent
+HSD_CObjSetEyePosition
+HSD_CObjSetFar
+HSD_CObjSetInterest
+HSD_CObjSetNear
+HSD_CObjSetPerspective
+HSD_CObjSetProjectionType
+HSD_CObjSetScissor
+HSD_CObjSetUpVector
+HSD_CObjSetViewport
+HSD_DObjClearFlags
+HSD_DObjSetFlags
+HSD_GetHeap
+HSD_GObj_80390EB8
+HSD_JObjAnimAll
+HSD_JObjDispAll
+HSD_JObjGetDObj
+HSD_JObjGetFlags
+HSD_JObjLoadJoint
+HSD_JObjRemoveAll
+HSD_JObjReqAnimAll
+HSD_JObjSetMtxDirtySub
+HSD_LObj_803668EC
+HSD_LObjAlloc
+HSD_LObjSetColor
+HSD_LObjSetFlags
+HSD_LObjSetPosition
+HSD_LObjSetupInit
+
+# GX: the tagged copy, and the write-gather pipe
+GXCopyTex
+GXSetCopyClear
+GXSetTexCopyDst
+GXSetTexCopySrc
+mu_wg_cursor
+mu_wg_flush
+mu_wg_high_water
+
+# OS: heap 0 and the log
+OSAllocFromHeap
+OSFreeToHeap
+OSReport
+mu_os_heap_descriptor
+
+# The shim: session rules, flags, the disc and clock (mu_live3d_abi.c), tests
+mu_lobby_css
+mu_online_active
+mu_online_resim_active
+mu_replay_on
+mu_rui_css_active
+mu_rui_flags
+mu_slippi_css_online
+mu_test_getenv
+mu_live3d_abi_aram
+mu_live3d_abi_file
+mu_live3d_abi_read
+mu_live3d_abi_ticks_us
+mu_lbheap_range
+
+# The C library
+memcpy
+memset
+strcmp
+strlen
+strncmp
+vsnprintf

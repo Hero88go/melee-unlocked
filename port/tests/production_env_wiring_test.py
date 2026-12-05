@@ -15,8 +15,10 @@ class WiringTest(unittest.TestCase):
                 source = path.read_text(encoding='utf-8-sig')
                 for match in re.finditer(r'([\w:]*getenv)\("(MELEE_TEST_[A-Z0-9_]+|MELEE_SNAPSHOT_EXCLUDE)"\)', source):
                     sites += 1
-                    expected = 'host::test_env::getenv' if path.suffix == '.cpp' else 'mu_test_getenv'
-                    self.assertEqual(match[1], expected, f'{path.relative_to(ROOT)}: {match[2]}')
+                    # A header may be C (the game's shims: mu_test_getenv) or C++ (host::test_env::getenv);
+                    # a C header cannot name the C++ policy, so either is the policy.
+                    expected = ('host::test_env::getenv',) if path.suffix == '.cpp' else ('mu_test_getenv', 'host::test_env::getenv')
+                    self.assertIn(match[1], expected, f'{path.relative_to(ROOT)}: {match[2]}')
         self.assertGreaterEqual(sites, 75)
 
     def test_parent_and_host_callback_wiring(self):
@@ -25,9 +27,14 @@ class WiringTest(unittest.TestCase):
         bridge = (ROOT / 'port/runtime/hle/yougame_link.cpp').read_text()
         self.assertIn('host::test_env::yougame_session = active();', bridge)
         host = (ROOT / 'port/app/source_host.cpp').read_text()
-        # Through the policy; a console session reads none (same input on every machine).
+        # Through the policy; a console session reads none (same input on every machine), except the
+        # loopback test session's three (tools/console_pair.py), and only in that session.
         self.assertIn('h.test_getenv = [](const char* name) -> const char* {\n'
-                      '    return yougame::console::console_active() ? nullptr : host::test_env::getenv(name);', host)
+                      '    return yougame::console::console_active() ? console_test_getenv(name) : host::test_env::getenv(name);', host)
+        session = host.split('const char* console_test_getenv(const char* name) {', 1)[1].split('\n}\n', 1)[0]
+        self.assertIn('host::test_env::getenv("MELEE_TEST_CONSOLE_LOOPBACK")', session)
+        self.assertIn('if (!loopback) return nullptr;', session)
+        self.assertEqual(session.count('"MELEE_TEST_'), 4)   # the loopback switch and the three it allows
         layer = host.split('std::string iso_layer_fingerprint(', 1)[1].split('std::string dir_layer_fingerprint', 1)[0]
         self.assertIn('layer_fingerprint(g_mod_overlay', layer)
         self.assertNotIn('fingerprints.txt', layer)

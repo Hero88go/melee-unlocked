@@ -66,3 +66,19 @@ build-*/
 
 # onnxruntime runtime libraries (tools/fetch_onnxruntime.py); headers and license are vendored
 /port/third_party/onnxruntime/bin/
+
+# Screenshot harness output (tools/rui_capture.py)
+/captures/
+
+# Debug artefacts the host and tools drop at the repo root
+*.dmp
+/melee_port_crash.*
+/*.ppm
+/settings-view.txt
+
+# Redesigned UI design work (mockups, renders, reviews, research, the spec) and test-tool notes:
+# kept on disk, never pushed (owner 2026-12-05).
+/docs/redesigned-ui/
+/docs/flow-audit.md
+/docs/rui-capture.md
+/docs/testing/console-pair.md

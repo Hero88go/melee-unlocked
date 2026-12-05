@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "signin_overlay.h"
+#include "host_skin.h"
 
 #include "qr_code.h"
 #include "yougame_link.h"
@@ -18,8 +19,8 @@ using yougame::signin::Button;
 using yougame::signin::Screen;
 namespace words = yougame::signin;
 
-const ImVec4 kText(1.0f, 0.97f, 0.99f, 1.0f);
-const ImVec4 kSoft(0.78f, 0.76f, 0.84f, 1.0f);
+ImVec4 kText(1.0f, 0.97f, 0.99f, 1.0f);   // UI thread; the Redesigned UI's paper and mist while it is on
+ImVec4 kSoft(0.78f, 0.76f, 0.84f, 1.0f);
 const ImU32 kPink = IM_COL32(245, 40, 140, 255);
 
 const char* label(Button b) {
@@ -131,14 +132,27 @@ void draw(float x0, float y0, float x1, float y1) {
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.96f, 0.16f, 0.55f, 0.75f));
   ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.96f, 0.16f, 0.55f, 1.0f));
   ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+  // Redesigned UI (DIRECTION.md 6.13, 6.15): the Main Stage control set over the stock look (0 radius,
+  // ink plate, signal focus and edge, Barlow), and a (10, 10) hard shadow. Same layout.
+  const bool skin = gx::host_skin::active();
+  const gx::host_skin::WindowStyle main_stage(skin);
+  kText = skin ? ImGui::ColorConvertU32ToFloat4(gx::host_skin::col::paper()) : ImVec4(1.0f, 0.97f, 0.99f, 1.0f);
+  kSoft = skin ? ImGui::ColorConvertU32ToFloat4(gx::host_skin::col::mist()) : ImVec4(0.78f, 0.76f, 0.84f, 1.0f);
   const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
   Button pressed = Button::None;
   if (ImGui::Begin("##yougame_sign_in", nullptr, flags)) {
     const ImVec2 at = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
-    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(at.x + 1.0f, at.y + 10.0f * u), ImVec2(at.x + 5.0f * u, at.y + size.y - 10.0f * u), kPink, 3.0f);
+    if (skin) {
+      ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(at.x + 10.0f * u, at.y + 10.0f * u),
+                                                    ImVec2(at.x + size.x + 10.0f * u, at.y + size.y + 10.0f * u),
+                                                    gx::host_skin::col::void_(0.55f));
+      ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + 6.0f * u, at.y + size.y), gx::host_skin::col::signal());
+    } else {
+      ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(at.x + 1.0f, at.y + 10.0f * u), ImVec2(at.x + 5.0f * u, at.y + size.y - 10.0f * u), kPink, 3.0f);
+    }
 
-    ImGui::PushFont(nullptr, font_size(19.0f * u));
+    ImGui::PushFont(skin ? gx::host_skin::font(gx::host_skin::Face::Title) : nullptr, font_size((skin ? 24.0f : 19.0f) * u));
     ImGui::TextColored(kText, "%s", v.title.empty() ? words::kTitle : v.title.c_str());
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(0, 2.0f * u));

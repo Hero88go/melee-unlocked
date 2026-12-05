@@ -2,13 +2,16 @@
 #include "coming_soon_overlay.h"
 
 #include "practice_menu.h"
+#include "host_skin.h"
 
 #include <imgui.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <cmath>
+#include <string>
 
 #ifdef MELEE_COMING_SOON_TEST_CLOCK
 int64_t melee_coming_soon_test_clock_ms();
@@ -109,6 +112,24 @@ void sparkle(ImDrawList* dl, ImVec2 o, float r, uint32_t col) {
 // its ends: COMING SOON! `left` is where its left edge meets its middle line, `u` one game pixel in
 // the window, `t` the seconds since it popped in.
 void sticker(ImDrawList* dl, ImVec2 left, float u, float t, const char* text) {
+  if (gx::host_skin::active()) {
+    // Redesigned UI (DIRECTION.md 6.3 menu_row_coming_soon_mask, 6.15): an outlined "COMING SOON"
+    // blade, ink with a signal rim and signal caps, on a hard shadow. No rainbow, no sway.
+    if (t < 0.0f) return;
+    const float a = std::clamp(t / 0.12f, 0.0f, 1.0f);
+    std::string caps = text ? text : "";
+    for (char& c : caps) c = (char)std::toupper((unsigned char)c);
+    while (!caps.empty() && (caps.back() == '!' || caps.back() == ' ')) caps.pop_back();
+    const float px = std::round(13.0f * u);
+    const ImVec2 ts = gx::host_skin::text_size(gx::host_skin::Face::Display, px, caps.c_str());
+    const float h = 19.0f * u, w = ts.x + 16.0f * u;
+    const ImVec2 p0(left.x + 4.0f * u, left.y - h * 0.5f), p1(p0.x + w, p0.y + h);
+    gx::host_skin::blade(dl, p0, p1, gx::host_skin::col::ink900(0.94f * a), 3.0f * u, gx::host_skin::col::void_(0.55f * a));
+    gx::host_skin::blade_outline(dl, p0, p1, gx::host_skin::col::signal(a), std::max(1.0f, 1.5f * u));
+    gx::host_skin::text(dl, gx::host_skin::Face::Display, px, ImVec2(p0.x + 8.0f * u, p0.y + (h - ts.y) * 0.5f),
+                        gx::host_skin::col::signal(a), caps.c_str());
+    return;
+  }
   const float px = 13 * u, tw = practice_menu::text_width(px, text), w = tw + 18 * u, h = 22 * u;
   const ImVec2 c(left.x + w * 0.5f + 3 * u, left.y);
   const float pop = t < 0.0f ? 0.0f : t < 0.18f ? t / 0.18f * 1.18f : t < 0.32f ? 1.18f - (t - 0.18f) / 0.14f * 0.18f : 1.0f;

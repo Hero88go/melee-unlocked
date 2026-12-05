@@ -12,6 +12,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "user_texture.h"
 #include "practice_menu.h"
+#include "host_skin.h"
 
 #include "host.h"
 #include "practice_cpu.h"
@@ -2467,6 +2468,7 @@ ReplayPanel replay_panel(int style, const Frame& f, const ReplayPanelIn& panel_i
   g_f = f;
   g_c = practice_cpu::config();
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
+  gx::host_skin::Recolor palette(dl);   // Redesigned UI: Main Stage tokens (6.15); no-op otherwise
   font_ready();
   static bool was_open = false;
   if (!f.open) { was_open = false; return out; }
@@ -2552,6 +2554,7 @@ Result frame(int style, const Frame& f) {
   g_c = practice_cpu::config();
   g_c_changed = false;
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
+  gx::host_skin::Recolor palette(dl);   // Redesigned UI: Main Stage tokens (6.15); no-op otherwise
   font_ready();
   // Tests: MELEE_TEST_PRACTICE_MENU=<page>,<cursor> opens straight on a page.
   static bool test_done = false;
@@ -2998,6 +3001,7 @@ void draw_search_banner(const SearchBanner& b, float dw, float dh, float x0, flo
   if (b.stage == 0 || x1 <= x0 || y1 <= y0) return;
   if (!font_ready()) return;
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
+  gx::host_skin::Recolor palette(dl);   // Redesigned UI: Main Stage tokens (6.15); no-op otherwise
   const Geo g = geo_of(dw, dh, x0, y0, x1, y1);
   if (banner_in(b) <= 0.001f) return;
   g_banner_drawn = ImGui::GetTime();
@@ -3011,6 +3015,7 @@ void draw_search_banner(const SearchBanner& b, float dw, float dh, float x0, flo
 
 void draw_notice(const Notice& n, float dw, float dh, float x0, float y0, float x1, float y1, float top_frac) {
   if (x1 <= x0 || y1 <= y0 || !font_ready()) return;
+  gx::host_skin::Recolor palette(ImGui::GetBackgroundDrawList());   // Redesigned UI (6.15)
   notice_plate(ImGui::GetBackgroundDrawList(), geo_of(dw, dh, x0, y0, x1, y1), n, top_frac);
 }
 
@@ -3018,6 +3023,7 @@ void draw_keep_ask(const KeepAsk& k, float dw, float dh, float x0, float y0, flo
   (void)dh;
   if (x1 <= x0 || y1 <= y0 || !font_ready()) return;
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
+  gx::host_skin::Recolor palette(dl);   // Redesigned UI: Main Stage tokens (6.15); no-op otherwise
   const Geo g = geo_of(dw, dh, x0, y0, x1, y1);
   const float u = g.u;
   const float in = ease((float)k.shown_ms / 260.0f);

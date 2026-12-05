@@ -66,6 +66,7 @@ int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...);
 #include <sysdolphin/baselib/gobjplink.h>
 #include <sysdolphin/baselib/tobj.h>
 int mu_console_active(void);
+int mu_rui_css_active(void);
 
 /* The online event CSS has one virtual door/cursor at 0, regardless of
  * the controller used to enter it. Offline/Friends retain their four doors. */
@@ -1065,6 +1066,11 @@ static void squad_buttons(int port)
         return;
     }
     if (!(pressed & HSD_PAD_Z)) return;
+    /* The Redesigned UI select cannot show a squad, so it would hand the screen back to the vanilla one
+     * (mu_rui_css_active). There Z does not start a squad in plain VS: a squad mode picked on purpose
+     * (online Squad Strike, the lobby) and a squad already started keep Z. A display setting may gate
+     * this: Z here is local VS input, and mu_rui_css_active is 0 in every shared session. */
+    if (gmSquad_Count(target) == 0 && !gmSquad_OnlineChosen() && !gmSquad_LobbyChosen() && mu_rui_css_active()) return;
     if (squad_on_random(cursor)) {
         HSD_PadCopyStatus[gmSquad_OnlineChosen() ? mnCharSel_804D6CF0 : port].trigger &= ~HSD_PAD_Z;
         if (!gmSquad_LobbyChosen() && squad_players() > 2) { lbAudioAx_80024030(3); return; }
