@@ -3177,7 +3177,9 @@ void friends_entry(const std::string& room, bool host_reenter, bool held_reenter
       for (const auto& p : participants) if (ranked::str(p,"connectionId") == me) player = ranked::str(p,"id");
       // This report completes the page's held-room contract before mpFriend.room is sent.
       *last_room = {{"type","mpRoom"},{"code",code},{"queue","private"},{"size",2},{"me",player},
-          {"players",participants},{"participants",participants},{"revision",revision}};
+          {"players",participants},{"participants",participants},{"revision",revision},
+          // The one overlay command this game takes (a "leave" push ends the held room); its own menus do the rest.
+          {"commands",json::array({"leave"})}};
       lobby_report_replaced();
       bridge(*last_room,1000);
       friends::lobby.report_ready();
@@ -6068,7 +6070,8 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
         lobby_reported = room->revision;
         try {
           report_lobby(room_code, json{{"type", "mpRoom"}, {"code", room_code}, {"queue", "private"}, {"size", 6}, {"me", lobby_me},
-                                       {"players", room->participants}, {"participants", room->participants}, {"revision", room->revision}});
+                                       {"players", room->participants}, {"participants", room->participants}, {"revision", room->revision},
+                                       {"commands", json::array({"leave"})}});  // the overlay's Leave; its own menus do the rest
         } catch (const update::Required&) { throw; } catch (...) {}
       }
       {
