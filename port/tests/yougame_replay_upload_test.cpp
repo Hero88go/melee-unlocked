@@ -88,7 +88,7 @@ int main() {
   CHECK(kMaxSize == 8323072);
   CHECK(allowed_size(0) && allowed_size(kMaxSize));
   CHECK(!allowed_size(kMaxSize + 1) && !allowed_size(UINT64_MAX));
-  CHECK(file_name("C:\\Users\\p\\Replays\\Game_20261211T101500.slp") == "Game_20261211T101500.slp");
+  CHECK(file_name("D:\\Melee\\Replays\\Game_20261211T101500.slp") == "Game_20261211T101500.slp");
   CHECK(file_name("/home/p/Replays\\Game_20261211T101500.slp") == "Game_20261211T101500.slp");
   CHECK(file_name("/home/p/Replays/Game_X.slp") == "Game_X.slp" && file_name("Game_X.slp") == "Game_X.slp");
   std::cout << "replay upload: " << checks << " checks passed\n";
