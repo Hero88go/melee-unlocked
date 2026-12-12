@@ -53,6 +53,12 @@ void online_match_state(bool open);
 // Host-only, lock-free: the game's state for the YouGame button (yougame_game_state.h kPlaying,
 // kPaused, kMenu). A worker sends gameState on a change and again after each reconnect.
 void report_game_state(int state);
+// The recorder takes the room at Game Start, while it is still joined, and keeps it with that
+// recording. Once the exact .slp is finalized and closed, finished_replay queues its public Rooms
+// upload. created_ms uses steady_clock milliseconds, from when this file was created. No folder
+// scan, no wait for networking, and no upload for app-Play or agent runs.
+std::string replay_room();
+void finished_replay(const std::string& path, const std::string& room, uint64_t created_ms);
 
 // Launched by the YouGame desktop app (including Slippi-routed Unranked).
 bool active();

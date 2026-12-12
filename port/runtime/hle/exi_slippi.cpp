@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cmath>
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -113,6 +114,8 @@ std::atomic<int> g_live_stocks[4] = {-1, -1, -1, -1};   // live_stocks: the Disc
 time_t g_start_time = 0;
 std::map<uint8_t, std::map<uint8_t, uint32_t>> g_char_usage;   // player index -> internal character -> frames
 std::string g_replay_path;
+std::string g_replay_room;
+uint64_t g_replay_created_ms = 0;
 uint64_t g_replays_written = 0;
 
 std::vector<uint8_t> generate_metadata() {
@@ -146,9 +149,11 @@ std::vector<uint8_t> generate_metadata() {
 bool g_discard_replay = false;   // this match cannot be played back from its file (see discard_current_replay)
 const char* g_discard_reason = nullptr;   // why, for the log; null is the 20XX CPUs
 
-void close_file() {
-  if (!g_file) return;
-  std::fclose(g_file); g_file = nullptr;
+bool close_file() {
+  if (!g_file) return false;
+  bool complete = std::ferror(g_file) == 0;
+  if (std::fclose(g_file) != 0) complete = false;
+  g_file = nullptr;
   host::voice::replay::record_end(!g_discard_replay);   // its <replay>.voice goes with it
   if (g_discard_replay) {
     g_discard_replay = false;
@@ -160,13 +165,14 @@ void close_file() {
     host::log("slippi: replay not kept: %s (%s)", g_replay_path.c_str(),
               g_discard_reason ? g_discard_reason : "20XX CPUs were on, and a replay cannot hold what they do");
     g_discard_reason = nullptr;
-    return;
+    return false;
   }
   ++g_replays_written;
   host::log("slippi: replay written: %s (%u raw bytes, last frame %d)", g_replay_path.c_str(), g_written, g_last_frame);
 #ifdef YOUGAME_AGENT_TEST_HOOK
   host::log("replay: recording written to %s", g_replay_path.c_str());
 #endif
+  return complete;
 }
 
 void create_file() {
@@ -188,6 +194,10 @@ void create_file() {
 #endif
   g_file = _wfopen(std::filesystem::u8path(g_replay_path).wstring().c_str(), L"wb");
   if (!g_file) { host::log("slippi: cannot create %s", g_replay_path.c_str()); return; }
+  // Keep this match's room beside its exact file, before a disconnect or a later match replaces it.
+  g_replay_room = !playback::enabled() && yougame::session() ? yougame::replay_room() : std::string();
+  g_replay_created_ms = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
   const uint8_t header[] = {'{', 'U', 3, 'r', 'a', 'w', '[', '$', 'U', '#', 'l', 0, 0, 0, 0};
   std::fwrite(header, 1, sizeof header, g_file);
   g_written = 0;
@@ -368,7 +378,9 @@ void write_to_file(const uint8_t* payload, uint32_t length, const char* option) 
     uint8_t size_bytes[4] = {(uint8_t)(g_written >> 24), (uint8_t)(g_written >> 16), (uint8_t)(g_written >> 8), (uint8_t)g_written};
     std::fseek(g_file, 11, SEEK_SET);
     std::fwrite(size_bytes, 1, 4, g_file);
-    close_file();
+    // Shutdown closes partial recordings too. Only the game's Game End event finishes a match.
+    if (close_file() && length > 0 && payload[0] == CMD_RECEIVE_GAME_END)
+      yougame::finished_replay(g_replay_path, g_replay_room, g_replay_created_ms);
   }
 }
 

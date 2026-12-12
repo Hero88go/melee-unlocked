@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "launcher_yougame.h"
+#include "../runtime/hle/yougame_replay_upload.h"
 #include "launcher_yougame_app.h"
 #include "launcher_yougame_web.h"
 #include "../runtime/hle/yougame_friends_room_contract.h"
@@ -587,6 +588,10 @@ Backend real_backend() {
   b.ticket = [](const std::string& body) {
     const Reply r = site("POST", "/api/multiplayer/ticket", body);
     const json j = parse_or_empty(r.body);
+    // A finished file is not a match search. Keep the site's status for the game's quiet retries,
+    // including a refusal with no JSON body; ordinary match tickets keep their existing errors.
+    if (parse_or_empty(body).value("finished", json()) == true)
+      return json{{"ok", r.status >= 200 && r.status < 300}, {"status", r.status}, {"result", j}}.dump();
     if (r.status != 200 || (j.is_object() && j.count("error"))) site_error(r, "YouGame could not find a match");
     return r.body;
   };
@@ -1665,6 +1670,16 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
       return reply(200, {{"ok", true}, {"result", json::object()}});
     }
     if (type == "mpTicket") {
+      // The same public ticket endpoint also accepts a completed replay for an already joined
+      // room. Pass its scope through without adding a queue, joining a room or naming a new match.
+      if (q.value("finished", json()) == true) {
+        const std::string room = q.value("record", json()).is_string() ? q["record"].get<std::string>() : "";
+        if (!::yougame::replay_upload::room_code(room)) return reply(200, {{"ok", false}, {"status", 400}});
+        json body{{"slug", kSlug}, {"record", room}, {"finished", true}};
+        if (q.count("record_build") && q["record_build"].is_string() &&
+            ::yougame::replay_upload::build_id(q["record_build"].get<std::string>())) body["record_build"] = q["record_build"];
+        return reply(200, parse_or_empty(backend.ticket(body.dump())));
+      }
       const bool ranked = q.value("ranked", false);
       // A queue's ticket (not a room by its code, a direct code or a world): this player searches it now.
       if (!q.count("room") && !q.count("direct") && !q.count("world")) {

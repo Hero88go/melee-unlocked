@@ -33,6 +33,7 @@
 #include "../../app/launcher_room_state.h"
 #include "yougame_room_relay.h"
 #include "yougame_live_stream.h"
+#include "yougame_replay_upload.h"
 #include "yougame_lobby.h"
 #include "yougame_lobby_search.h"
 #include "yougame_console_link.h"
@@ -883,6 +884,7 @@ json bridge_http(const json& body, int timeout_ms, const std::function<bool()>& 
   HINTERNET req = WinHttpOpenRequest(conn, L"POST", u.path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0);
   std::string result;
   bool sent = false;
+  DWORD status = 0, status_size = sizeof status;
   {
     PendingHttp pending(req, cancelled);
     if (req) {
@@ -893,6 +895,9 @@ json bridge_http(const json& body, int timeout_ms, const std::function<bool()>& 
       std::string data = body.dump();
       sent = WinHttpSendRequest(req, headers.c_str(), (DWORD)-1, data.data(), (DWORD)data.size(), (DWORD)data.size(), 0) &&
              WinHttpReceiveResponse(req, nullptr);
+      if (sent && replay_upload::finished_request(body))
+        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size, WINHTTP_NO_HEADER_INDEX);
       char buf[4096];
       DWORD got = 0;
       while (sent && WinHttpReadData(req, buf, sizeof buf, &got) && got) {
@@ -905,6 +910,8 @@ json bridge_http(const json& body, int timeout_ms, const std::function<bool()>& 
   if (!sent && cancelled && cancelled()) throw std::runtime_error("Cancelled");
   if (!sent) throw BridgeNoAnswer((g_launcher || g_match_bridge) ? "The Melee Unlocked launcher is not answering. Keep it open while you play YouGame modes." : "The YouGame app is not answering");
   json j = json::parse(result, nullptr, false);
+  if (replay_upload::finished_request(body) && (status < 200 || status >= 300 || !j.is_object()))
+    return {{"ok", false}, {"status", status}};
   if (j.is_discarded() || !j.is_object()) throw std::runtime_error((g_launcher || g_match_bridge) ? "The launcher sent an invalid answer" : "The YouGame app sent an invalid answer");
   return j;
 }
@@ -942,6 +949,9 @@ json bridge(const json& body, int timeout_ms = 15000, const std::function<bool()
         : routed_to_bridge(body) ? bridge_http(body, timeout_ms, cancelled)
         : g_channel_allowed ? bridge_channel(body, timeout_ms, cancelled)
         : bridge_http(body, timeout_ms, cancelled);
+    // Finished files are best effort, with their own short retry schedule. Preserve the answer's
+    // status for that worker; a replay must never open an update notice or change the menu's search.
+    if (replay_upload::finished_request(body)) return j;
     // The app forwards the site's code, including HTTP 409. Text/status alone never gates a build.
     const auto& refused = update::refusal(j);
     if (update::required(refused)) {
@@ -2569,6 +2579,109 @@ bool start_staging() {
   }();
   return staging;
 #endif
+}
+
+struct ReplayReply { int status = 0; bool ok = false; };
+ReplayReply post_finished_replay(const replay_upload::Ticket& ticket, const std::string& room,
+                                 const std::string& name, uint64_t created_ms, std::vector<char>& file) {
+  // A fresh session has no cookies or cached credentials from any other request. Only the scoped
+  // ticket goes to Rooms. Never follow a redirect, even to another YouGame address.
+  struct Handle {
+    HINTERNET value;
+    ~Handle() { if (value) WinHttpCloseHandle(value); }
+  };
+  Url url;
+  if (!parse_url(replay_upload::upload_url(ticket, room), url)) return {};
+  Handle session{WinHttpOpen(L"MeleeUnlocked-YouGame/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                            WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
+  if (!session.value) return {};
+  WinHttpSetTimeouts(session.value, 5000, 5000, 15000, 15000);
+  Handle conn{WinHttpConnect(session.value, url.host.c_str(), url.port, 0)};
+  if (!conn.value) return {};
+  Handle req{WinHttpOpenRequest(conn.value, L"POST", url.path.c_str(), nullptr, WINHTTP_NO_REFERER,
+                               WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
+  if (!req.value) return {};
+  DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+  if (!WinHttpSetOption(req.value, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof never)) return {};
+#ifdef _WIN32
+  DWORD disabled = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
+  if (!WinHttpSetOption(req.value, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof disabled)) return {};
+#endif
+  const uint64_t now = now_ms();
+  const std::wstring headers = wide("Content-Type: application/octet-stream\r\nx-replay-name: " +
+      replay_upload::encode(name) + "\r\nx-replay-age: " + std::to_string(now >= created_ms ? now - created_ms : 0) + "\r\n");
+  if (!WinHttpSendRequest(req.value, headers.c_str(), (DWORD)-1, file.data(), (DWORD)file.size(), (DWORD)file.size(), 0) ||
+      !WinHttpReceiveResponse(req.value, nullptr)) return {};
+  DWORD status = 0, size = sizeof status;
+  if (!WinHttpQueryHeaders(req.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                           WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX)) return {};
+  if (status < 200 || status >= 300) return {(int)status};
+  std::string body;
+  char buf[4096];
+  DWORD got = 0;
+  for (;;) {
+    if (!WinHttpReadData(req.value, buf, sizeof buf, &got)) return {(int)status};
+    if (!got) break;
+    body.append(buf, got);
+    if (body.size() > 65536) return {(int)status};
+  }
+  const json answer = json::parse(body, nullptr, false);
+  return {(int)status, answer.is_object() && answer.value("ok", json()) == true};
+}
+
+void upload_finished_replay(const std::string& path, const std::string& room, uint64_t created_ms) {
+  using namespace replay_upload;
+  try {
+    // Read just the recorder's closed file, including when Save replays chose the scratch folder.
+    // Bound the allocation before reading; retries keep these same completed bytes in memory.
+    const auto file_path = std::filesystem::u8path(path);
+    std::ifstream input(file_path, std::ios::binary | std::ios::ate);
+    if (!input) { host::log("replays: skipped a replay (file unavailable)"); return; }
+    const auto size = input.tellg();
+    if (size < 0 || !allowed_size((uint64_t)size)) { host::log("replays: skipped a replay (size limit)"); return; }
+    std::vector<char> file((size_t)size);
+    input.seekg(0);
+    if (!input.read(file.data(), (std::streamsize)file.size()) || input.peek() != std::char_traits<char>::eof()) {
+      host::log("replays: skipped a replay (file changed)"); return;
+    }
+    input.close();
+    // MU knows its release version, not this copy's YouGame native build id. Do not substitute the
+    // version or the diagnostic YOUGAME_BUILD label for record_build; it is optional in the protocol.
+    const json request{{"type", "mpTicket"}, {"slug", "melee-unlocked"}, {"record", room}, {"finished", true}};
+    Ticket ticket;
+    unsigned retries = 0;
+    bool renewed = false;
+    for (;;) {
+      const json answer = bridge(request);
+      const int status = ticket_status(answer);
+      const bool valid = validate(answer, room, start_staging(), ticket);
+      const auto decision = decide(status, valid, true, retries, renewed);
+      if (decision.outcome == Outcome::Ready) break;
+      if (decision.outcome == Outcome::Already) { host::log("replays: the match already has its replay (409)"); return; }
+      if (decision.outcome == Outcome::Retry) {
+        ++retries; std::this_thread::sleep_for(std::chrono::seconds(decision.seconds)); continue;
+      }
+      if (decision.outcome == Outcome::Renew) { renewed = true; continue; }
+      host::log("replays: skipped a replay (%d)", status);
+      return;
+    }
+    retries = 0;
+    for (;;) {
+      const auto reply = post_finished_replay(ticket, room, file_path.filename().u8string(), created_ms, file);
+      const auto decision = decide(reply.status, reply.ok, false, retries, renewed);
+      if (decision.outcome == Outcome::Sent) { host::log("replays: sent a finished replay"); return; }
+      if (decision.outcome == Outcome::Already) { host::log("replays: the match already has its replay (409)"); return; }
+      if (decision.outcome == Outcome::Retry) {
+        ++retries; std::this_thread::sleep_for(std::chrono::seconds(decision.seconds)); continue;
+      }
+      host::log("replays: skipped a replay (%d)", reply.status);
+      return;
+    }
+  } catch (...) {
+    // Bridge errors can contain server text or credentials. A replay never shows that text, opens
+    // a player notice or changes the local replay library; this worker simply stops.
+    host::log("replays: skipped a replay (0)");
+  }
 }
 // Owner 11-20: everything is on YouGame's production now (staging has no test build of a new release, and
 // searches there said "Test build not available"), so the GitHub build never falls back to YouGame Staging.
@@ -7453,6 +7566,19 @@ bool lobby_seat_name(int seat, std::string* name) {
 void lobby_refuse_setup() {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_room && g_room->lobby_session) g_room->lobby_session->refuse_setup();
+}
+
+std::string replay_room() {
+  if (g_stdio || host::test_env::agent_copy()) return {};
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return g_room && replay_upload::room_code(g_room->code) ? g_room->code : std::string();
+}
+
+void finished_replay(const std::string& path, const std::string& room, uint64_t created_ms) {
+  if (g_stdio || host::test_env::agent_copy() || !replay_upload::room_code(room)) return;
+  try {
+    std::thread([path, room, created_ms] { upload_finished_replay(path, room, created_ms); }).detach();
+  } catch (...) { host::log("replays: skipped a replay (0)"); }
 }
 
 void game_started(int64_t rng, int stage) {
