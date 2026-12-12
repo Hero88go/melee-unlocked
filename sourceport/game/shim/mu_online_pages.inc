@@ -123,7 +123,7 @@ static int pages_label_of(int option, int page)
     case MU_SLP_OPT_SQUAD: return MP_L_YG_SQUAD;
 #endif
     case MU_SLP_OPT_TOURNAMENT: return MP_L_TOURNAMENT;
-    default: return MP_L_NONE;
+    default: return plugin_row_of(option) >= 0 ? MP_L_PLUGIN0 + plugin_row_of(option) : MP_L_NONE;
     }
 }
 int mu_online_pages_label(int row)
@@ -134,12 +134,13 @@ int mu_online_pages_label(int row)
 
 static void pages_install(void)
 {
+    plugin_rows_fetch(1);   /* the plugins' rows as the menu is built */
     mu_mnmain_install_online_menu();
 }
 
 static void pages_log_rows(void)
 {
-    char line[200];
+    char line[320];
     int n = mu_slippi_menu_count(), i, used;
     static const char* const names[] = { "Ranked", "Unranked", "Direct", "Teams", "Party" };
     used = snprintf(line, sizeof line, "online menu: %s page:", slippi_submenu ? "Slippi" : "YouGame");
@@ -153,9 +154,10 @@ static void pages_log_rows(void)
 #if MU_SQUAD
                            option == MU_SLP_OPT_SQUAD ? "Squad Strike" :
 #endif
-                           option == MU_SLP_OPT_TOURNAMENT ? "Tournament" : "?";
+                           option == MU_SLP_OPT_TOURNAMENT ? "Tournament" :
+                           plugin_row_of(option) >= 0 ? plugin_row_label[plugin_row_of(option)] : "?";
         used += snprintf(line + used, sizeof line - used, "%s %s %s", i ? "," : "",
-                         slippi_submenu ? "Slippi" : "YouGame", name);
+                         plugin_row_of(option) >= 0 ? "plugin" : slippi_submenu ? "Slippi" : "YouGame", name);
     }
     snprintf(line + used, sizeof line - used, "%s\n", agent_copy ? " (agent copy: Slippi page off)" : "");
     mu_online_abi_log(line);
@@ -504,6 +506,8 @@ static void pages_arrows_show(MainMenuData* data, int show)
 static const char* pages_row_words(int option)
 {
     if (lobby_page) return lobby_row_words(option);
+    /* A plugin's row: its hint, else its label (never Direct's words, whose description slot it borrows). */
+    if (plugin_row_of(option) >= 0) return plugin_row_words[plugin_row_of(option)];
     /* UI audit previews (mu_test_ui.h). A1: the Z hint is beside the heading, so each line is short
      * enough for the game's own letter width. A2: the hint stays, each line shortened to fit it. */
     if (mu_ui_fix("A2")) {
@@ -750,6 +754,7 @@ static void rui_copy_str(char* dst, unsigned int cap, const char* src)
 
 static const char* rui_online_label_str(int opt, int use_pages)
 {
+    if (plugin_row_of(opt) >= 0) return plugin_row_label[plugin_row_of(opt)];   /* a plugin's row: its own label */
     if (use_pages) {
         switch (pages_label_of(opt, slippi_submenu)) {
         case MP_L_YG_RANKED:         return "YOUGAME RANKED";
@@ -788,6 +793,10 @@ static const char* rui_online_label_str(int opt, int use_pages)
 
 static const char* rui_online_desc_str(int opt, int use_pages)
 {
+    if (plugin_row_of(opt) >= 0) {   /* a plugin's row: its hint as the plugin wrote it (ASCII) */
+        const int index = plugin_row_of(opt);
+        return plugin_row_hint[index][0] ? plugin_row_hint[index] : plugin_row_label[index];
+    }
     const char* w = use_pages ? pages_row_words(opt) : NULL;
     if (w != NULL) return w;
     switch (opt) {

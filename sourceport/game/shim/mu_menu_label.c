@@ -448,9 +448,11 @@ void mu_squad_lobby_label_draw(void* object)
  * Squad Strike's is wider than the others (below). Under the launcher the host rewrites the archive's
  * online labels (online_rows.cpp), so no row uses the archive's own image. */
 const unsigned char* mu_lobby_page_art(int index);   /* mu_lobby_page.inc: a row's label made at run time */
+const unsigned char* mu_plugin_row_art(int index);   /* mu_online_pages.inc: a plugin row's label, made by the host */
 static const unsigned char* pages_art(int id)
 {
     if (id >= MP_L_LOBBY0 && id <= MP_L_LOBBY_CREATE) return mu_lobby_page_art(id - MP_L_LOBBY0);
+    if (id >= MP_L_PLUGIN0 && id <= MP_L_PLUGIN3) return mu_plugin_row_art(id - MP_L_PLUGIN0);
     /* UI audit previews (mu_test_ui.h). B1: one text height per page (YouGame's 65%, Slippi's 83%; YouGame
      * Unranked cannot be set larger than 65%). B2: Unranked's three slider values at one height. */
     if (mu_ui_fix("B1")) {

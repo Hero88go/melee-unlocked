@@ -46,14 +46,19 @@ static const int mu_online_top_rows[] = {
  * slider) is the second row, as on YouGame's page (owner 11-19), so a page turn keeps it in place. */
 static const int mu_online_slippi_rows[] = { MU_SLP_MODE_DIRECT, MU_SLP_MODE_UNRANKED,
                                              MU_SLP_MODE_TEAMS, MU_SLP_MODE_PARTY };
+/* Plugins' rows (mu_plugin.h online_row_add), after Slippi's own on its page: MU_SLP_OPT_PLUGIN0 + n. The menu
+ * has 8 rows at most. Refreshed by plugin_rows_fetch (mu_online_pages.inc); 0 without a plugin. */
+static int plugin_rows_n;
+enum { MU_SLIPPI_PAGE_OWN = sizeof mu_online_slippi_rows / sizeof *mu_online_slippi_rows };
 static int mu_online_menu_count(int yougame, int submenu)
 {
-    return !yougame ? 8 : submenu ? sizeof mu_online_slippi_rows / sizeof *mu_online_slippi_rows :
+    return !yougame ? 8 : submenu ? MU_SLIPPI_PAGE_OWN + plugin_rows_n :
                                   sizeof mu_online_top_rows / sizeof *mu_online_top_rows - !tournament_offered;
 }
 static int mu_online_menu_option(int yougame, int submenu, int row)
 {
     if (row < 0 || row >= mu_online_menu_count(yougame, submenu)) return -1;
+    if (yougame && submenu && row >= MU_SLIPPI_PAGE_OWN) return MU_SLP_OPT_PLUGIN0 + (row - MU_SLIPPI_PAGE_OWN);
     return yougame ? (submenu ? mu_online_slippi_rows[row] : mu_online_top_rows[row]) : row;
 }
 static int mu_online_menu_row(int yougame, int submenu, int option)

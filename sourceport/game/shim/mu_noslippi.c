@@ -219,6 +219,7 @@ int mu_slippi_menu_label_kind(int row) { (void) row; return 0; }
 int mu_slippi_online_pages(void) { return 0; }
 int mu_online_pages_page(void) { return 0; }
 int mu_online_pages_label(int row) { (void) row; return 0; }
+const unsigned char* mu_plugin_row_art(int index) { (void) index; return NULL; }   /* no plugin rows without the online menu */
 void mu_online_pages_describe(HSD_Text* text, int row) { (void) text; (void) row; }
 #if !MU_SQUAD
 void mu_slippi_signin_notice(HSD_GObj* menu) { (void) menu; }

@@ -122,6 +122,8 @@ inline bool command_payload_valid(uint8_t cmd, const uint8_t* payload, uint32_t 
                                   (payload && payload_len == 2 && payload[0] == 0x64) || (payload && payload_len == 3 && payload[0] == 0x65) ||
                                   (payload && payload_len == 4 && payload[0] == 0x61) ||
                                   (payload && payload_len == 2 && payload[0] == 0x69) ||   // a lobby's short code (owner 12-01)
+                                  (payload && payload_len == 3 && payload[0] == 0x91) ||   // a plugin row's label half
+                                  (payload && payload_len == 2 && payload[0] == 0x92) ||   // a plugin row chosen
                                   (payload && payload_len == 2 && payload[0] == 0x70 && payload[1] == 1) ||   // poll from the main menu
                                   (payload && payload_len == 2 && payload[0] >= 0x71 && payload[0] <= 0x73) ||   // the lobby beta's page (yg_page.h)
                                   (payload && payload_len == 5 && payload[0] == 0x77) ||

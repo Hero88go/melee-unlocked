@@ -92,9 +92,22 @@ typedef struct MuPluginHost {
   void (*draw_rect)(float x0, float y0, float x1, float y1, uint32_t rgba, float rounding);
   void (*draw_text)(float x, float y, uint32_t rgba, float size, const char* text);
   float (*text_width)(float size, const char* text);
+  // ---- rows in Melee's own Online menu (API 2 games from 1.0.75: check size > offsetof(online_row_set) first) ----
+  // A row on the Online menu's Slippi page, after Slippi's own rows (the Source Port's menu). The game draws it as
+  // its own rows: the label lettered on the row's plate in the game's font, the hint in the menu's description box;
+  // a row that is not enabled is drawn locked and the cursor passes it. Choosing a row (A or Start) calls the
+  // plugin's online_row_chosen with its id; the menu stays where it is. label: ASCII, at most MU_ONLINE_ROW_LABEL_MAX
+  // letters; hint: ASCII, at most MU_ONLINE_ROW_HINT_MAX (36 fit the box at full size), null for none. Other letters
+  // show as '?'. Call from mu_plugin_init or tick. Returns the row's id (0..), -1 when MU_ONLINE_ROWS_MAX rows (all
+  // plugins together) are taken or the label is empty.
+  int (*online_row_add)(const char* label, const char* hint, int enabled);
+  // Changes a row this plugin added (any thread): label or hint null keeps it, enabled below 0 keeps it. The menu
+  // shows the change within a quarter of a second.
+  void (*online_row_set)(int row, const char* label, const char* hint, int enabled);
 } MuPluginHost;
 
 enum { MU_DIRECT_REFUSED = 0, MU_DIRECT_SEARCHING = 1, MU_DIRECT_SUGGESTED = 2 };
+enum { MU_ONLINE_ROWS_MAX = 4, MU_ONLINE_ROW_LABEL_MAX = 24, MU_ONLINE_ROW_HINT_MAX = 60 };
 
 // A finished online game (game_ended): Slippi's game report, as the game files it.
 typedef struct MuGameResult {
@@ -142,6 +155,9 @@ typedef struct MuPlugin {
   void (*game_ended)(const MuGameResult* result);
   // A game's .slp is on disk and closed (any thread): its path, UTF-8.
   void (*replay_saved)(const char* path);
+  // A row this plugin added with online_row_add was chosen on the Online menu (game thread). Games before 1.0.75
+  // read a smaller table and never call it.
+  void (*online_row_chosen)(int row);
 } MuPlugin;
 
 // Exported by the plugin DLL (shared object): both with C names, visible from outside the library.
@@ -156,6 +172,8 @@ typedef int (*MuPluginInitFn)(const MuPluginHost* host, MuPlugin* out);   // 1: 
 
 #ifdef __cplusplus
 }
+#include <string>
+#include <vector>
 
 namespace mu_plugin {
 // The loaded plugin (SHFFL), or null. The first call looks for Mods/Plugins/SHFFL/mu_media.dll.
@@ -194,6 +212,12 @@ void game_ended(const MuGameResult& result);
 void replay_saved(const char* path);
 // The buttons the plugins withhold from the game now (withhold_buttons), 0 for none.
 uint32_t withheld_buttons();
+// The plugins' Online menu rows (online_row_add), in the order they were added; returns a number that changes
+// whenever a row does. Nothing without a plugin.
+struct OnlineRow { std::string label, hint; bool enabled = true; };
+uint32_t online_rows(std::vector<OnlineRow>* out);
+// Row `row` was chosen on the Online menu (game thread): its plugin's online_row_chosen. 0: no such row.
+int online_row_chosen(int row);
 // Tests: load the plugins under this folder (UTF-8) instead of <game dir>/Mods/Plugins (before the first use).
 void set_plugins_dir_for_test(const char* dir);
 }  // namespace mu_plugin

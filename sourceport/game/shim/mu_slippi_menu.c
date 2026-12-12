@@ -342,6 +342,103 @@ int mu_slippi_cmd(unsigned int cmd, const void* payload, unsigned int size, void
 static u32 be32(const u8* p) { return (u32) p[0] << 24 | (u32) p[1] << 16 | (u32) p[2] << 8 | p[3]; }
 static void put32(u8* p, u32 v) { p[0] = (u8) (v >> 24); p[1] = (u8) (v >> 16); p[2] = (u8) (v >> 8); p[3] = (u8) v; }
 
+/* ---- Plugins' rows (the host's mu_plugin.h online_row_add) ----
+ * After Slippi's own rows on Slippi's page (mu_online_menu.h), drawn as the page's rows are: the label lettered
+ * by the host in the game's font (menu_label_art, as the Lobbies page's rows), the hint in the description box
+ * (pages_row_words), a row the plugin has not enabled locked as the menu locks its own. The host keeps the rows
+ * (CMD_YOUGAME_MENU 0x90 the rows, 0x91 a label half, 0x92 chosen). The number of rows is taken when the menu is
+ * built; labels, hints and locks are asked for again four times a second while the menu shows. */
+enum { PLUGIN_ART_BYTES = 176 * 32, PLUGIN_ROW_WIRE = 1 + 24 + 64 };
+static u32 plugin_rows_serial;
+static int plugin_rows_poll;   /* frames since the rows were last asked for */
+static u8 plugin_row_enabled[MU_SLP_PLUGIN_ROWS];
+static char plugin_row_label[MU_SLP_PLUGIN_ROWS][25];
+static char plugin_row_hint[MU_SLP_PLUGIN_ROWS][65];
+static char plugin_row_words[MU_SLP_PLUGIN_ROWS][101];   /* the hint as the description letters it (plugin_row_text) */
+static unsigned char plugin_art[MU_SLP_PLUGIN_ROWS][PLUGIN_ART_BYTES] __attribute__((aligned(32)));
+static u8 plugin_art_ok[MU_SLP_PLUGIN_ROWS];
+
+/* A plugin's hint for the description box. The box's encoder (HSD_SisLib_803A67EC) takes letters, digits, space and
+ * " ' , - . : itself and any other byte pair as the font's Shift-JIS; the symbols a hint may hold are given as the
+ * font's full-width ones ('#' 81 94, as the character select writes a connect code), others as a space. At most
+ * 100 bytes (mu_slippi_menu_description). */
+static void plugin_row_text(char* out, const char* in)
+{
+    static const char symbols[] = "#!?()/+&><=%_";
+    static const unsigned char sjis[] = { 0x94, 0x49, 0x48, 0x69, 0x6A, 0x5E, 0x7B, 0x95, 0x84, 0x83, 0x81, 0x93, 0x51 };
+    int n = 0;
+    for (; *in && n < 98; ++in) {
+        const char c = *in;
+        const char* s = strchr(symbols, c);
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || strchr(" \"',-.:", c)) out[n++] = c;
+        else if (s != NULL) { out[n++] = (char) 0x81; out[n++] = (char) sjis[s - symbols]; }
+        else out[n++] = ' ';
+    }
+    out[n] = 0;
+}
+/* The plugin row of a menu option (0..), -1 for the menu's own rows. */
+static int plugin_row_of(int option)
+{
+    return option >= MU_SLP_OPT_PLUGIN0 && option < MU_SLP_OPT_PLUGIN0 + plugin_rows_n ? option - MU_SLP_OPT_PLUGIN0 : -1;
+}
+const unsigned char* mu_plugin_row_art(int index)   /* mu_menu_label.c pages_art */
+{
+    if (index < 0 || index >= plugin_rows_n || !plugin_art_ok[index]) return NULL;
+    return plugin_art[index];
+}
+static void plugin_row_letter(int index)
+{
+    int half;
+    plugin_art_ok[index] = 0;
+    for (half = 0; half < 2; ++half) {
+        u8 ask[3] = { 0x91, (u8) index, (u8) half };
+        unsigned int got = 0;
+        if (mu_slippi_cmd(CMD_YOUGAME_MENU, ask, 3, plugin_art[index] + half * (PLUGIN_ART_BYTES / 2), PLUGIN_ART_BYTES / 2, &got) != 0 ||
+            got != PLUGIN_ART_BYTES / 2) {
+            OSReport("online menu: plugin row %d's label did not come (%u bytes)\n", index, got);
+            return;
+        }
+    }
+    plugin_art_ok[index] = 1;
+}
+/* The rows again from the host. take_count: the menu is being built, so the number of rows may change too.
+ * 1 when something the menu shows changed. */
+static int plugin_rows_fetch(int take_count)
+{
+    static unsigned char buf[5 + MU_SLP_PLUGIN_ROWS * PLUGIN_ROW_WIRE];
+    char label[MU_SLP_PLUGIN_ROWS][25];
+    u8 op = 0x90;
+    unsigned int got = 0;
+    int n, i, changed = 0;
+    plugin_rows_poll = 0;
+    if (mu_slippi_cmd(CMD_YOUGAME_MENU, &op, 1, buf, sizeof buf, &got) != 0 || got < 5) {
+        if (take_count) plugin_rows_n = 0;   /* an older host: no plugin rows */
+        return 0;
+    }
+    n = buf[4] > MU_SLP_PLUGIN_ROWS ? MU_SLP_PLUGIN_ROWS : buf[4];
+    if (got < 5u + (unsigned) n * PLUGIN_ROW_WIRE) return 0;
+    if (!take_count && n < plugin_rows_n) return 0;   /* rows never go away while the menu shows */
+    if (be32(buf) == plugin_rows_serial && !take_count) return 0;
+    if (take_count && n != plugin_rows_n) { plugin_rows_n = n; changed = 1; }
+    for (i = 0; i < plugin_rows_n; ++i) {
+        const unsigned char* r = buf + 5 + i * PLUGIN_ROW_WIRE;
+        memcpy(label[i], r + 1, 24); label[i][24] = 0;
+        if (strcmp(label[i], plugin_row_label[i]) != 0) {
+            memcpy(plugin_row_label[i], label[i], sizeof label[i]);
+            plugin_row_letter(i);
+            changed = 1;
+        }
+        if (memcmp(plugin_row_hint[i], r + 25, 63) != 0 || take_count) {
+            memcpy(plugin_row_hint[i], r + 25, 63); plugin_row_hint[i][63] = 0;
+            plugin_row_text(plugin_row_words[i], plugin_row_hint[i][0] ? plugin_row_hint[i] : plugin_row_label[i]);
+            changed = 1;
+        }
+        if (plugin_row_enabled[i] != (r[0] != 0)) { plugin_row_enabled[i] = r[0] != 0; changed = 1; }
+    }
+    plugin_rows_serial = be32(buf);
+    return changed;
+}
+
 /* UserDisplayFunctions FetchSlippiAppState: B9, 42 bytes {app state, name[31], code[10]}; the
  * app state goes to r13-0x505F. */
 static int tournament_visible, tournament_back_ticks;
@@ -406,6 +503,7 @@ int mu_slippi_fetch_app_state(void)
     yg_flags = yougame_query(-1, NULL, 0);
     yg_open |= yg_flags & (YG_OPEN_RANKED | YG_OPEN_DIRECT);
     tournament_query(MU_TOURNEY_MENU);
+    plugin_rows_fetch(1);
     return slp.app_state;
 }
 
@@ -877,6 +975,8 @@ int mu_slippi_option_unlocked(int sel)
     if (split_layout() ? split_agent_locked(sel) :
         mu_online_agent_locked(agent_copy, pages(), slippi_submenu,
                                mu_slippi_menu_option(sel), local_peer)) return 0;
+    /* A plugin's row: as the plugin has it (mu_plugin.h online_row_add). */
+    if (pages() && plugin_row_of(mu_slippi_menu_option(sel)) >= 0) return plugin_row_enabled[plugin_row_of(mu_slippi_menu_option(sel))];
     /* Both pages: every row is drawn (a pick that needs a sign-in says so); YouGame Ranked in the app
      * only while the app offers it. */
     if (pages()) return sel >= 0 && sel < mu_slippi_menu_count() &&
@@ -1425,6 +1525,10 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
         }
     }
 #endif
+    /* Plugins' rows: their words and locks four times a second while Slippi's page shows them. */
+    if (pages() && slippi_submenu && plugin_rows_n > 0 && mn_804A04F0.cur_menu == MENU_KIND_8 && ++plugin_rows_poll >= 15 &&
+        plugin_rows_fetch(0))
+        pages_refresh = 1;
     if (pages_flip_pending) {
         pages_flip_pending = 0;
         if (pages() && mn_804A04F0.cur_menu == MENU_KIND_8 && slippi_submenu && !pages_player_flipped) {
@@ -1458,7 +1562,22 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
     selected_row = mn_804A04F0.hovered_selection;
     selected_option = mu_slippi_menu_option(selected_row);
     mn_804A04F0.buttons = buttons;
-    if ((buttons & MenuInput_Confirm) && !pick_slippi() && selected_option == MU_SLP_OPT_FRIENDS && yg_friends_direct()) {
+    if ((buttons & MenuInput_Confirm) && pages() && plugin_row_of(selected_option) >= 0) {
+        /* A plugin's row: its plugin is told (CMD_YOUGAME_MENU 0x92) and the menu stays here; the row's hint and
+         * label follow what the plugin then sets (asked again on the next frame). */
+        const int index = plugin_row_of(selected_option);
+        u8 ask[2] = { 0x92, (u8) index }, took = 0;
+        unsigned int got = 0;
+        mn_804D6BC8.cooldown = 10;
+        if (plugin_row_enabled[index] && mu_slippi_cmd(CMD_YOUGAME_MENU, ask, 2, &took, 1, &got) == 0 && got == 1 && took) {
+            sfxForward();
+            plugin_rows_poll = 15;
+            OSReport("online menu: plugin row %d (%s) chosen\n", index, plugin_row_label[index]);
+        } else {
+            sfxBack();
+            OSReport("online menu: plugin row %d (%s) refused\n", index, plugin_row_label[index]);
+        }
+    } else if ((buttons & MenuInput_Confirm) && !pick_slippi() && selected_option == MU_SLP_OPT_FRIENDS && yg_friends_direct()) {
         mn_804D6BC8.cooldown = 30;
         sfxForward();
         OSReport("online menu: Friends (beta): this player's room opens straight away\n");

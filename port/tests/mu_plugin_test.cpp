@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -78,9 +79,11 @@ void fake_cancel() { g_direct.clear(); }
 // The table layouts a plugin in another language mirrors (x64): API 1 ends where API 2 begins.
 static_assert(sizeof(void*) != 8 || offsetof(MuPluginHost, game_dir_utf8) == 208, "API 1 host table: 208 bytes on x64");
 static_assert(sizeof(void*) != 8 || offsetof(MuPluginHost, scene) == 224, "API 2: the UTF-8 folders, then scene");
-static_assert(sizeof(void*) != 8 || sizeof(MuPluginHost) == 288, "API 2 host table: 288 bytes on x64");
+static_assert(sizeof(void*) != 8 || offsetof(MuPluginHost, online_row_add) == 288, "API 2 before the menu rows: 288 bytes on x64");
+static_assert(sizeof(void*) != 8 || sizeof(MuPluginHost) == 304, "API 2 host table with the menu rows: 304 bytes on x64");
 static_assert(sizeof(void*) != 8 || offsetof(MuPlugin, game_ended) == 128, "API 1 plugin table: 128 bytes on x64");
-static_assert(sizeof(void*) != 8 || sizeof(MuPlugin) == 144, "API 2 plugin table: 144 bytes on x64");
+static_assert(sizeof(void*) != 8 || offsetof(MuPlugin, online_row_chosen) == 144, "API 2 plugin table before the menu rows: 144 bytes");
+static_assert(sizeof(void*) != 8 || sizeof(MuPlugin) == 152, "API 2 plugin table with the menu rows: 152 bytes on x64");
 static_assert(sizeof(void*) != 8 || sizeof(MuGameResult) == 208, "MuGameResult: 208 bytes on x64");
 
 int main(int argc, char** argv) {
@@ -89,6 +92,7 @@ int main(int argc, char** argv) {
   const fs::path root = fs::temp_directory_path() / ("mu_plugin_test_" + std::to_string(process_id()));
   const std::string v1_lib = std::string(kPrefix) + "mu_plugin_test_v1" + kSuffix;
   const std::string v2_lib = std::string(kPrefix) + "mu_plugin_test_v2" + kSuffix;
+  const std::string v2old_lib = std::string(kPrefix) + "mu_plugin_test_v2old" + kSuffix;
   const auto in = [&](const char* folder, const char* stem) { return root / folder / (std::string(stem) + kSuffix); };
   std::error_code ec;
   fs::remove_all(root, ec);
@@ -104,6 +108,9 @@ int main(int argc, char** argv) {
   fs::copy_file(dlls / v2_lib, in(".install-Ladder-1-2", ".install-Ladder-1-2"));
   fs::create_directories(root / "Old");
   fs::copy_file(dlls / v1_lib, in("Old", "Old"));
+  // An API 2 plugin built before the Online menu rows (a smaller plugin table).
+  fs::create_directories(root / "Older");
+  fs::copy_file(dlls / v2old_lib, in("Older", "Older"));
 
   mu_plugin::set_online(mu_plugin::Online{&fake_mode, &fake_connect, &fake_cancel});
   mu_plugin::set_plugins_dir_for_test(root.u8string().c_str());
@@ -149,6 +156,29 @@ int main(int argc, char** argv) {
   check(mu_plugin::withheld_buttons() == 0, "withhold_buttons(0) gives them back");
   if (h) h->direct_cancel();
   check(g_direct.empty(), "direct_cancel reaches the online layer");
+
+  // The Online menu's rows (online_row_add): what the menu reads (CMD_YOUGAME_MENU 0x90) and the choice going back.
+  Module v2old = loaded(in("Older", "Older"));
+  int* c3 = counts(v2old);
+  check(c3 && c3[0] == 1, "an API 2 plugin built before the menu rows still loads");
+  check(c2 && c2[11] == 0 && c2[12] == 1, "online_row_add at init gives rows 0 and 1");
+  check(c2 && c2[15] == 2 && c2[16] == 3 && c2[17] == -1, "the menu takes 4 plugin rows, the 5th is refused");
+  std::vector<mu_plugin::OnlineRow> rows;
+  const uint32_t serial = mu_plugin::online_rows(&rows);
+  check(rows.size() == 4 && rows[0].label == "Test Ladder" && rows[0].hint == "Find a ladder match." && rows[0].enabled &&
+        rows[1].label == "Test Brackets" && rows[1].hint.empty() && !rows[1].enabled, "the rows as the plugin added them");
+  check(rows.size() == 4 && rows[2].label == "Extra ??", "a label's letters the menu cannot draw show as '?'");
+  check(h && h->online_row_add("From main", nullptr, 1) == -1, "online_row_add outside the plugin's init or tick is refused");
+  check(mu_plugin::online_row_chosen(0) == 1 && c2 && c2[13] == 1 && c2[14] == 0, "choosing a row reaches its plugin");
+  rows.clear();
+  check(mu_plugin::online_rows(&rows) != serial && rows.size() == 4 && rows[0].hint == "Queued" && rows[0].label == "Test Ladder",
+        "online_row_set from the callback changes the hint, keeps the label, and the serial moves");
+  if (h) h->online_row_set(1, nullptr, nullptr, 1);
+  rows.clear();
+  mu_plugin::online_rows(&rows);
+  check(rows.size() == 4 && rows[1].enabled && rows[1].label == "Test Brackets", "online_row_set enables a row");
+  check(mu_plugin::online_row_chosen(7) == 0 && mu_plugin::online_row_chosen(-1) == 0 && c2 && c2[13] == 1,
+        "a row that does not exist is no one's");
 
   std::printf("%s (%d failed)\n", g_fail ? "FAILED" : "passed", g_fail);
   // The modules stay loaded to the exit (as in the game); their folder goes with the next run.

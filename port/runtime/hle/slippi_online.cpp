@@ -5771,6 +5771,34 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
              (uint8_t)host::mouse_menu::hand_covered()};   // 8th: the window's hand is on top, the game hides its own
         return true;
       }
+      // The plugins' rows on the Slippi page (mu_plugin.h online_row_add; sourceport/game/shim/mu_online_pages.inc).
+      // 0x90: the rows. Reply: serial (u32 BE, changes with any row), n (0-4), then per row: enabled, 24 bytes of its
+      //   label and 64 of its hint (ASCII, NUL padded). 0x91 row half: half (0 or 1) of that row's label art
+      //   (menu_label_art, as 0x61). 0x92 row: that row was chosen (reply 1 when a plugin took it).
+      if (payload_len >= 1 && payload[0] >= 0x90 && payload[0] <= 0x92) {
+        std::vector<mu_plugin::OnlineRow> rows;
+        const uint32_t serial = mu_plugin::online_rows(&rows);
+        q.clear();
+        if (payload[0] == 0x90) {
+          const size_t n = std::min<size_t>(rows.size(), MU_ONLINE_ROWS_MAX);
+          q = {(uint8_t)(serial >> 24), (uint8_t)(serial >> 16), (uint8_t)(serial >> 8), (uint8_t)serial, (uint8_t)n};
+          for (size_t i = 0; i < n; ++i) {
+            std::string l = rows[i].label.substr(0, 24), h = rows[i].hint.substr(0, 63);
+            l.resize(24, '\0'); h.resize(64, '\0');
+            q.push_back(rows[i].enabled ? 1 : 0);
+            q.insert(q.end(), l.begin(), l.end());
+            q.insert(q.end(), h.begin(), h.end());
+          }
+        } else if (payload[0] == 0x91 && payload_len >= 3) {
+          const uint8_t row = payload[1], half = payload[2] ? 1 : 0;
+          const std::vector<uint8_t> art = menu_label_art::make(row < rows.size() ? rows[row].label : std::string());
+          if (art.size() == (size_t)menu_label_art::kBytes)
+            q.assign(art.begin() + half * (menu_label_art::kBytes / 2), art.begin() + (half + 1) * (menu_label_art::kBytes / 2));
+        } else if (payload[0] == 0x92 && payload_len >= 2) {
+          q.assign(1, (uint8_t)mu_plugin::online_row_chosen(payload[1]));
+        }
+        return true;
+      }
       // 0x7B (lobby beta, owner 12-08): the Friends row opens this player's own room at once, as Create a room does.
       if (payload_len >= 1 && payload[0] == 0x7B) {
         q.assign(1, yg_page::on() && yg_page::create_room() ? 1 : 0);

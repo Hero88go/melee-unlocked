@@ -15,6 +15,7 @@ enum MuPagesLabel {
     MP_L_SLP_UNRANKED, MP_L_SLP_DIRECT, MP_L_SLP_TEAMS, MP_L_SLP_PARTY, MP_L_BOTH_UNRANKED,
     MP_L_TOURNAMENT, MP_L_YG_DOUBLES_RANKED,
     MP_L_LOBBY0, MP_L_LOBBY1, MP_L_LOBBY2, MP_L_LOBBY3, MP_L_LOBBY_CREATE,   /* the Lobbies page (mu_lobby_page.inc) */
+    MP_L_PLUGIN0, MP_L_PLUGIN1, MP_L_PLUGIN2, MP_L_PLUGIN3,   /* plugins' rows on Slippi's page (mu_online_pages.inc) */
     MP_L_END
 };
 

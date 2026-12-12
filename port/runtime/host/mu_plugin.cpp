@@ -193,6 +193,41 @@ float h_text_width(float size, const char* text) {
   return s > 0 ? ImGui::CalcTextSize(text).x * ((size > 0 ? size : s) / s) : 0.0f;
 }
 
+// ---- the Online menu's rows (online_row_add): kept here, read by the menu (slippi_online.cpp, CMD_YOUGAME_MENU 0x90) ----
+struct Row { std::string owner, label, hint; bool enabled = true; };   // owner: the adding plugin's folder (UTF-8)
+std::mutex g_rows_mx;
+std::vector<Row> g_rows;
+uint32_t g_rows_serial = 0;
+// ASCII the menu can letter, at most `max` letters; anything else is '?'.
+std::string row_text(const char* s, size_t max) {
+  std::string t;
+  for (; s && *s && t.size() < max; ++s) t.push_back(*s >= 0x20 && *s < 0x7F ? *s : '?');
+  return t;
+}
+int h_online_row_add(const char* label, const char* hint, int enabled) {
+  const std::string l = row_text(label, MU_ONLINE_ROW_LABEL_MAX);
+  if (!t_plugin_dir || l.empty()) return -1;   // only from the plugin's own init or tick
+  std::lock_guard<std::mutex> lk(g_rows_mx);
+  if (g_rows.size() >= MU_ONLINE_ROWS_MAX) {
+    host::log("plugin: online menu row \"%s\" not added: the menu has %d plugin rows already", l.c_str(), (int)MU_ONLINE_ROWS_MAX);
+    return -1;
+  }
+  g_rows.push_back(Row{t_plugin_dir->utf8, l, row_text(hint, MU_ONLINE_ROW_HINT_MAX), enabled != 0});
+  ++g_rows_serial;
+  host::log("plugin: online menu row %d \"%s\" added", (int)g_rows.size() - 1, l.c_str());
+  return (int)g_rows.size() - 1;
+}
+void h_online_row_set(int row, const char* label, const char* hint, int enabled) {
+  std::lock_guard<std::mutex> lk(g_rows_mx);
+  if (row < 0 || row >= (int)g_rows.size()) return;
+  Row& r = g_rows[row];
+  const Row before = r;
+  if (label) { const std::string l = row_text(label, MU_ONLINE_ROW_LABEL_MAX); if (!l.empty()) r.label = l; }
+  if (hint) r.hint = row_text(hint, MU_ONLINE_ROW_HINT_MAX);
+  if (enabled >= 0) r.enabled = enabled != 0;
+  if (r.label != before.label || r.hint != before.hint || r.enabled != before.enabled) ++g_rows_serial;
+}
+
 void fill_host();
 void load_media();
 
@@ -361,6 +396,8 @@ void fill_host() {
   g_host.draw_rect = h_draw_rect;
   g_host.draw_text = h_draw_text;
   g_host.text_width = h_text_width;
+  g_host.online_row_add = h_online_row_add;
+  g_host.online_row_set = h_online_row_set;
 }
 
 // The media plugin: Mods/Plugins/SHFFL/mu_media.<dll|so|dylib>, every callback required (API 1 or 2).
@@ -451,5 +488,37 @@ void replay_saved(const char* path) {
 }
 
 uint32_t withheld_buttons() { return g_withheld.load(std::memory_order_relaxed); }
+
+uint32_t online_rows(std::vector<OnlineRow>* out) {
+  ensure_loaded();
+  std::lock_guard<std::mutex> lk(g_rows_mx);
+  if (out) {
+    out->clear();
+    for (const Row& r : g_rows) out->push_back(OnlineRow{r.label, r.hint, r.enabled});
+  }
+  return g_rows_serial;
+}
+
+int online_row_chosen(int row) {
+  ensure_loaded();
+  std::string owner, label;
+  {
+    std::lock_guard<std::mutex> lk(g_rows_mx);
+    if (row < 0 || row >= (int)g_rows.size()) return 0;
+    owner = g_rows[row].owner;
+    label = g_rows[row].label;
+  }
+  host::log("plugin: online menu row %d \"%s\" chosen", row, label.c_str());
+  if (g_loaded && owner == g_plugin_dir.utf8) {
+    if (g_loaded->online_row_chosen) { t_plugin_dir = &g_plugin_dir; g_loaded->online_row_chosen(row); t_plugin_dir = nullptr; }
+    return 1;
+  }
+  for (auto& l : g_others)
+    if (l.dir.utf8 == owner) {
+      if (l.plugin.online_row_chosen) { t_plugin_dir = &l.dir; l.plugin.online_row_chosen(row); t_plugin_dir = nullptr; }
+      return 1;
+    }
+  return 0;
+}
 
 }  // namespace mu_plugin
