@@ -8,9 +8,10 @@
 // Friends connection and as the arena room's kind 19, and the game announces MU_BUILD_CAPS4_MEDIA (0x10) only while
 // it is loaded.
 //
-// From API 2 any other folder may hold a plugin too: Mods/Plugins/<name>/<name>.dll (a folder named <name>.off is
-// off). Those get tick, draw_overlay and the API 2 callbacks; the game reads only the callbacks they set (null: none).
-// A plugin built for API 1 loads as before and sees the API 1 table (api 1, its size).
+// From API 2 any other folder may hold a plugin too: Mods/Plugins/<name>/<name>.dll on Windows, <name>.so on Linux,
+// <name>.dylib on macOS (a folder named <name>.off is off). Those get tick, draw_overlay and the API 2 callbacks; the
+// game reads only the callbacks they set (null: none). A plugin built for API 1 loads as before and sees the API 1
+// table (api 1, its size). SHFFL's file is mu_media with the same platform suffix.
 //
 // Plain C types only across the boundary: the plugin may be built by another compiler version. Dear ImGui is shared
 // (the same version, the game's context and allocator), so the plugin draws with ImGui directly.
@@ -68,6 +69,10 @@ typedef struct MuPluginHost {
   // media_key as VK_MEDIA_PREV_TRACK, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_VOLUME_UP, VK_VOLUME_DOWN | MU_MEDIA_KEY_PAD.
   void (*set_pad_action)(int action, uint32_t buttons);
   // ---- plugin API 2 (check api >= 2 before using these) ----
+  // The game's folder and this plugin's folder, UTF-8, on every platform. API 2 plugins use these: game_dir and
+  // plugin_dir above are wchar_t (UTF-16 on Windows, UTF-32 elsewhere) and stay only for API 1.
+  const char* (*game_dir_utf8)(void);
+  const char* (*plugin_dir_utf8)(void);
   // The game's scene now: Melee's major and minor scene ids (a match: major 0x02 or 0x08 with minor 0x02).
   void (*scene)(uint32_t* major, uint32_t* minor);
   // The online session: -1 none, else Slippi's mode (1 Unranked, 2 Direct, 3 Teams; 0 Ranked under YouGame).
@@ -139,7 +144,12 @@ typedef struct MuPlugin {
   void (*replay_saved)(const char* path);
 } MuPlugin;
 
-// Exported by the plugin DLL.
+// Exported by the plugin DLL (shared object): both with C names, visible from outside the library.
+#if defined(_WIN32)
+#define MU_PLUGIN_EXPORT __declspec(dllexport)
+#else
+#define MU_PLUGIN_EXPORT __attribute__((visibility("default")))
+#endif
 typedef int (*MuPluginInitFn)(const MuPluginHost* host, MuPlugin* out);   // 1: loaded
 #define MU_PLUGIN_INIT_NAME "mu_plugin_init"
 #define MU_PLUGIN_API_NAME "mu_plugin_api"                  // an exported uint32_t: MU_PLUGIN_API
@@ -184,7 +194,7 @@ void game_ended(const MuGameResult& result);
 void replay_saved(const char* path);
 // The buttons the plugins withhold from the game now (withhold_buttons), 0 for none.
 uint32_t withheld_buttons();
-// Tests: load the plugins under this folder instead of <game dir>/Mods/Plugins (before the first use).
-void set_plugins_dir_for_test(const wchar_t* dir);
+// Tests: load the plugins under this folder (UTF-8) instead of <game dir>/Mods/Plugins (before the first use).
+void set_plugins_dir_for_test(const char* dir);
 }  // namespace mu_plugin
 #endif

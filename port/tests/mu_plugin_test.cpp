@@ -1,6 +1,7 @@
 // The plugin loader (host/mu_plugin.cpp): an API 1 media plugin (SHFFL as it ships) still loads and sees the API 1
 // table; an API 2 plugin in its own folder loads beside it with only the callbacks it sets; a folder that is off, a
-// half-installed one and a DLL for an unknown API do not load. argv[1]: the folder holding the two test DLLs.
+// half-installed one and a DLL for an unknown API do not load. argv[1]: the folder holding the two test libraries
+// (mu_plugin_test_v1 / _v2 with the platform's prefix and suffix: .dll on Windows, lib*.so on Linux, lib*.dylib on macOS).
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mu_plugin.h"
 
@@ -11,10 +12,15 @@
 #include <filesystem>
 #include <string>
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
 
 // ---- what mu_plugin.cpp takes from the rest of the game ----
 namespace host {
@@ -41,7 +47,28 @@ void check(bool ok, const char* what) {
   std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
   if (!ok) ++g_fail;
 }
-int* counts(HMODULE m) { return m ? (int*)(void*)GetProcAddress(m, "mu_test_counts") : nullptr; }
+namespace fs = std::filesystem;
+#ifdef _WIN32
+constexpr const char* kPrefix = "";
+constexpr const char* kSuffix = ".dll";
+using Module = HMODULE;
+// The module already loaded from this file, or null (never loads it).
+Module loaded(const fs::path& p) { return GetModuleHandleW(p.wstring().c_str()); }
+void* symbol(Module m, const char* name) { return (void*)GetProcAddress(m, name); }
+unsigned long process_id() { return GetCurrentProcessId(); }
+#else
+constexpr const char* kPrefix = "lib";
+#if defined(__APPLE__)
+constexpr const char* kSuffix = ".dylib";
+#else
+constexpr const char* kSuffix = ".so";
+#endif
+using Module = void*;
+Module loaded(const fs::path& p) { return dlopen(p.c_str(), RTLD_NOW | RTLD_NOLOAD); }
+void* symbol(Module m, const char* name) { return dlsym(m, name); }
+unsigned long process_id() { return (unsigned long)getpid(); }
+#endif
+int* counts(Module m) { return m ? (int*)symbol(m, "mu_test_counts") : nullptr; }
 std::string g_direct;
 int fake_mode() { return 2; }
 int fake_connect(const char* code) { g_direct = code; return MU_DIRECT_SUGGESTED; }
@@ -49,50 +76,54 @@ void fake_cancel() { g_direct.clear(); }
 }  // namespace
 
 // The table layouts a plugin in another language mirrors (x64): API 1 ends where API 2 begins.
-static_assert(sizeof(void*) != 8 || offsetof(MuPluginHost, scene) == 208, "API 1 host table: 208 bytes on x64");
-static_assert(sizeof(void*) != 8 || sizeof(MuPluginHost) == 272, "API 2 host table: 272 bytes on x64");
+static_assert(sizeof(void*) != 8 || offsetof(MuPluginHost, game_dir_utf8) == 208, "API 1 host table: 208 bytes on x64");
+static_assert(sizeof(void*) != 8 || offsetof(MuPluginHost, scene) == 224, "API 2: the UTF-8 folders, then scene");
+static_assert(sizeof(void*) != 8 || sizeof(MuPluginHost) == 288, "API 2 host table: 288 bytes on x64");
 static_assert(sizeof(void*) != 8 || offsetof(MuPlugin, game_ended) == 128, "API 1 plugin table: 128 bytes on x64");
 static_assert(sizeof(void*) != 8 || sizeof(MuPlugin) == 144, "API 2 plugin table: 144 bytes on x64");
 static_assert(sizeof(void*) != 8 || sizeof(MuGameResult) == 208, "MuGameResult: 208 bytes on x64");
 
 int main(int argc, char** argv) {
   if (argc < 2) { std::printf("usage: mu_plugin_test <folder of the test DLLs>\n"); return 2; }
-  namespace fs = std::filesystem;
   const fs::path dlls = fs::u8path(argv[1]);
-  const fs::path root = fs::temp_directory_path() / ("mu_plugin_test_" + std::to_string(GetCurrentProcessId()));
+  const fs::path root = fs::temp_directory_path() / ("mu_plugin_test_" + std::to_string(process_id()));
+  const std::string v1_lib = std::string(kPrefix) + "mu_plugin_test_v1" + kSuffix;
+  const std::string v2_lib = std::string(kPrefix) + "mu_plugin_test_v2" + kSuffix;
+  const auto in = [&](const char* folder, const char* stem) { return root / folder / (std::string(stem) + kSuffix); };
   std::error_code ec;
   fs::remove_all(root, ec);
   // SHFFL (API 1), a plugin of its own (API 2), the same API 2 DLL in an Off folder and a half-installed one, and an API 1
   // DLL outside SHFFL's folder (API 1 is SHFFL's only).
   fs::create_directories(root / "SHFFL");
-  fs::copy_file(dlls / "mu_plugin_test_v1.dll", root / "SHFFL" / "mu_media.dll");
+  fs::copy_file(dlls / v1_lib, in("SHFFL", "mu_media"));
   fs::create_directories(root / "Ladder");
-  fs::copy_file(dlls / "mu_plugin_test_v2.dll", root / "Ladder" / "Ladder.dll");
+  fs::copy_file(dlls / v2_lib, in("Ladder", "Ladder"));
   fs::create_directories(root / "Other.off");
-  fs::copy_file(dlls / "mu_plugin_test_v2.dll", root / "Other.off" / "Other.off.dll");
+  fs::copy_file(dlls / v2_lib, in("Other.off", "Other.off"));
   fs::create_directories(root / ".install-Ladder-1-2");
-  fs::copy_file(dlls / "mu_plugin_test_v2.dll", root / ".install-Ladder-1-2" / ".install-Ladder-1-2.dll");
+  fs::copy_file(dlls / v2_lib, in(".install-Ladder-1-2", ".install-Ladder-1-2"));
   fs::create_directories(root / "Old");
-  fs::copy_file(dlls / "mu_plugin_test_v1.dll", root / "Old" / "Old.dll");
+  fs::copy_file(dlls / v1_lib, in("Old", "Old"));
 
   mu_plugin::set_online(mu_plugin::Online{&fake_mode, &fake_connect, &fake_cancel});
-  mu_plugin::set_plugins_dir_for_test(root.wstring().c_str());
+  mu_plugin::set_plugins_dir_for_test(root.u8string().c_str());
 
   const MuPlugin* media = mu_plugin::media();
   check(media != nullptr, "SHFFL (API 1) loads");
   check(media && media->game_ended == nullptr && media->replay_saved == nullptr, "an API 1 table's API 2 callbacks stay null");
-  HMODULE v1 = GetModuleHandleW((root / "SHFFL" / "mu_media.dll").wstring().c_str());
-  HMODULE v2 = GetModuleHandleW((root / "Ladder" / "Ladder.dll").wstring().c_str());
+  Module v1 = loaded(in("SHFFL", "mu_media"));
+  Module v2 = loaded(in("Ladder", "Ladder"));
   int* c1 = counts(v1);
   int* c2 = counts(v2);
   check(c1 && c1[0] == 1, "SHFFL's init ran once");
-  check(c1 && c1[7] == 1 && c1[8] == (int)offsetof(MuPluginHost, scene), "SHFFL sees the API 1 host table (api 1, its size)");
+  check(c1 && c1[7] == 1 && c1[8] == (int)offsetof(MuPluginHost, game_dir_utf8), "SHFFL sees the API 1 host table (api 1, its size)");
   check(c2 && c2[0] == 1, "an API 2 plugin in its own folder loads");
   check(c2 && c2[7] == MU_PLUGIN_API && c2[8] == (int)sizeof(MuPluginHost), "it sees the API 2 host table");
   check(c2 && c2[6] == MU_DIRECT_SUGGESTED && g_direct == "TEST#123", "direct_connect reaches the online layer");
-  check(!GetModuleHandleW((root / "Other.off" / "Other.off.dll").wstring().c_str()), "a folder that is off does not load");
-  check(!GetModuleHandleW((root / ".install-Ladder-1-2" / ".install-Ladder-1-2.dll").wstring().c_str()), "a half-installed folder does not load");
-  check(!GetModuleHandleW((root / "Old" / "Old.dll").wstring().c_str()), "an API 1 DLL outside SHFFL's folder is not loaded");
+  check(c2 && c2[10] == 1, "plugin_dir_utf8 is the plugin's own folder, game_dir_utf8 is set");
+  check(!loaded(in("Other.off", "Other.off")), "a folder that is off does not load");
+  check(!loaded(in(".install-Ladder-1-2", ".install-Ladder-1-2")), "a half-installed folder does not load");
+  check(!loaded(in("Old", "Old")), "an API 1 library outside SHFFL's folder is not loaded");
 
   mu_plugin::tick();
   mu_plugin::tick();
@@ -107,7 +138,7 @@ int main(int argc, char** argv) {
   check(c2 && c2[2] == 1 && c2[5] == 1, "game_ended reaches the API 2 plugin with the result");
   check(c2 && c2[3] == 1, "replay_saved reaches the API 2 plugin");
 
-  const MuPluginHost* h = c2 ? *(const MuPluginHost**)(void*)GetProcAddress(v2, "mu_test_host") : nullptr;
+  const MuPluginHost* h = c2 ? *(const MuPluginHost**)symbol(v2, "mu_test_host") : nullptr;
   check(h && h->online_mode() == 2, "online_mode() answers the online layer");
   check(h && h->draw_rect && h->draw_text && h->text_width, "the drawing services are there");
   if (h) h->draw_text(0, 0, 0xFFFFFFFFu, 0, "outside a frame: nothing");   // no context: must not crash
