@@ -4,6 +4,7 @@
 #endif
 #include "exi_slippi.h"
 #include "../host/voice.h"
+#include "../host/mu_plugin.h"
 #include "jukebox.h"
 #include "slippi_spectate.h"
 #include "slippi_playback.h"
@@ -164,6 +165,7 @@ void close_file() {
   }
   ++g_replays_written;
   host::log("slippi: replay written: %s (%u raw bytes, last frame %d)", g_replay_path.c_str(), g_written, g_last_frame);
+  mu_plugin::replay_saved(g_replay_path.c_str());
 #ifdef YOUGAME_AGENT_TEST_HOOK
   host::log("replay: recording written to %s", g_replay_path.c_str());
 #endif

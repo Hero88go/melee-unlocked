@@ -2852,7 +2852,8 @@ struct UiSnapshot {
       for (int i = 0; i < 4; ++i) pads[i].button &= static_cast<uint16_t>(~remove);
     }
     // Buttons the overlay holds from the game (window_withhold_buttons), after the overlay's copy.
-    if (const uint16_t withheld = g_ui_withheld.load(std::memory_order_relaxed))
+    // A plugin's withheld buttons (plugin API 2 withhold_buttons) go the same way.
+    if (const uint16_t withheld = (uint16_t)(g_ui_withheld.load(std::memory_order_relaxed) | mu_plugin::withheld_buttons()))
       for (int i = 0; i < 4; ++i) pads[i].button &= static_cast<uint16_t>(~withheld);
     if (!console && g_ui_capture.load()) {
       // UI capture is global, not player-one-only. Keeping ports 2-4 live made menu navigation

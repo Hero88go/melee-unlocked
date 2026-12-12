@@ -695,16 +695,21 @@ void update_discord_presence(bool force = false) {
   host::discord::publish(p);
 }
 
-void consume_discord_join() {
-  if (!host::discord::enabled() || yougame::session()) return;   // YouGame invites come through YouGame
-  const std::string code = host::discord::take_join_code();
-  if (code.empty() || !g_direct_codes) return;
-  // Queue it for the Direct screen and remember it for the next Direct matchmaking command. The
-  // latter makes the invite usable even if the player accepts the suggestion without typing it.
+// Queue a code for the Direct screen and remember it for the next Direct matchmaking command. The
+// latter makes it usable even if the player accepts the suggestion without typing it.
+bool suggest_direct(const std::string& code) {
+  if (code.empty() || !g_direct_codes) return false;
   g_direct_codes->AddOrUpdateCode(code);
   g_discord_join_code = code;
   g_discord_join_expires_ms = time_ms() + 5 * 60 * 1000;
-  host::log("slippi: Discord invite from %s; it is now the first suggestion under Online > Direct", code.c_str());
+  return true;
+}
+
+void consume_discord_join() {
+  if (!host::discord::enabled() || yougame::session()) return;   // YouGame invites come through YouGame
+  const std::string code = host::discord::take_join_code();
+  if (suggest_direct(code))
+    host::log("slippi: Discord invite from %s; it is now the first suggestion under Online > Direct", code.c_str());
 }
 
 bool discord_join_pending() {
@@ -3193,6 +3198,22 @@ void handle_report_game(const uint8_t* p) {
       pr.character_id = info_block[0x60 + 0x24 * i]; pr.color_id = info_block[0x63 + 0x24 * i];
       pr.starting_stocks = info_block[0x62 + 0x24 * i]; pr.starting_percent = be16(info_block + 0x70 + 0x24 * i);
       r.players.push_back(pr);
+    }
+    {
+      // Plugin API 2: every online game, a local test peering's and YouGame's too (game thread).
+      MuGameResult g{};
+      g.size = sizeof g; g.online_mode = mode; g.frames = frames; g.game_index = game_index; g.winner = winner;
+      g.end_method = end_method; g.lras = lras; g.stage = stage; g.local_port = local_player_index();
+      g.match_id = r.match_id.c_str();
+      std::string codes[4];
+      for (const auto& player : g_recent_mm_result.players)
+        if (player.port >= 1 && player.port <= 4) codes[player.port - 1] = player.connect_code;
+      for (int i = 0; i < 4; ++i) {
+        const report::PlayerReport& pr = r.players[i];
+        g.players[i] = {pr.slot_type != 3 ? 1 : 0, pr.character_id, pr.color_id, pr.stocks_remaining, (float)pr.damage_done,
+                        pr.uid.c_str(), codes[i].c_str()};
+      }
+      mu_plugin::game_ended(g);
     }
     // A local two-instance test peering never went through Slippi's matchmaking, so there is no
     // server-side match: reporting it would file a fake game under the signed-in account.
@@ -6369,6 +6390,29 @@ int party_link_name(uint8_t seat, char* out, size_t cap) {
   return 1;
 }
 const bool g_party_link_registered = (mu_plugin::set_link(3, &party_link_up, &party_link_send, &party_link_name), true);
+// Plugin API 2's Direct (mu_plugin.h direct_connect): from practice the practice menu's own search, elsewhere the
+// first suggestion under Online > Direct, as a Discord Join. Game thread.
+int plugin_direct_connect(const char* text) {
+  std::string code, error;
+  if (!text || !native_practice::normalize_direct_code(text, &code, &error)) return MU_DIRECT_REFUSED;
+  if (yougame::session()) return MU_DIRECT_REFUSED;   // YouGame's modes have their own routes
+  if (native_practice::snapshot().can_start) {
+    native_practice::submit_start_direct(code);
+    host::log("plugin: Direct search for %s from practice", code.c_str());
+    return MU_DIRECT_SEARCHING;
+  }
+  if (!g_user) init();
+  if (!suggest_direct(code)) return MU_DIRECT_REFUSED;
+  host::log("plugin: %s is now the first suggestion under Online > Direct", code.c_str());
+  return MU_DIRECT_SUGGESTED;
+}
+void plugin_direct_cancel() {
+  g_discord_join_code.clear();
+  const native_practice::Snapshot s = native_practice::snapshot();
+  if (s.phase != native_practice::Phase::Idle && s.mode == native_practice::MatchMode::Direct) native_practice::submit_cancel();
+}
+const bool g_plugin_online_registered =
+    (mu_plugin::set_online(mu_plugin::Online{&session_mode, &plugin_direct_connect, &plugin_direct_cancel}), true);
 }  // namespace
 
 }  // namespace slippi::online

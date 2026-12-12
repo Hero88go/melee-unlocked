@@ -1,11 +1,16 @@
-// Plugins (MU_PLUGIN_API 1): a DLL in Mods/Plugins/<name>/ beside the game, loaded at the first use when present.
+// Plugins (MU_PLUGIN_API 2): a DLL in Mods/Plugins/<name>/ beside the game, loaded at the first use when present.
 // The game gives it a small table of its own services (MuPluginHost) and calls it back through MuPlugin: once a
 // frame, while drawing the overlay, in the Esc menu, in Settings > Audio, for a hotkey and for its messages from the
 // room. Without a plugin folder nothing here does anything and the game is exactly as it ships.
 //
-// The one plugin today is SHFFL (Mods/Plugins/SHFFL/mu_media.dll). Its Together messages travel as
-// NP_MSG_MU_MEDIA (0xEB) on a Direct / Friends connection and as the arena room's kind 19, and the game announces
-// MU_BUILD_CAPS4_MEDIA (0x10) only while the plugin is loaded.
+// SHFFL (Mods/Plugins/SHFFL/mu_media.dll) is the media plugin: the Esc menu's row, the panel, Settings > Audio, the
+// media keys and the room messages are its. Its Together messages travel as NP_MSG_MU_MEDIA (0xEB) on a Direct /
+// Friends connection and as the arena room's kind 19, and the game announces MU_BUILD_CAPS4_MEDIA (0x10) only while
+// it is loaded.
+//
+// From API 2 any other folder may hold a plugin too: Mods/Plugins/<name>/<name>.dll (a folder named <name>.off is
+// off). Those get tick, draw_overlay and the API 2 callbacks; the game reads only the callbacks they set (null: none).
+// A plugin built for API 1 loads as before and sees the API 1 table (api 1, its size).
 //
 // Plain C types only across the boundary: the plugin may be built by another compiler version. Dear ImGui is shared
 // (the same version, the game's context and allocator), so the plugin draws with ImGui directly.
@@ -14,7 +19,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MU_PLUGIN_API 1
+#define MU_PLUGIN_API 2
+#define MU_PLUGIN_API_MIN 1         // the oldest plugin API this game still loads
 #define MU_MEDIA_KEY_PAD 0x10000u   // media_key: the press came from a controller, not a key
 enum { MU_PAD_PREVIOUS = 0, MU_PAD_NEXT = 1, MU_PAD_PLAY_PAUSE = 2, MU_PAD_VOLUME_UP = 3, MU_PAD_VOLUME_DOWN = 4, MU_PAD_ACTIONS = 5 };
 
@@ -61,7 +67,46 @@ typedef struct MuPluginHost {
   // MU_PAD_PLAY_PAUSE, MU_PAD_VOLUME_UP, MU_PAD_VOLUME_DOWN (none by default; 0 is none). The press reaches
   // media_key as VK_MEDIA_PREV_TRACK, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_VOLUME_UP, VK_VOLUME_DOWN | MU_MEDIA_KEY_PAD.
   void (*set_pad_action)(int action, uint32_t buttons);
+  // ---- plugin API 2 (check api >= 2 before using these) ----
+  // The game's scene now: Melee's major and minor scene ids (a match: major 0x02 or 0x08 with minor 0x02).
+  void (*scene)(uint32_t* major, uint32_t* minor);
+  // The online session: -1 none, else Slippi's mode (1 Unranked, 2 Direct, 3 Teams; 0 Ranked under YouGame).
+  int (*online_mode)(void);
+  // Slippi Direct with this connect code (game thread). In Training or an event match it searches at once, as the
+  // practice menu's Direct does (the player keeps playing until the opponent is found): MU_DIRECT_SEARCHING. Elsewhere
+  // the code becomes the first suggestion under Online > Direct and the next Direct search takes it, as a Discord
+  // Join does: MU_DIRECT_SUGGESTED. MU_DIRECT_REFUSED: not a connect code, or no Slippi in this build.
+  int (*direct_connect)(const char* code);
+  // Stops what direct_connect started (the search from practice, the suggestion); an online match is not touched.
+  void (*direct_cancel)(void);
+  // GameCube buttons (PAD bits) the game does not see from any port until this is called again with 0. The plugin
+  // still reads them with pad_buttons. For a plugin's own prompt on a menu.
+  void (*withhold_buttons)(uint32_t buttons);
+  // Drawing without Dear ImGui of its own (a plugin in another language): only inside draw_overlay, in the overlay's
+  // pixels. rgba: 0xRRGGBBAA. size: the text's height in pixels (0: the overlay's font size). text_width: its width.
+  void (*draw_rect)(float x0, float y0, float x1, float y1, uint32_t rgba, float rounding);
+  void (*draw_text)(float x, float y, uint32_t rgba, float size, const char* text);
+  float (*text_width)(float size, const char* text);
 } MuPluginHost;
+
+enum { MU_DIRECT_REFUSED = 0, MU_DIRECT_SEARCHING = 1, MU_DIRECT_SUGGESTED = 2 };
+
+// A finished online game (game_ended): Slippi's game report, as the game files it.
+typedef struct MuGameResult {
+  uint32_t size;               // sizeof(MuGameResult)
+  int online_mode;             // as online_mode()
+  uint32_t frames;
+  uint32_t game_index;         // the set's game number (Slippi), 0 when none
+  int winner;                  // the winning port 0..3; -1 none (a No Contest, a tie)
+  int end_method;              // Slippi's game end method (1 TIME!, 2 GAME!, 7 No Contest)
+  int lras;                    // the port that quit out (L+R+A+Start), -1 none
+  int stage;                   // the external stage id
+  int local_port;              // this player's port 0..3
+  const char* match_id;        // the matchmaking result's id (UTF-8), "" for none
+  // Per port: in the game, character and costume, stocks left, damage done, and Slippi's uid and connect code as
+  // matchmaking gave them (UTF-8, "" when not known). The strings live until game_ended returns.
+  struct { int present; int character; int color; int stocks; float damage; const char* uid; const char* code; } players[4];
+} MuGameResult;
 
 typedef struct MuPlugin {
   uint32_t api;            // MU_PLUGIN_API
@@ -87,6 +132,11 @@ typedef struct MuPlugin {
   // A message from the room (any thread). kind as above, from: the sender's id there.
   void (*room_message)(int kind, uint8_t from, const uint8_t* data, size_t size);
   void (*shutdown)(void);
+  // ---- plugin API 2 (null: none; an API 1 plugin's table ends above) ----
+  // An online game ended (game thread), as Slippi reports it. Its replay may still be being written: replay_saved.
+  void (*game_ended)(const MuGameResult* result);
+  // A game's .slp is on disk and closed (any thread): its path, UTF-8.
+  void (*replay_saved)(const char* path);
 } MuPlugin;
 
 // Exported by the plugin DLL.
@@ -113,12 +163,28 @@ struct Widgets {
   void* (*context)() = nullptr;
 };
 void set_widgets(const Widgets& w);
+// The online layer for plugin API 2 (set by slippi_online.cpp; unset: -1, MU_DIRECT_REFUSED, nothing).
+struct Online {
+  int (*mode)() = nullptr;
+  int (*connect)(const char* code) = nullptr;
+  void (*cancel)() = nullptr;
+};
+void set_online(const Online& o);
 // The controller for the plugin: the buttons each port holds (set by the window), and the track buttons it picked.
 void set_pad_source(uint32_t (*buttons)(int port));
 uint32_t pad_action(int action);   // MU_PAD_*: its PAD bits, 0 for none
 // A message for the plugin from the room (any thread): nothing without a plugin.
 void room_message(int kind, uint8_t from, const uint8_t* data, size_t size);
-// Once a frame from the game thread: the plugin's tick (nothing without a plugin).
+// Once a frame from the game thread: every plugin's tick (nothing without a plugin).
 void tick();
+// The plugins other than the media plugin, drawing over the game picture (the overlay's frame, settings closed).
+void draw_overlays(float x0, float y0, float x1, float y1, uint32_t accent, void* heading_font);
+// An online game's report (game thread) and its replay on disk (any thread), for the plugins that take them.
+void game_ended(const MuGameResult& result);
+void replay_saved(const char* path);
+// The buttons the plugins withhold from the game now (withhold_buttons), 0 for none.
+uint32_t withheld_buttons();
+// Tests: load the plugins under this folder instead of <game dir>/Mods/Plugins (before the first use).
+void set_plugins_dir_for_test(const wchar_t* dir);
 }  // namespace mu_plugin
 #endif

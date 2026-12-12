@@ -5910,6 +5910,7 @@ void write_replay_recording(bool in_background) {
                 out.string().c_str(), file.size(), ms);
       if (ok && closed) net_trace::replay_saved(out.string().c_str());
       if (ok && closed) host::voice::replay::save(out.u8string(), voice);
+      if (ok && closed) mu_plugin::replay_saved(out.u8string().c_str());   // plugin API 2 (this thread)
     } else {
       host::log("replay: cannot write %s (error %lu)", out.string().c_str(), GetLastError());
     }

@@ -11,14 +11,17 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -35,6 +38,7 @@ namespace host {
 void log(const char* fmt, ...);
 void* window_native();
 uint32_t retrace_count();
+void current_scene(uint32_t* major, uint32_t* minor, uint32_t* match_frame);
 }
 
 namespace mu_plugin {
@@ -57,17 +61,23 @@ namespace {
 struct Link { LinkUp up = nullptr; LinkSend send = nullptr; LinkName name = nullptr; };
 Link g_links[4];   // 1 Direct / Friends, 2 an arena room, 3 the party (Friends lobby / Doubles home)
 Widgets g_widgets;
-MuPluginHost g_host{};
-MuPlugin g_plugin{};
+Online g_online;
+MuPluginHost g_host{};   // the table as API 2 has it; an API 1 plugin is told api 1 and the API 1 size
+MuPlugin g_plugin{};     // the media plugin (SHFFL)
 const MuPlugin* g_loaded = nullptr;
+// The other plugins (API 2: Mods/Plugins/<name>/<name>.dll), in folder order. Each keeps its folder for plugin_dir.
+struct Loaded { MuPlugin plugin{}; std::wstring dir; };
+std::vector<Loaded> g_others;
 std::once_flag g_once;
-std::wstring g_game_dir, g_plugin_dir;
+std::wstring g_game_dir, g_plugin_dir, g_plugins_root;
+thread_local const std::wstring* t_plugin_dir = nullptr;   // the folder of the plugin being called now
+std::atomic<uint32_t> g_withheld{0};
 
 // ---- the table ----
 void h_log(const char* text) { host::log("%s", text ? text : ""); }
 const char* h_getenv(const char* name) { return host::test_env::getenv(name); }
 const wchar_t* h_game_dir() { return g_game_dir.c_str(); }
-const wchar_t* h_plugin_dir() { return g_plugin_dir.c_str(); }
+const wchar_t* h_plugin_dir() { return t_plugin_dir ? t_plugin_dir->c_str() : g_plugin_dir.c_str(); }
 void* h_window() { return host::window_native(); }
 uint32_t h_retrace() { return host::retrace_count(); }
 uint64_t h_now() {
@@ -127,25 +137,128 @@ int h_toggle(const char* label, int* v) {
   return c;
 }
 
+// ---- plugin API 2 ----
+void h_scene(uint32_t* major, uint32_t* minor) {
+  uint32_t ma = 0, mi = 0, frame = 0;
+  host::current_scene(&ma, &mi, &frame);
+  if (major) *major = ma;
+  if (minor) *minor = mi;
+}
+int h_online_mode() { return g_online.mode ? g_online.mode() : -1; }
+int h_direct_connect(const char* code) { return g_online.connect && code ? g_online.connect(code) : MU_DIRECT_REFUSED; }
+void h_direct_cancel() { if (g_online.cancel) g_online.cancel(); }
+void h_withhold(uint32_t buttons) { g_withheld.store(buttons & 0x1F7Fu, std::memory_order_relaxed); }
+ImU32 to_imgui(uint32_t rgba) { return IM_COL32(rgba >> 24, (rgba >> 16) & 0xFF, (rgba >> 8) & 0xFF, rgba & 0xFF); }
+// The foreground list of the overlay's frame; null outside it (no context, or no frame begun).
+ImDrawList* overlay_list() {
+  ImGuiContext* c = ImGui::GetCurrentContext();
+  return c && ImGui::GetFrameCount() > 0 ? ImGui::GetForegroundDrawList() : nullptr;
+}
+void h_draw_rect(float x0, float y0, float x1, float y1, uint32_t rgba, float rounding) {
+  if (ImDrawList* l = overlay_list()) l->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), to_imgui(rgba), rounding);
+}
+void h_draw_text(float x, float y, uint32_t rgba, float size, const char* text) {
+  ImDrawList* l = overlay_list();
+  if (!l || !text) return;
+  l->AddText(nullptr, size > 0 ? size : ImGui::GetFontSize(), ImVec2(x, y), to_imgui(rgba), text);
+}
+float h_text_width(float size, const char* text) {
+  if (!text || !ImGui::GetCurrentContext()) return 0.0f;
+  const float s = ImGui::GetFontSize();
+  return s > 0 ? ImGui::CalcTextSize(text).x * ((size > 0 ? size : s) / s) : 0.0f;
+}
+
+void fill_host();
+void load_media();
+
+// The table as a plugin built for `api` knows it: an API 1 plugin sees exactly the API 1 table.
+const MuPluginHost* host_for(uint32_t api) {
+  static MuPluginHost v1;
+  if (api >= 2) return &g_host;
+  v1 = g_host;
+  v1.api = 1;
+  v1.size = (uint32_t)offsetof(MuPluginHost, scene);
+  return &v1;
+}
+
+#ifdef _WIN32
+// The plugin API a DLL was built for, or 0 when it is not a plugin this game takes.
+uint32_t api_of(HMODULE m) {
+  const uint32_t* api = (const uint32_t*)GetProcAddress(m, MU_PLUGIN_API_NAME);
+  return api && *api >= MU_PLUGIN_API_MIN && *api <= MU_PLUGIN_API ? *api : 0;
+}
+
+// An API 2 plugin from another folder: only the callbacks it sets are used.
+void load_other(const std::wstring& folder, const std::wstring& name) {
+  const std::wstring dll = folder + L"\\" + name + L".dll";
+  if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+  std::string label;   // folder names are [A-Za-z0-9_-] (the catalog's rule)
+  for (const wchar_t c : name) label += (char)c;
+  HMODULE m = LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+  if (!m) { host::log("plugin: %s did not load (error %lu)", label.c_str(), (unsigned long)GetLastError()); return; }
+  const uint32_t api = api_of(m);
+  const auto init = (MuPluginInitFn)(void*)GetProcAddress(m, MU_PLUGIN_INIT_NAME);
+  if (api < 2 || !init) {   // API 1 is the media plugin's folder only
+    host::log("plugin: %s is for another plugin version (%u, this game takes 2 here): not loaded", label.c_str(), api);
+    FreeLibrary(m);
+    return;
+  }
+  Loaded l;
+  l.dir = folder;
+  t_plugin_dir = &l.dir;
+  MuPlugin p{};
+  const int ok = init(host_for(api), &p);
+  t_plugin_dir = nullptr;
+  if (!ok || p.api < 2 || p.api > MU_PLUGIN_API || p.size < offsetof(MuPlugin, game_ended)) {
+    host::log("plugin: %s refused to start", label.c_str());
+    FreeLibrary(m);
+    return;
+  }
+  // A smaller table (an older API 2 header) ends earlier: what it did not fill stays null.
+  std::memcpy(&l.plugin, &p, std::min<size_t>(p.size, sizeof p));
+  if (p.size < sizeof p) std::memset((char*)&l.plugin + p.size, 0, sizeof p - p.size);
+  host::log("plugin: %s loaded (plugin API %u)", p.name ? p.name : label.c_str(), api);
+  g_others.push_back(std::move(l));
+}
+#endif
+
 void load() {
 #ifdef _WIN32
   wchar_t exe[MAX_PATH]{};
   GetModuleFileNameW(nullptr, exe, MAX_PATH);
   g_game_dir = exe;
   g_game_dir.resize(g_game_dir.find_last_of(L"\\/"));
-  g_plugin_dir = g_game_dir + L"\\Mods\\Plugins\\SHFFL";
-  const std::wstring dll = g_plugin_dir + L"\\mu_media.dll";
-  if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) return;   // no plugin: the game as it ships
-  // Its own folder first for its dependencies.
-  HMODULE m = LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-  if (!m) { host::log("plugin: SHFFL did not load (error %lu)", (unsigned long)GetLastError()); return; }
-  const uint32_t* api = (const uint32_t*)GetProcAddress(m, MU_PLUGIN_API_NAME);
-  const auto init = (MuPluginInitFn)(void*)GetProcAddress(m, MU_PLUGIN_INIT_NAME);
-  if (!api || !init || *api != MU_PLUGIN_API) {
-    host::log("plugin: SHFFL is for another plugin version (%u, this game takes %u): not loaded", api ? *api : 0u, (unsigned)MU_PLUGIN_API);
-    FreeLibrary(m);
-    return;
+  if (g_plugins_root.empty()) g_plugins_root = g_game_dir + L"\\Mods\\Plugins";
+  fill_host();
+  load_media();
+  // Every other folder: Mods/Plugins/<name>/<name>.dll. Off (<name>.off) and the catalog's half-installed folders
+  // (.install-*) have a dot in their name, which a plugin folder never has.
+  WIN32_FIND_DATAW f;
+  HANDLE h = FindFirstFileW((g_plugins_root + L"\\*").c_str(), &f);
+  if (h != INVALID_HANDLE_VALUE) {
+    std::vector<std::wstring> names;
+    do {
+      if (!(f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+      const std::wstring n = f.cFileName;
+      if (n.empty() || n.size() > 64 || n == L"SHFFL") continue;
+      bool ok = true;
+      for (const wchar_t c : n) ok = ok && ((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c == L'_' || c == L'-');
+      if (ok) names.push_back(n);
+    } while (FindNextFileW(h, &f));
+    FindClose(h);
+    std::sort(names.begin(), names.end());
+    for (const auto& n : names) load_other(g_plugins_root + L"\\" + n, n);
   }
+  if (g_loaded || !g_others.empty())
+    // Their threads stop before the game's own statics go (the modules themselves stay loaded to the end).
+    std::atexit([] {
+      if (g_loaded) g_loaded->shutdown();
+      for (auto& l : g_others) if (l.plugin.shutdown) l.plugin.shutdown();
+    });
+#endif
+}
+
+void fill_host() {
   g_host.api = MU_PLUGIN_API;
   g_host.size = sizeof g_host;
   g_host.game_version = MELEE_PORT_VERSION;
@@ -173,26 +286,61 @@ void load() {
   g_host.ui_toggle = h_toggle;
   g_host.pad_buttons = h_pad_buttons;
   g_host.set_pad_action = h_set_pad_action;
+  g_host.scene = h_scene;
+  g_host.online_mode = h_online_mode;
+  g_host.direct_connect = h_direct_connect;
+  g_host.direct_cancel = h_direct_cancel;
+  g_host.withhold_buttons = h_withhold;
+  g_host.draw_rect = h_draw_rect;
+  g_host.draw_text = h_draw_text;
+  g_host.text_width = h_text_width;
+}
+
+// The media plugin: Mods/Plugins/SHFFL/mu_media.dll, every callback required (API 1 or 2).
+void load_media() {
+#ifdef _WIN32
+  g_plugin_dir = g_plugins_root + L"\\SHFFL";
+  const std::wstring dll = g_plugin_dir + L"\\mu_media.dll";
+  if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) return;   // no plugin: the game as it ships
+  // Its own folder first for its dependencies.
+  HMODULE m = LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+  if (!m) { host::log("plugin: SHFFL did not load (error %lu)", (unsigned long)GetLastError()); return; }
+  const uint32_t api = api_of(m);
+  const auto init = (MuPluginInitFn)(void*)GetProcAddress(m, MU_PLUGIN_INIT_NAME);
+  if (!api || !init) {
+    const uint32_t* raw = (const uint32_t*)GetProcAddress(m, MU_PLUGIN_API_NAME);
+    host::log("plugin: SHFFL is for another plugin version (%u, this game takes %u to %u): not loaded", raw ? *raw : 0u,
+              (unsigned)MU_PLUGIN_API_MIN, (unsigned)MU_PLUGIN_API);
+    FreeLibrary(m);
+    return;
+  }
+  // An API 1 plugin fills the API 1 table (it ends at shutdown); the rest stays null.
+  const size_t need = offsetof(MuPlugin, game_ended);
   MuPlugin p{};
-  if (!init(&g_host, &p) || p.api != MU_PLUGIN_API || p.size < sizeof(MuPlugin) || !p.tick || !p.panel_open || !p.panel_toggle ||
+  t_plugin_dir = &g_plugin_dir;
+  const int ok = init(host_for(api), &p);
+  t_plugin_dir = nullptr;
+  if (!ok || p.api != api || p.size < need || !p.tick || !p.panel_open || !p.panel_toggle ||
       !p.panel_back || !p.panel_open_at || !p.draw_overlay || !p.draw_mini || !p.take_settings_changed || !p.settings_section ||
       !p.media_key || !p.room_message || !p.shutdown) {
     host::log("plugin: SHFFL refused to start");
     FreeLibrary(m);
     return;
   }
+  const size_t filled = api < 2 ? need : std::min<size_t>(p.size, sizeof p);
+  std::memset((char*)&p + filled, 0, sizeof p - filled);
   g_plugin = p;
   g_loaded = &g_plugin;
-  host::log("plugin: %s loaded (plugin API %u)", p.name ? p.name : "SHFFL", (unsigned)MU_PLUGIN_API);
-  // Its threads stop before the game's own statics go (the module itself stays loaded to the end).
-  std::atexit([] { if (g_loaded) g_loaded->shutdown(); });
+  host::log("plugin: %s loaded (plugin API %u)", p.name ? p.name : "SHFFL", api);
 #endif
 }
+
+void ensure_loaded() { std::call_once(g_once, load); }
 
 }  // namespace
 
 const MuPlugin* media() {
-  std::call_once(g_once, load);
+  ensure_loaded();
   return g_loaded;
 }
 
@@ -200,6 +348,8 @@ void set_link(int kind, LinkUp up, LinkSend send, LinkName name) {
   if (kind >= 1 && kind <= 3) g_links[kind] = Link{up, send, name};
 }
 void set_widgets(const Widgets& w) { g_widgets = w; }
+void set_online(const Online& o) { g_online = o; }
+void set_plugins_dir_for_test(const wchar_t* dir) { g_plugins_root = dir ? dir : L""; }
 
 void room_message(int kind, uint8_t from, const uint8_t* data, size_t size) {
   if (const MuPlugin* p = media()) p->room_message(kind, from, data, size);
@@ -207,6 +357,28 @@ void room_message(int kind, uint8_t from, const uint8_t* data, size_t size) {
 
 void tick() {
   if (const MuPlugin* p = media()) p->tick();
+  for (auto& l : g_others) if (l.plugin.tick) { t_plugin_dir = &l.dir; l.plugin.tick(); }
+  t_plugin_dir = nullptr;
 }
+
+void draw_overlays(float x0, float y0, float x1, float y1, uint32_t accent, void* heading_font) {
+  ensure_loaded();
+  for (auto& l : g_others) if (l.plugin.draw_overlay) l.plugin.draw_overlay(x0, y0, x1, y1, accent, heading_font);
+}
+
+void game_ended(const MuGameResult& result) {
+  ensure_loaded();
+  if (g_loaded && g_loaded->game_ended) g_loaded->game_ended(&result);
+  for (auto& l : g_others) if (l.plugin.game_ended) l.plugin.game_ended(&result);
+}
+
+void replay_saved(const char* path) {
+  ensure_loaded();
+  if (!path) return;
+  if (g_loaded && g_loaded->replay_saved) g_loaded->replay_saved(path);
+  for (auto& l : g_others) if (l.plugin.replay_saved) l.plugin.replay_saved(path);
+}
+
+uint32_t withheld_buttons() { return g_withheld.load(std::memory_order_relaxed); }
 
 }  // namespace mu_plugin

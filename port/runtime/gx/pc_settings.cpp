@@ -14362,6 +14362,14 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     // Volume moved there: saved with the game's settings (Music saves itself from the jukebox's value).
     if (media_plugin->take_settings_changed()) { if (host::audio_running()) g_volume = host::audio_volume(); state.dirty = true; }
   }
+  if (!state.fill_window && !state.open && !state.menu_open && !signin_overlay::open()) {   // the other plugins (API 2)
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    const float aspect = presented_aspect(options, (int)screen.x, (int)screen.y, true);
+    float gw = screen.x, gh = gw / std::max(aspect, 0.1f);
+    if (gh > screen.y) { gh = screen.y; gw = gh * aspect; }
+    const float gx0 = (screen.x - gw) * 0.5f, gy0 = (screen.y - gh) * 0.5f;
+    mu_plugin::draw_overlays(gx0, gy0, gx0 + gw, gy0 + gh, settings_accent(0), settings_heading_font());
+  }
   {
     // Menu sounds: a tick when the highlighted category or control changes, a brighter one when
     // a page opens or the panel opens, a lower one when a page or the panel closes.
