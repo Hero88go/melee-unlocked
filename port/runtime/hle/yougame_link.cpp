@@ -2667,7 +2667,7 @@ void upload_finished_replay(const std::string& path, const std::string& room, ui
     }
     retries = 0;
     for (;;) {
-      const auto reply = post_finished_replay(ticket, room, file_path.filename().u8string(), created_ms, file);
+      const auto reply = post_finished_replay(ticket, room, replay_upload::file_name(path), created_ms, file);
       const auto decision = decide(reply.status, reply.ok, false, retries, renewed);
       if (decision.outcome == Outcome::Sent) { host::log("replays: sent a finished replay"); return; }
       if (decision.outcome == Outcome::Already) { host::log("replays: the match already has its replay (409)"); return; }

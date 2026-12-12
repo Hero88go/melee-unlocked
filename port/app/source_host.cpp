@@ -5572,6 +5572,7 @@ uint64_t h_control_flags64() {
 uint32_t h_control_flags() { return (uint32_t)h_control_flags64(); }
 bool g_replay_written = false;
 std::string g_replay_room;   // captured at Game Start, not looked up after the room has gone away
+uint64_t g_replay_started_ms = 0;   // steady_clock ms at Game Start: the upload's x-replay-age counts from the match's start
 // Triples (MuHostApi version 35): the five- and six-player options (VIDEO > "Five and six players"), and
 // pads 5 and 6 from the same poll as ports 1-4. MELEE_TEST_TRIPLES_FLAGS=<n> (tests) replaces the options.
 uint32_t h_triples_flags() {
@@ -5885,7 +5886,7 @@ void write_replay_recording(bool in_background) {
   // This recording is taken from here: a later call (the menu, quitting) does not write it again.
   g_replay_written = true;
   auto write = [file = std::move(file), voice = host::voice::replay::record_take(), dir = host::options.replay_dir, name = std::string(name),
-                room = g_replay_stream.ended() && !g_replaying ? g_replay_room : std::string()]() {
+                room = g_replay_stream.ended() && !g_replaying ? g_replay_room : std::string(), started_ms = g_replay_started_ms]() {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     // Exclusive creation prevents quick successive matches (or two clients) from
@@ -5912,8 +5913,7 @@ void write_replay_recording(bool in_background) {
       if (ok && closed) host::voice::replay::save(out.u8string(), voice);
       // The suffix, folder choice and successful close above name exactly this match's .slp. Only
       // a Game End recording carries a room into this writer; a crash's partial file stays local.
-      if (ok && closed) yougame::finished_replay(out.u8string(), room,
-          (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(began.time_since_epoch()).count());
+      if (ok && closed) yougame::finished_replay(out.u8string(), room, started_ms);
     } else {
       host::log("replay: cannot write %s (error %lu)", out.string().c_str(), GetLastError());
     }
@@ -6100,6 +6100,8 @@ void h_replay_event(uint8_t command, const uint8_t* payload, uint32_t size) {
     std::vector<uint8_t> start(payload, payload + size);
     const bool online = size >= 0x2F8 && (start[0x1A3] == 0x08 || start[0x2BD] != 0);
     g_replay_room = online ? yougame::replay_room() : std::string();
+    g_replay_started_ms = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
 #if MU_SQUAD
     g_squad_replay_has_desc = g_replay_squad && g_squad_replay_pending_desc.size() == MU_SQUAD_REPLAY_SIZE;
     if (g_squad_replay_has_desc) {

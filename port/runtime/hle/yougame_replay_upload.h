@@ -31,6 +31,12 @@ inline std::string encode(const std::string& value) {
   }
   return out;
 }
+// The file's own name. The Slippi recorder joins its folder with a backslash on every OS, so on Mac and Linux
+// std::filesystem would keep "Replays\\Game_X.slp" as one name, which Rooms refuses (bad_name).
+inline std::string file_name(const std::string& path) {
+  const size_t cut = path.find_last_of("/\\");
+  return cut == std::string::npos ? path : path.substr(cut + 1);
+}
 struct Ticket { std::string host, ticket; };
 inline bool validate(const json& answer, const std::string& room, bool staging, Ticket& out) {
   if (!room_code(room) || !answer.is_object() || answer.value("ok", json()) == false) return false;
