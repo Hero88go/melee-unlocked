@@ -4,12 +4,19 @@ name: Stage Builder build
 # upstream's release (tools/build_linux_release.sh: --squad-strike --doubles), checks the editor is in it;
 # upstream's own source-checks.yml runs its Python checks.
 
-# The Stage Builder is part of the normal full build (tools/build_linux_release.sh); this
-# workflow checks it on pull requests and pushes to the Stage Builder branches, and by hand (Run workflow).
+# GHCANX/melee-unlocked: the Stage Builder is part of the normal full build (tools/build_linux_release.sh); this
+# workflow checks it on pull requests and pushes to the Stage Builder branches, and by hand (Run workflow). Pushes to
+# main run it too, so the caches it saves there (compiler cache, host) are the ones every pull request starts from: a
+# pull request's own caches are visible only to that pull request. Changes that cannot affect the build (docs, notes,
+# translations, the fork's release workflows) do not run it.
 on:
   push:
-    branches: ['*stagebuilder*']
+    branches: ['*stagebuilder*', main]
+    paths-ignore: ['docs/**', 'release-notes/**', '**/*.md', 'lang/**', 'tests/windows_exe/**',
+                   '.github/workflows/fork-*.yml', '.github/workflows/discord-release.yml']
   pull_request:
+    paths-ignore: ['docs/**', 'release-notes/**', '**/*.md', 'lang/**', 'tests/windows_exe/**',
+                   '.github/workflows/fork-*.yml', '.github/workflows/discord-release.yml']
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -23,17 +30,29 @@ on:
         type: string
         required: false
         default: ""
+      windows_only:
+        description: "Build only what a Windows release needs (the Windows jobs and the kit)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels the run still going for the older one. Other runs (main, a release's
+# call) queue instead of cancelling each other. The '-sb' suffix keeps the group apart from a calling workflow's.
+concurrency:
+  group: ${{ github.workflow }}-sb-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # The host programs (melee_source, the Windows launcher) are built from port/ and the shared shim and headers, not
 # from the Stage Builder module or the decomp, so most pushes do not change them: each job reuses the host built from
 # the same files (the host cache key: every file but .git, the decomp and its patches, the mexstages sources apart
-# from stagebuilder_fork's headers, docs and release notes) and builds it only when one of them changed. The key
-# leaves out the runner image: GitHub rolls a new image out over days, so two jobs of one run often get different
-# ones. The game library is always built, through ccache (a module change recompiles only what it touches). A
-# release always builds both afresh, on the current image.
+# from stagebuilder_fork's headers, docs, release notes, translations, tests, Markdown and every workflow but this
+# one) and builds it only when one of them changed. The key leaves out the runner image: GitHub rolls a new image
+# out over days, so two jobs of one run often get different ones. The game library is always built, through ccache (a module change recompiles only what it touches). A
+# release always builds both afresh, on the current image. On Linux a host that has to be built goes through ccache
+# too, so only the files that changed are recompiled.
 
 env:
   GAME_FLAGS: >-
@@ -42,6 +61,7 @@ env:
 
 jobs:
   linux:
+    if: ${{ !inputs.windows_only }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -49,7 +69,8 @@ jobs:
         cpu: [AVX2, SSE2]
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 500M
+      CCACHE_MAXSIZE: 1500M   # the game library and the host
+      CCACHE_BASEDIR: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,7 +83,7 @@ jobs:
 
       - name: Host cache key
         id: host
-        run: echo "key=host-linux-${{ matrix.cpu }}-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=host-linux-${{ matrix.cpu }}-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**', '!lang/**', '!tests/**', '!**/*.md', '!.github/**', '.github/workflows/stagebuilder.yml') }}" >> "$GITHUB_OUTPUT"
 
       - name: Reuse the host built from the same files
         id: host-cache
@@ -75,7 +96,7 @@ jobs:
       - name: Install GCC 14
         run: sudo apt-get update -q && sudo apt-get install -y -q gcc-14 g++-14 ninja-build ccache
 
-      - name: Compiler cache for the game library
+      - name: Compiler cache for the game library and the host
         if: github.workflow != 'Release Stage Builder game libraries'
         uses: actions/cache@v4
         with:
@@ -127,15 +148,18 @@ jobs:
         run: |
           python3 tools/gen_port_headers.py "$RUNNER_TEMP/port-gen"
           cmake -S . -B build-host -G Ninja -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_BUILD_TYPE=Release -DMELEE_BUILD_NATIVE_LINUX=ON -DMELEE_CPU_BASELINE=${{ matrix.cpu }} \
             -DMELEE_LINUX_GAME_LIBRARY="$PWD/build-game/melee_game.so" -DMELEE_LINUX_GRAPHICS=ON \
             -DYOUGAME_AGENT_TEST_HOOK=OFF -DYOUGAME_RANKED_BRANCH=ON -DMELEE_DOUBLES=ON -DMELEE_SQUAD_STRIKE=ON \
             -DMELEE_PORT_GEN="$RUNNER_TEMP/port-gen"
           name=melee_source; [ "${{ matrix.cpu }}" = AVX2 ] || name=melee_source_compat
           # The launcher too (MeleeUnlocked): it carries the Stage Builder's "Opponent stages" switch, as on Windows.
-          # The launcher is the Qt one (MELEE_LAUNCHER_UI=qt, the default), with the switch
+          # The launcher is the Qt one from GHCANX/melee-unlocked (MELEE_LAUNCHER_UI=qt, the default), with the switch
           # right under the sidebar's Beta button; its core test checks the sbdownloads= line.
+          ccache -z
           cmake --build build-host --target "$name" melee_launcher linux_launcher_core_test --parallel
+          ccache -s
           build-host/port/linux/full/launcher/linux_launcher_core_test
           cp "build-host/port/linux/full/launcher/MeleeUnlocked" build-game/MeleeUnlocked
           strip --strip-unneeded build-game/MeleeUnlocked
@@ -182,6 +206,7 @@ jobs:
   # under AddressSanitizer and UndefinedBehaviorSanitizer (decoder, offer assembly, chunked reads). It needs no build
   # of the game, so it runs on its own beside the builds.
   stage-wire:
+    if: ${{ !inputs.windows_only }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -223,7 +248,7 @@ jobs:
         id: host
         shell: pwsh
         run: |
-          "key=host-win-${{ matrix.cpu }}-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**') }}" >> $env:GITHUB_OUTPUT
+          "key=host-win-${{ matrix.cpu }}-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**', '!lang/**', '!tests/**', '!**/*.md', '!.github/**', '.github/workflows/stagebuilder.yml') }}" >> $env:GITHUB_OUTPUT
 
       - name: Reuse the host built from the same files
         id: host-cache
@@ -237,7 +262,8 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
-          update: true
+          # No full system upgrade (pacman -Syuu, twice) before installing the packages below.
+          update: false
           install: >-
             git
             mingw-w64-x86_64-gcc
