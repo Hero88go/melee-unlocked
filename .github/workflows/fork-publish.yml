@@ -1,0 +1,68 @@
+name: Fork release publish
+
+# GHCANX/melee-unlocked: publishes one fork release from a finished "Fork release build" run's artifacts, without
+# building again. Set RUN_ID, TAG, TARGET and NOTES below, then push.
+on:
+  push:
+    branches: ['claude/project-thread-mv9npn']
+    paths: ['.github/workflows/fork-publish.yml']
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  RUN_ID: "48998056046"
+  TAG: "1.0.77"
+  TARGET: "03301c9d02c1fd7a9f3360bfee3580b1b7b19dc7"
+  TITLE: "Melee Unlocked 1.0.77 (fork: MP4 export, Linux AppImage, F1 translations, Stage Builder on 1.0.76)"
+  NOTES: release-notes/fork-1.0.77.md
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: release-notes
+
+      - name: Download the build's artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/${{ github.repository }}/actions/runs/$RUN_ID --jq .conclusion)" = success
+          gh run download "$RUN_ID" -R "${{ github.repository }}" -D art
+          find art -maxdepth 2 | sort
+
+      - name: Assemble the release files
+        run: |
+          set -euo pipefail
+          mkdir out
+          cp art/release-linux-x86_64/MeleeUnlocked-*-linux-x86_64.tar.gz "out/MeleeUnlocked-$TAG-linux-x86_64.tar.gz"
+          cp art/release-linux-x86_64/MeleeUnlocked-*-x86_64.AppImage "out/MeleeUnlocked-$TAG-x86_64.AppImage"
+          chmod +x "out/MeleeUnlocked-$TAG-x86_64.AppImage"
+          w=win/MeleeUnlocked-windows-gamefiles
+          mkdir -p "$w"
+          a=art/release-melee_game-win64-AVX2; s=art/release-melee_game-win64-SSE2
+          cp $a/melee_source.exe $a/melee_game.dll $a/melee_game.snapexcl $a/MeleeUnlockedLauncher.exe "$w/"
+          [ -f $a/melee_game.dbg ] && cp $a/melee_game.dbg "$w/"
+          cp $s/melee_source_compat.exe "$w/"
+          cp $s/melee_game.dll "$w/melee_game_compat.dll"
+          cp $s/melee_game.snapexcl "$w/melee_game_compat.snapexcl"
+          cp -r art/release-stagebuilder-kit-win-x64/StageBuilder "$w/StageBuilder"
+          mkdir -p "$w/Mods/StageBuilder/imports"
+          printf '%s\r\n' "Melee Unlocked $TAG (GHCANX fork) - Windows game files, not a full install." \
+            "Copy everything here over an official Melee Unlocked 1.0.76 Windows folder, after backing it up." \
+            "Untested in the real game. Not code-signed. See the release notes on GitHub." > "$w/README-FORK.txt"
+          (cd win && zip -q -r -9 "../out/MeleeUnlocked-$TAG-windows-x64-gamefiles.zip" MeleeUnlocked-windows-gamefiles)
+          (cd out && sha256sum * | tee SHA256SUMS.txt)
+          ls -la out
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api repos/${{ github.repository }}/commits/$TARGET --jq .sha)
+          { cat "$NOTES"; echo; echo '## SHA-256'; echo '```'; cat out/SHA256SUMS.txt; echo '```'; } > notes.md
+          gh release create "$TAG" -R "${{ github.repository }}" --target "$sha" --title "$TITLE" \
+            --notes-file notes.md --latest out/*

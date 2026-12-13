@@ -1,0 +1,107 @@
+name: Fork Windows package
+
+# GHCANX/melee-unlocked: a standalone Windows zip for a fork release. A full package (tools/package_release.py) needs
+# the Static Recomp engine, which is translated from the player's own disc, plus NVIDIA and Intel runtimes that are
+# not in this repository. So this starts from upstream's official Windows zip of the same version and puts in the
+# fork's builds from a finished "Fork release build" run: the Source Port (AVX2 and SSE2), the launcher, lang/ and
+# the Stage Builder kit. Then it wraps the zip as one program, MeleeUnlocked-<TAG>-win64.exe (tools/package_windows_exe.sh;
+# fork-windows-exe.yml checks such an exe on Windows), and attaches both to the fork release.
+on:
+  push:
+    branches: ['claude/project-thread-mv9npn']
+    paths: ['.github/workflows/fork-windows-package.yml']
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  RUN_ID: "48998056046"        # the Fork release build run the release was made from
+  UPSTREAM_TAG: "v1.0.76"      # upstream's release of the same game version
+  UPSTREAM_VERSION: "1.0.76"
+  TAG: "1.0.77"                # the fork release to attach to
+  NOTES: release-notes/fork-1.0.77.md
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Upstream's official Windows zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view "$UPSTREAM_TAG" -R Hero88go/melee-unlocked --json assets --jq '.assets[].name'
+          mkdir up
+          gh release download "$UPSTREAM_TAG" -R Hero88go/melee-unlocked -D up -p "MeleeUnlocked-$UPSTREAM_VERSION-win64.zip"
+          # The legacy engine's build for processors without AVX2 is in upstream's parts release.
+          gh release download "parts-$UPSTREAM_VERSION" -R Hero88go/melee-unlocked -D up \
+            -p "MeleeUnlocked-$UPSTREAM_VERSION-compat-win64.zip" || echo "no upstream compat zip"
+          ls -la up
+
+      - name: The fork's Windows builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/${{ github.repository }}/actions/runs/$RUN_ID --jq .conclusion)" = success
+          for n in release-melee_game-win64-AVX2 release-melee_game-win64-SSE2 release-stagebuilder-kit-win-x64; do
+            gh run download "$RUN_ID" -R "${{ github.repository }}" -n "$n" -D "art/$n"
+          done
+          find art | sort
+
+      - name: Put the fork's builds into the official package
+        run: |
+          set -euo pipefail
+          mkdir pkg && cd pkg && unzip -q "../up/MeleeUnlocked-$UPSTREAM_VERSION-win64.zip" && cd ..
+          root=$(dirname "$(find pkg -name MeleeUnlockedLauncher.exe | head -1)")
+          echo "package root: $root"; ls "$root"
+          a=art/release-melee_game-win64-AVX2; s=art/release-melee_game-win64-SSE2
+          for f in melee_source.exe melee_game.dll melee_game.snapexcl MeleeUnlockedLauncher.exe; do
+            test -f "$root/$f" || echo "note: upstream package had no $f"
+            cp "$a/$f" "$root/$f"
+          done
+          rm -f "$root/melee_game.dbg"   # crash symbols are not in upstream's zip either
+          # The SSE2 builds go in the zip itself: with compat.sha256 the launcher would fetch upstream's.
+          cp "$s/melee_source_compat.exe" "$root/"
+          cp "$s/melee_game.dll" "$root/melee_game_compat.dll"
+          cp "$s/melee_game.snapexcl" "$root/melee_game_compat.snapexcl"
+          if [ -f "up/MeleeUnlocked-$UPSTREAM_VERSION-compat-win64.zip" ]; then
+            unzip -q -o -j "up/MeleeUnlocked-$UPSTREAM_VERSION-compat-win64.zip" melee_port_compat.exe -d "$root" \
+              || echo "note: no melee_port_compat.exe in upstream's compat zip"
+          fi
+          rm -f "$root/compat.sha256"
+          cp -r lang/. "$root/lang/"
+          rm -rf "$root/StageBuilder" && cp -r art/release-stagebuilder-kit-win-x64/StageBuilder "$root/StageBuilder"
+          for sub in exports imports downloads; do mkdir -p "$root/Mods/StageBuilder/$sub"; done
+          printf '%s\r\n' "Melee Unlocked $TAG (GHCANX fork), Windows." \
+            "Upstream's official $UPSTREAM_VERSION package with the fork's Source Port, launcher, F1 translations" \
+            "and Stage Builder. The game reports $UPSTREAM_VERSION. Untested in the real game; the fork's programs are" \
+            "not code-signed. Release notes: https://github.com/${{ github.repository }}/releases/tag/$TAG" \
+            > "$root/README-FORK.txt"
+          ls -la "$root"
+          mkdir out
+          (cd pkg && zip -q -r -9 "../out/MeleeUnlocked-$TAG-win64.zip" .)
+          ls -la out
+
+      - name: The same release as one exe
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+          tools/package_windows_exe.sh "out/MeleeUnlocked-$TAG-win64.zip" "$TAG" out
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          R="${{ github.repository }}"
+          gh release upload "$TAG" -R "$R" --clobber "out/MeleeUnlocked-$TAG-win64.zip" "out/MeleeUnlocked-$TAG-win64.exe"
+          gh release delete-asset "$TAG" "MeleeUnlocked-$TAG-windows-x64-gamefiles.zip" -R "$R" -y || true
+          mkdir sums && cd sums
+          gh release download "$TAG" -R "$R" -p 'MeleeUnlocked-*'
+          sha256sum MeleeUnlocked-* | tee SHA256SUMS.txt
+          gh release upload "$TAG" -R "$R" --clobber SHA256SUMS.txt
+          cd ..
+          { cat "$NOTES"; echo; echo '## SHA-256'; echo '```'; cat sums/SHA256SUMS.txt; echo '```'; } > notes.md
+          gh release edit "$TAG" -R "$R" --notes-file notes.md
