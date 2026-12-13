@@ -59,6 +59,8 @@ std::vector<unsigned long> install_processes(const std::string& install_root_utf
 // `sha256` (lowercase hex), and only then puts it at `dest` (written beside it first). Blocking: call
 // it from a worker thread. Fight a pro fetches Phillip's matchup policies with it.
 bool fetch_verified(const std::string& url, const std::string& sha256, const std::string& dest_utf8, std::string* why);
+// One small GET (an API answer), redirects followed as above: the body of a 200, else false and why. Blocking.
+bool fetch_text(const std::string& url, std::string* out, std::string* why);
 
 // DLSS 5: NVIDIA's model is its own download (it would more than double every update). One click
 // fetches it from the release, checks NVIDIA's file against its known SHA-256 and puts it beside the

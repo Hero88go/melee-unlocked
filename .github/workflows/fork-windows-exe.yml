@@ -1,0 +1,160 @@
+name: Fork Windows exe
+
+# GHCANX/melee-unlocked: the fork release's Windows zip as one program, MeleeUnlocked-<release>-win64.exe
+# (tools/package_windows_exe.sh, port/windows/onefile/MeleeUnlocked.nsi). It unpacks the zip's folder into
+# %LOCALAPPDATA%\MeleeUnlocked\Game the first time and starts the launcher from there. This takes the zip already attached
+# to the release, wraps it, checks the exe on Windows and attaches it beside the zip. Set TAG below, then push.
+on:
+  push:
+    branches: ['claude/project-thread-m3dssv']
+    paths: ['.github/workflows/fork-windows-exe.yml', 'port/windows/onefile/**', 'tools/package_windows_exe.sh', 'tests/windows_exe/**']
+  workflow_dispatch:
+    inputs:
+      attach:
+        description: 'Attach the exe to the release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: "1.0.78"     # the fork release whose MeleeUnlocked-<TAG>-win64.zip is wrapped, and that gets the exe
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: makensis
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis && makensis -VERSION
+      - name: The release's Windows zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" -R "${{ github.repository }}" -D in -p "MeleeUnlocked-$TAG-win64.zip"
+      - name: Build the exe
+        run: tools/package_windows_exe.sh "in/MeleeUnlocked-$TAG-win64.zip" "$TAG" out
+      - name: Build the test stand-ins
+        run: tests/windows_exe/make_fixtures.sh fixtures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: out/MeleeUnlocked-*-win64.exe
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe-fixtures
+          path: fixtures
+
+  check:
+    needs: build
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/windows_exe
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe-fixtures
+          path: fixtures
+      - name: Install, update and keep logic (stand-in launcher)
+        shell: pwsh
+        run: tests/windows_exe/check.ps1 -Fixtures "$PWD\fixtures"
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+          path: out
+      - name: The real exe unpacks the whole release and starts the launcher
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-Item "out\MeleeUnlocked-$env:TAG-win64.exe"
+          $data = Join-Path $env:RUNNER_TEMP 'mu-real'
+          $env:MELEE_UNLOCKED_HOME = $data
+          $t = Measure-Command { $p = Start-Process $exe.FullName -PassThru; $null = $p.Handle; $p.WaitForExit() }
+          "exit $($p.ExitCode), unpacked in $([int]$t.TotalSeconds) s"
+          if ($p.ExitCode -ne 0) { throw "exit code $($p.ExitCode)" }
+          Start-Sleep -Seconds 5
+          $files = @(Get-ChildItem $data -Recurse -File | Where-Object Name -ne '.fork-release')
+          "$($files.Count) files, $([int](($files | Measure-Object Length -Sum).Sum / 1MB)) MB in $data"
+          Get-ChildItem $data | Format-Table -AutoSize Mode, Length, Name | Out-String -Width 200
+          $launcher = Get-Process MeleeUnlockedLauncher -ErrorAction SilentlyContinue
+          if (-not $launcher) { throw 'MeleeUnlockedLauncher.exe is not running' }
+          "launcher running: $($launcher.Path)"
+          $launcher | Stop-Process -Force
+          if ((Get-Content "$data\.fork-release") -ne $env:TAG) { throw 'stamp' }
+          foreach ($f in 'melee_source.exe', 'melee_game.dll', 'melee_source_compat.exe', 'StageBuilder', 'lang\pc-settings', 'Replays', 'Mods\StageBuilder\imports') {
+            if (-not (Test-Path "$data\$f")) { throw "missing $f" }
+          }
+          # Start-Process -Wait would also wait for the launcher it starts: WaitForExit waits for the exe alone.
+          # A second run has nothing to unpack: it starts the launcher straight away.
+          $t = Measure-Command { $p = Start-Process $exe.FullName -PassThru; $null = $p.Handle; $p.WaitForExit() }
+          "second run: exit $($p.ExitCode) after $([math]::Round($t.TotalSeconds, 1)) s"
+          Start-Sleep -Seconds 3
+          Get-Process MeleeUnlockedLauncher | Stop-Process -Force
+      - name: Same files as the zip
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release download $env:TAG -R "${{ github.repository }}" -D zip -p "MeleeUnlocked-$env:TAG-win64.zip"
+          Expand-Archive "zip\MeleeUnlocked-$env:TAG-win64.zip" zipped
+          $root = (Get-ChildItem zipped -Directory)[0].FullName
+          $data = Join-Path $env:RUNNER_TEMP 'mu-real'
+          $bad = 0
+          foreach ($f in Get-ChildItem $root -Recurse -File) {
+            $rel = $f.FullName.Substring($root.Length + 1)
+            $other = Join-Path $data $rel
+            if (-not (Test-Path $other) -or (Get-FileHash $f.FullName).Hash -ne (Get-FileHash $other).Hash) { "differs: $rel"; $bad++ }
+          }
+          if ($bad) { throw "$bad files differ from the zip" }
+          "every file in the zip is in the unpacked folder, byte for byte"
+
+  attach:
+    needs: check
+    if: github.event_name == 'push' || inputs.attach
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+          path: out
+      - name: Attach to the release, refresh the checksums and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          R="${{ github.repository }}"
+          exe="MeleeUnlocked-$TAG-win64.exe"
+          gh release upload "$TAG" -R "$R" --clobber "out/$exe"
+          mkdir sums && cd sums
+          gh release download "$TAG" -R "$R" -p 'MeleeUnlocked-*'
+          sha256sum MeleeUnlocked-* | tee SHA256SUMS.txt
+          gh release upload "$TAG" -R "$R" --clobber SHA256SUMS.txt
+          cd ..
+          gh api "repos/$R/releases/tags/$TAG" --jq .body > body.md
+          size=$(( $(stat -c %s "out/$exe") / 1000000 ))
+          python3 - "$exe" "$size" <<'PY'
+          import re, sys
+          exe, size = sys.argv[1], sys.argv[2]
+          body = open('body.md', encoding='utf-8').read().rstrip('\n')
+          line = (f"- **Windows, one file:** `{exe}` ({size} MB), the same files as the zip in one program. Run it: the first "
+                  "time it unpacks everything into `%LOCALAPPDATA%\\MeleeUnlocked\\Game` (a few seconds to a minute), adds a "
+                  "**Melee Unlocked** shortcut to the Start menu and starts the launcher; later runs start the launcher "
+                  "straight away. Your settings, saves, replays and mods in that folder are never overwritten. It is listed in "
+                  "Windows **Settings > Apps** as *Melee Unlocked*, where you can uninstall it (it asks "
+                  "whether to keep your saves, replays and settings). Set "
+                  "`MELEE_UNLOCKED_HOME` to use another folder. Not code-signed: SmartScreen may say \"Windows protected "
+                  "your PC\" (choose **More info**, then **Run anyway**).")
+          if f'`{exe}`' not in body:   # notes written before the exe (1.0.78) get a line for it; later ones have it
+              body = re.sub(r'^- \*\*Windows, one file:\*\*.*\n?', '', body, flags=re.M)
+              body = re.sub(r'(^- \*\*Windows:\*\*.*$)', lambda m: m.group(1) + '\n' + line, body, count=1, flags=re.M)
+              if line not in body:
+                  raise SystemExit('no "- **Windows:**" line in the release notes to put the exe after')
+          sums = open('sums/SHA256SUMS.txt', encoding='utf-8').read().strip()
+          body = re.sub(r'## SHA-256\n```\n.*?```', lambda m: '## SHA-256\n```\n' + sums + '\n```', body, flags=re.S)
+          open('notes.md', 'w', encoding='utf-8').write(body + '\n')
+          PY
+          gh release edit "$TAG" -R "$R" --notes-file notes.md

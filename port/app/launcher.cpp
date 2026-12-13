@@ -64,6 +64,7 @@
 #include "launcher_melee_assets.h"
 #include "launcher_melee_look.h"
 #include "launcher_beta.h"
+#include "launcher_fork_update.h"
 #include "../runtime/hle/yougame_friends_room_contract.h"
 #include "launcher_skin.h"
 #include "../runtime/gx/settings_search.h"
@@ -271,6 +272,11 @@ bool g_lobby_beta_saved = false;   // the ini's line, kept while this build does
 bool g_sb_downloads = false;   // launcher.ini sbdownloads=1: "Opponent stages", Stage Builder custom stages downloaded
                                // from Slippi Direct opponents (MELEE_SB_DOWNLOADS; off: never downloaded)
 HWND g_sb_downloads_btn = nullptr;
+// The fork release the one-file exe installed here (.fork-release), else "": such a copy is updated by the fork's next
+// exe, never by upstream's zips (launcher_fork_update.h, fork_* below).
+std::string g_fork_release;
+bool g_fork_install_requested = false;   // a repair: install the offer as soon as the check finds it
+void fork_check(bool same_too = false);
 bool g_lobby_beta = launcher::beta::kShips;   // on by default (owner 12-13); launcher.ini lobbybeta=0: the player left it
 int g_look_saved = -1;       // the beta shows the Brawl Online look; the player's own look stays saved (-1: not in the beta)
 bool g_slippi_missing = false;
@@ -581,6 +587,7 @@ void load_ini() {
   // A package without the Static Recomp (YouGame's builds ship only the Source Port) could not start it:
   // the Source Port is picked, whatever an older launcher.ini with no engine line kept.
   if (g_engine == ENGINE_LEGACY && !recomp_available() && source_available()) g_engine = ENGINE_SOURCE;
+  g_fork_release = launcher::fork_update::installed_release(g_dir);
 }
 void save_ini() {
   {
@@ -2649,8 +2656,11 @@ bool game_exe_version_mismatch(const std::string& exe) {
   // chat): this release is downloaded again and every file put back; settings, saves and replays stay.
   log_line("repair: %s is version %s, this launcher %s; downloading this release again", name.c_str(), found.c_str(), MELEE_PORT_VERSION);
   if (g_launcher_test) { test_action(("repair: " + name + " " + found).c_str()); return true; }
-  g_install_requested = true;   // refresh_updater installs it the moment the check finds it
-  host::updater::check(MELEE_PORT_VERSION, true);
+  if (!g_fork_release.empty()) { g_fork_install_requested = true; fork_check(true); }   // this fork release's exe again
+  else {
+    g_install_requested = true;   // refresh_updater installs it the moment the check finds it
+    host::updater::check(MELEE_PORT_VERSION, true);
+  }
   refresh_updater();
   const std::string text = name + " in this folder is version " + found + ", not " MELEE_PORT_VERSION
       ". The launcher is downloading " MELEE_PORT_VERSION " again and puts every file back; your settings, saves and "
@@ -2995,6 +3005,7 @@ void offer_source_repair() {
   const std::wstring text = widen(gone) + launcher::lang::txw(L" is missing from the game folder, so the Source Port cannot start. An antivirus often moves it away after an update.\n\nRepair downloads Melee Unlocked again and puts every file back. Settings, saves and replays are kept. If your antivirus removed it, allow the file there too, or it may happen again.\n\nRepair now?");
   if (centered_box(g_main, text.c_str(), L"Repair the Source Port", MB_YESNO | MB_ICONQUESTION) != IDYES) return;
   log_line("repair: downloading this release again");
+  if (!g_fork_release.empty()) { g_fork_install_requested = true; fork_check(true); refresh_updater(); return; }   // the fork's exe
   g_install_requested = true;   // refresh_updater installs it the moment the check finds it
   host::updater::check(MELEE_PORT_VERSION, true);
   refresh_updater();
@@ -3045,6 +3056,99 @@ void offer_dlss5() {
     host::updater::dlss5_model_download(g_dir);
 }
 
+// ---- Updates for a copy the fork's one-file exe installed (launcher_fork_update.h) ----
+enum class ForkState { Idle, Checking, UpToDate, Available, Downloading, Ready, Failed };
+std::mutex g_fork_mutex;
+ForkState g_fork_state = ForkState::Idle;
+launcher::fork_update::Offer g_fork_offer;
+std::string g_fork_why, g_fork_file;
+bool g_fork_prompted = false, g_fork_started = false;
+ForkState fork_state() { std::lock_guard<std::mutex> lk(g_fork_mutex); return g_fork_state; }
+// Asks GitHub for the fork's releases. `same_too`: the release this copy has is offered too (a repair).
+void fork_check(bool same_too) {
+  { std::lock_guard<std::mutex> lk(g_fork_mutex);
+    if (g_fork_state == ForkState::Checking || g_fork_state == ForkState::Downloading || g_fork_state == ForkState::Ready) return;
+    g_fork_state = ForkState::Checking; }
+  log_line("fork update: checking Hero88go/melee-unlocked for a release newer than %s", g_fork_release.c_str());
+  std::thread([same_too] {
+    std::string body, why;
+    const bool ok = host::updater::fetch_text(launcher::fork_update::kApi, &body, &why);
+    const auto offer = ok ? launcher::fork_update::pick(body, g_fork_release, same_too) : launcher::fork_update::Offer{};
+    std::lock_guard<std::mutex> lk(g_fork_mutex);
+    g_fork_offer = offer; g_fork_why = why;
+    g_fork_state = !ok ? ForkState::Failed : offer.found() ? ForkState::Available : ForkState::UpToDate;
+    log_line("fork update: %s", !ok ? ("check failed: " + why).c_str() : offer.found() ? ("found " + offer.release).c_str() : "up to date");
+  }).detach();
+}
+// Downloads the offered exe into %LOCALAPPDATA%\MeleeUnlocked\downloads, checked against its SHA-256; refresh_fork
+// then starts it and closes this launcher.
+void fork_download() {
+  launcher::fork_update::Offer offer;
+  { std::lock_guard<std::mutex> lk(g_fork_mutex);
+    if (g_fork_state != ForkState::Available) return;
+    g_fork_state = ForkState::Downloading; offer = g_fork_offer; }
+  settings_standby_stop();
+  log_line("fork update: downloading %s", offer.url.c_str());
+  std::thread([offer] {
+    wchar_t local[MAX_PATH] = {};
+    const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+    const std::string base = n && n < MAX_PATH ? narrow(local) : narrow(_wgetenv(L"TEMP") ? _wgetenv(L"TEMP") : L".");
+    const std::string dest = base + "\\MeleeUnlocked\\downloads\\" + offer.name;
+    std::string why;
+    const bool ok = host::updater::fetch_verified(offer.url, offer.sha256, dest, &why);
+    std::lock_guard<std::mutex> lk(g_fork_mutex);
+    g_fork_state = ok ? ForkState::Ready : ForkState::Failed;
+    g_fork_why = why; g_fork_file = dest;
+    log_line("fork update: %s", ok ? ("downloaded " + dest).c_str() : ("download failed: " + why).c_str());
+  }).detach();
+}
+// The Play page's version line, update button and question for such a copy (refresh_updater's part for the others).
+void refresh_fork() {
+  ForkState st; launcher::fork_update::Offer offer; std::string why, file;
+  { std::lock_guard<std::mutex> lk(g_fork_mutex); st = g_fork_state; offer = g_fork_offer; why = g_fork_why; file = g_fork_file; }
+  if (st == ForkState::Ready && !g_fork_started && !g_playing && !running_game_window()) {
+    // The exe waits for this launcher to close, puts the files in place and starts the launcher again.
+    g_fork_started = true;
+    log_line("fork update: starting %s and closing", file.c_str());
+    const std::wstring args = L"--reinstall --into=\"" + widen(g_dir) + L"\"";   // this copy, wherever it is
+    const HINSTANCE r = ShellExecuteW(nullptr, L"open", widen(file).c_str(), args.c_str(), widen(g_dir).c_str(), SW_SHOWNORMAL);
+    if ((INT_PTR)r > 32) { DestroyWindow(g_main); return; }
+    std::lock_guard<std::mutex> lk(g_fork_mutex);
+    g_fork_state = ForkState::Failed; g_fork_why = "could not start " + file;
+    st = ForkState::Failed; why = g_fork_why;
+  }
+  if (st == ForkState::Available && g_fork_install_requested) {
+    g_fork_install_requested = false; g_fork_prompted = true; fork_download(); st = fork_state();
+  } else if (st == ForkState::Available && !g_fork_prompted && !g_playing && !g_building && !running_game_window()) {
+    g_fork_prompted = true;
+    const std::string text = "Melee Unlocked " + offer.release + " is available (you have " + g_fork_release +
+        ").\n\nUpdate now? The launcher closes, the new version is put in place and the launcher starts again; settings, "
+        "saves and replays are kept.\n\nNo keeps this version; the Update button stays on the Play page.";
+    if (centered_box(g_main, widen(text).c_str(), L"Melee Unlocked Launcher", MB_YESNO | MB_ICONQUESTION) == IDYES) fork_download();
+    st = fork_state();
+  }
+  const std::string head = "Version " MELEE_PORT_VERSION " (fork " + g_fork_release + "). ";
+  std::string line = head + (st == ForkState::Checking ? "Checking for updates..."
+                   : st == ForkState::Available ? offer.release + " is available."
+                   : st == ForkState::Downloading ? "Downloading " + offer.release + " (" + std::to_string(offer.size / 1000000) + " MB)..."
+                   : st == ForkState::Ready ? offer.release + " is ready: it is put in place when the game closes."
+                   : st == ForkState::Failed ? "Update check failed (" + why + ")."
+                   : st == ForkState::UpToDate ? "Up to date." : "");
+  if (!g_active_version.empty())
+    line = "Playing " + g_active_version.substr(0, g_active_version.find('-')) + " (older copy). " + line;
+  const COLORREF d = st == ForkState::Checking || st == ForkState::Idle ? C_FAINT : st == ForkState::Available ? C_WARN
+                   : st == ForkState::Failed ? C_FAINT : C_OK;
+  if (line != g_version_line || d != g_version_dot) {
+    g_version_line = line; g_version_dot = d;
+    if (g_tab == 0) { invalidate(version_text_rect()); invalidate(LR(CX, play_layout().version_y + 3, 8, 8)); }
+  }
+  ShowWindow(g_update_btn, g_tab == 0 ? SW_SHOW : SW_HIDE);
+  set_text(g_update_btn, st == ForkState::Failed ? "Retry" : st == ForkState::Available ? "Update and restart"
+                         : st == ForkState::Checking ? "Checking..." : st == ForkState::Downloading || st == ForkState::Ready ? "Updating..."
+                         : "Check for updates");
+  EnableWindow(g_update_btn, st != ForkState::Checking && st != ForkState::Downloading && st != ForkState::Ready);
+}
+
 void refresh_updater() {
   { static bool dark = false; const bool now_dark = GetTickCount64() < g_start_pressed_until;   // the press's darkening ends
     if (dark && !now_dark) launcher::skin::repaint(); dark = now_dark; }
@@ -3064,6 +3168,7 @@ void refresh_updater() {
     g_rollback_consumed = true;
     InvalidateRect(g_main, nullptr, FALSE);
   }
+  if (!g_fork_release.empty()) { refresh_fork(); return; }   // installed by the fork's exe: its own updates
   // One yes/no prompt per launch when a newer release exists. Nothing installs without a Yes.
   if (st == State::UpdateAvailable && g_install_requested) {
     g_install_requested = false;
@@ -3594,7 +3699,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 #ifndef MELEE_YOUGAME_NO_UPSTREAM_UPDATES   // upstream's releases have no YouGame plugin: never offer them over this build
       // Test runs skip the update check, unless MELEE_LAUNCHER_TEST_UPDATER=1 asks for the real release
       // list (the version picker test reads it; nothing installs without a click).
-      if ((!g_launcher_test && !file_exists(g_dir+"/edition.txt")) || std::getenv("MELEE_LAUNCHER_TEST_UPDATER")) { host::updater::check(MELEE_PORT_VERSION); refresh_updater(); }
+      if (!g_fork_release.empty()) { if (!g_launcher_test) fork_check(); refresh_updater(); }   // the fork's exe updates this copy
+      else if ((!g_launcher_test && !file_exists(g_dir+"/edition.txt")) || std::getenv("MELEE_LAUNCHER_TEST_UPDATER")) { host::updater::check(MELEE_PORT_VERSION); refresh_updater(); }
 #endif
       if (!g_launcher_test) PostMessageW(hwnd, WM_APP + 77, 0, 0);   // offer DLSS 5 once the window is up
 #endif
@@ -3794,6 +3900,12 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           break;   // no update source for this build (see the check at start)
 #endif
           if (host::updater::rollback_state() == host::updater::RollbackState::Downloading) break;
+          if (!g_fork_release.empty()) {   // a copy the fork's exe installed: the fork's next exe, never upstream's zip
+            if (fork_state() == ForkState::Available) fork_download();
+            else { g_fork_prompted = false; fork_check(); }
+            refresh_updater();
+            break;
+          }
           if (host::updater::state() == host::updater::State::UpdateAvailable) { settings_standby_stop(); host::updater::download_and_install(); }
           else if (host::updater::state() == host::updater::State::Idle || host::updater::state() == host::updater::State::UpToDate ||
                    host::updater::state() == host::updater::State::Failed) {

@@ -1201,6 +1201,12 @@ std::string unpack_failure(const std::string& label) {
 }
 
 // ---------------- one verified file ----------------
+bool fetch_text(const std::string& url, std::string* out, std::string* why) {
+  int status = 0;
+  if (http_get(url, out, &status) && status == 200) return true;
+  if (why) *why = status ? "HTTP " + std::to_string(status) : std::string("no connection");
+  return false;
+}
 bool fetch_verified(const std::string& url, const std::string& sha256, const std::string& dest_utf8, std::string* why) {
   namespace fs = std::filesystem;
   std::string body;
