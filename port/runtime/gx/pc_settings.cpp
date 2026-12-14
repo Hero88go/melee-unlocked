@@ -43,6 +43,7 @@
 #include "pc_settings_shared.h"
 #include "ui_sources/gd_melee/motion.h"
 #include "radial_navigation.h"
+#include "b0xx_view.h"   // the B0XX controller overlay: which buttons are down
 #include "gx_backend.h"
 #include "gx_vulkan.h"
 #include "gx_shader.h"
@@ -867,13 +868,84 @@ static std::string active_pad_buttons_label(uint16_t button) {
   return s.empty() ? std::string("-") : s;
 }
 
+// The overlay drawn as a B0XX box instead of a GameCube controller (Overlays > Controller overlay > Style): the twenty
+// buttons in the box's arrangement, each lit while it is down, so a player on a box (or on a keyboard set up as one)
+// shows what their hands are doing. Read from the same state as the GameCube picture (b0xx_view.h), so it follows any
+// device. Laid out for 330 x 148 (164 with the values) and scaled by `k`; `o` is its top left corner.
+static void draw_b0xx_pad(ImDrawList* dl, ImVec2 o, float k, const host::PadState& pad, bool values) {
+  gx::b0xx_view::Raw raw;
+  raw.button = pad.button; raw.stick_x = pad.stick_x; raw.stick_y = pad.stick_y;
+  raw.sub_x = pad.sub_x; raw.sub_y = pad.sub_y; raw.trig_r = pad.trig_r;
+  const gx::b0xx_view::View v = gx::b0xx_view::view_of(raw);
+  const ImU32 line = IM_COL32(255, 255, 255, 190), dim = IM_COL32(255, 255, 255, 70), dark = IM_COL32(20, 20, 20, 235);
+  const ImU32 green = IM_COL32(120, 225, 150, 240), red = IM_COL32(235, 95, 95, 240), yellow = IM_COL32(245, 215, 65, 235);
+  const ImU32 purple = IM_COL32(170, 130, 235, 240), blue = IM_COL32(110, 175, 245, 240);
+  auto P = [&](float x, float y) { return ImVec2(o.x + x * k, o.y + y * k); };
+  // One key: an outline, filled in its colour while down, with its label (or the direction it points) inside.
+  enum class Mark { Label, Left, Right, Up, Down };
+  auto key = [&](float x, float y, float w, float h, bool down, ImU32 colour, const char* label, Mark mark = Mark::Label) {
+    const ImVec2 a = P(x, y), b = P(x + w, y + h);
+    if (down) dl->AddRectFilled(a, b, colour, 5.f * k);
+    dl->AddRect(a, b, down ? colour : dim, 5.f * k, 0, 1.5f);
+    const ImU32 ink = down ? dark : colour;
+    const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+    const float r = std::min(w, h) * 0.22f * k;
+    switch (mark) {
+      case Mark::Left:  dl->AddTriangleFilled(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y - r), ImVec2(c.x + r, c.y + r), ink); break;
+      case Mark::Right: dl->AddTriangleFilled(ImVec2(c.x + r, c.y), ImVec2(c.x - r, c.y - r), ImVec2(c.x - r, c.y + r), ink); break;
+      case Mark::Up:    dl->AddTriangleFilled(ImVec2(c.x, c.y - r), ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y + r), ink); break;
+      case Mark::Down:  dl->AddTriangleFilled(ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y - r), ink); break;
+      case Mark::Label: {
+        const char* text = settings_lang::text(label);
+        const float size = ImGui::GetFontSize() * k * 0.8f;
+        const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
+        dl->AddText(ImGui::GetFont(), size, ImVec2(c.x - extent.x * 0.5f, c.y - extent.y * 0.5f), ink, text);
+        break;
+      }
+    }
+  };
+  // Left hand: L and the three direction keys across the top, Mod Y and Mod X under them.
+  key(6, 10, 28, 26, v.l, line, "L");
+  key(38, 10, 28, 26, v.left, line, nullptr, Mark::Left);
+  key(70, 10, 28, 26, v.down, line, nullptr, Mark::Down);
+  key(102, 10, 28, 26, v.right, line, nullptr, Mark::Right);
+  key(38, 46, 28, 26, v.mod_y, blue, "MY");
+  key(70, 46, 28, 26, v.mod_x, blue, "MX");
+  // Between the hands: Start, then the light and mid shield.
+  key(150, 10, 28, 22, v.start, line, "S");
+  key(136, 46, 28, 22, v.light_shield, line, "LS");
+  key(168, 46, 28, 22, v.mid_shield, line, "MS");
+  // Right hand: Y X Z and Up across the top, R and B under them, then A with the four C buttons around it.
+  key(200, 10, 28, 26, v.y, line, "Y");
+  key(232, 10, 28, 26, v.x, line, "X");
+  key(264, 10, 28, 26, v.z, purple, "Z");
+  key(296, 10, 28, 26, v.up, line, nullptr, Mark::Up);
+  key(200, 46, 28, 26, v.r, line, "R");
+  key(232, 46, 28, 26, v.b, red, "B");
+  key(246, 78, 28, 22, v.c_up, yellow, nullptr, Mark::Up);
+  key(214, 104, 28, 22, v.c_left, yellow, nullptr, Mark::Left);
+  key(246, 104, 28, 22, v.a, green, "A");
+  key(278, 104, 28, 22, v.c_right, yellow, nullptr, Mark::Right);
+  key(246, 130, 28, 18, v.c_down, yellow, nullptr, Mark::Down);
+  // The values the game works with, the same as the GameCube picture: the control stick and the C-stick.
+  if (values) {
+    auto text = [&](float x, int8_t sx, int8_t sy, ImU32 colour) {
+      char s[32];
+      gx::b0xx_view::stick_text(sx, sy, s, sizeof s);
+      dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * k, P(x, 150), colour, settings_lang::text(s));
+    };
+    text(6, pad.stick_x, pad.stick_y, line);
+    text(200, pad.sub_x, pad.sub_y, yellow);
+  }
+}
+
 // On-screen controller display for streaming: the octagonal gate, C-stick, analog triggers and the
 // face buttons, drawn from the state the game read on its last PADRead rather than a fresh poll, so
 // it shows what the game acted on and device polling stays on one thread at one rate.
 // `row` stacks several overlays upward so two to four players can be shown at once. `editable` is on
 // while the settings panel is open, which is when the overlay may be dragged and resized.
 static void draw_input_overlay(int port, int row, bool lone, bool editable, bool borderless, bool values, int knob,
-                               float (*rects)[6], bool* moved) {
+                               float (*rects)[6], bool* moved, int style) {
   host::PadState pads[4]{};
   host::input_last_pads(pads);
   int slot = port < 0 || port > 3 ? 0 : port;
@@ -887,7 +959,9 @@ static void draw_input_overlay(int port, int row, bool lone, bool editable, bool
   const host::PadState& pad = pads[slot];
 
   // Taller with the stick values on, so the numbers get their own row under the sticks.
-  const float pad_w = 300.f, pad_h = values ? 150.f : 132.f;
+  // A B0XX box is wider and taller than the GameCube picture: the whole box, not a controller's face.
+  const bool b0xx = style == 1;
+  const float pad_w = b0xx ? 330.f : 300.f, pad_h = b0xx ? (values ? 164.f : 148.f) : (values ? 150.f : 132.f);
   // Named and placed by the port the player picked, not the one shown: with a lone port whose socket
   // went quiet for a moment, the overlay used to swap to another port's window and its own spot.
   const int home = port < 0 || port > 3 ? 0 : port;
@@ -953,6 +1027,13 @@ static void draw_input_overlay(int port, int row, bool lone, bool editable, bool
   // Everything below is authored against a 300x132 controller and scaled to the current size.
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const float k = std::max(0.25f, std::min(avail.x / pad_w, avail.y / pad_h));
+  if (b0xx) {
+    draw_b0xx_pad(dl, o, k, pad, values);
+    ImGui::End();
+    if (borderless) ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar(2);
+    return;
+  }
   auto P = [&](float x, float y) { return ImVec2(o.x + x * k, o.y + y * k); };
   auto S = [&](float v) { return v * k; };
   const float gate = S(46.f), cgate = S(30.f);
@@ -994,13 +1075,10 @@ static void draw_input_overlay(int port, int row, bool lone, bool editable, bool
   // so a full press reads 1.0000 and any B0XX or GRAM coordinate can be checked against its chart.
   if (values) {
     auto text = [&](float x, int8_t sx, int8_t sy, ImU32 colour) {
-      float fx = sx / 80.f, fy = sy / 80.f;
-      const float mag = std::sqrt(fx * fx + fy * fy);
       // Past the rim the game pulls the stick back to length 80 and drops the fraction (HSD_PadClamp), so
       // a full diagonal is 56, 56: 0.7000 0.7000. Without that last step it read 0.7071 (player report 11-23).
-      if (mag > 1.f) { fx = std::trunc(fx / mag * 80.f) / 80.f; fy = std::trunc(fy / mag * 80.f) / 80.f; }
       char s[32];
-      std::snprintf(s, sizeof s, "%.4f %.4f", fx, fy);
+      gx::b0xx_view::stick_text(sx, sy, s, sizeof s);
       dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * k, P(x, 134), colour, settings_lang::text(s));
     };
     text(6, pad.stick_x, pad.stick_y, line);
@@ -2723,6 +2801,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
         host::g_xinput_stick_invert[key[4] - '0'] = (uint8_t)(std::stoi(value) & 15);
       if (key.size() == 6 && key.rfind("gcinv", 0) == 0 && key[5] >= '0' && key[5] <= '3')
         host::g_gc_stick_invert[key[5] - '0'] = (uint8_t)(std::stoi(value) & 15);
+      if (key == "inputoverlaystyle") options.input_overlay_style = std::clamp(std::atoi(value.c_str()), 0, 1);   // on its own (C1061)
       if (key == "inputoverlaystick") options.input_overlay_stick = std::clamp(std::atoi(value.c_str()), 1, 10);
       else if (key.rfind("inputoverlayrect", 0) == 0 && key.size() == 17 && key[16] >= '0' && key[16] <= '3') {
         // x y width height, then the screen it was placed on (0.9.994); older lines have no screen.
@@ -5915,7 +5994,8 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nlabview " << options.lab_view << "\nlabskipscene " << options.lab_skip_scene
        << "\ninputoverlayhideborder " << options.input_overlay_hide_border
        << "\ninputoverlayvalues " << options.input_overlay_values
-       << "\ninputoverlaystick " << options.input_overlay_stick;
+       << "\ninputoverlaystick " << options.input_overlay_stick
+       << "\ninputoverlaystyle " << options.input_overlay_style;
   for (int i = 0; i < 4; ++i)
     if (options.input_overlay_rect[i][2] > 0.0f)
       file << "\ninputoverlayrect" << i << " " << options.input_overlay_rect[i][0] << " " << options.input_overlay_rect[i][1]
@@ -13676,8 +13756,15 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       changed |= settings_toggle("Show values", &options.input_overlay_values);
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("Each stick's position as the game reads it. A full press is 1.0000."));
       ImGui::SameLine();
+      ImGui::BeginDisabled(options.input_overlay_style == 1);   // the B0XX picture has no stick knob
       ImGui::SetNextItemWidth(110.0f);
       changed |= settings_slider("Stick size", &options.input_overlay_stick, 1, 10);
+      ImGui::EndDisabled();
+      // What it draws: the GameCube controller, or a B0XX box (its twenty buttons, each lit while it is down).
+      static const char* const overlay_looks[] = {"GameCube controller", "B0XX box"};
+      ImGui::SetNextItemWidth(150.0f);
+      changed |= settings_combo("Overlay look", &options.input_overlay_style, overlay_looks, 2);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("A GameCube controller, or a B0XX box: the control stick's four directions, the C-stick's, Mod X and Mod Y,\nthe shields and the face buttons, each lit while it is down. Read from what the game gets, so it works\nwith any device. Mod X and Mod Y show only while a direction is held with them."));
       // Several ports can be shown at once (doubles and crew streams want every player visible);
       // they stack upward from the bottom left corner. On a row of their own with Hide background:
       // on the one row above, that switch ran off the panel's right edge and could not be reached.
@@ -14240,7 +14327,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     bool overlay_moved = false;
     for (int i = 0; i < 4; ++i)
       if (mask & (1 << i)) draw_input_overlay(i, row++, lone, state.open, options.input_overlay_hide_border, options.input_overlay_values,
-                                              options.input_overlay_stick, options.input_overlay_rect, &overlay_moved);
+                                              options.input_overlay_stick, options.input_overlay_rect, &overlay_moved, options.input_overlay_style);
     if (overlay_moved && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) state.dirty = true;   // saved once the drag ends
     if (g_settings_old_font) ImGui::PopFont();
     live_style = menu_style;
