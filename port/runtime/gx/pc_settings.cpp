@@ -869,9 +869,11 @@ static std::string active_pad_buttons_label(uint16_t button) {
 }
 
 // The overlay drawn as a B0XX box instead of a GameCube controller (Overlays > Controller overlay > Style): the twenty
-// buttons in the box's arrangement, each lit while it is down, so a player on a box (or on a keyboard set up as one)
-// shows what their hands are doing. Read from the same state as the GameCube picture (b0xx_view.h), so it follows any
-// device. Laid out for 330 x 148 (164 with the values) and scaled by `k`; `o` is its top left corner.
+// round buttons where they sit on the real box (the default layout diagram on the SmashWiki B0XX page and the box's
+// own photo: the left hand's arc of L, Left, Down and Right with Mod X and Mod Y under it, Start in the middle, the
+// right hand's two rows with Up at the end, and A inside its diamond of C buttons), each lit while it is down. Read
+// from the same state as the GameCube picture (b0xx_view.h), so it follows any device. Laid out for 317 x 163 (179 with
+// the values) and scaled by `k`; `o` is its top left corner.
 static void draw_b0xx_pad(ImDrawList* dl, ImVec2 o, float k, const host::PadState& pad, bool values) {
   gx::b0xx_view::Raw raw;
   raw.button = pad.button; raw.stick_x = pad.stick_x; raw.stick_y = pad.stick_y;
@@ -880,16 +882,20 @@ static void draw_b0xx_pad(ImDrawList* dl, ImVec2 o, float k, const host::PadStat
   const ImU32 line = IM_COL32(255, 255, 255, 190), dim = IM_COL32(255, 255, 255, 70), dark = IM_COL32(20, 20, 20, 235);
   const ImU32 green = IM_COL32(120, 225, 150, 240), red = IM_COL32(235, 95, 95, 240), yellow = IM_COL32(245, 215, 65, 235);
   const ImU32 purple = IM_COL32(170, 130, 235, 240), blue = IM_COL32(110, 175, 245, 240);
-  auto P = [&](float x, float y) { return ImVec2(o.x + x * k, o.y + y * k); };
-  // One key: an outline, filled in its colour while down, with its label (or the direction it points) inside.
+  // Authored in the pixels of the default layout diagram (case from 5,135 to 607,440), shrunk to fit the overlay.
+  constexpr float kScale = 0.52f, kRadius = 17.f;
+  auto P = [&](float x, float y) { return ImVec2(o.x + ((x - 5.f) * kScale + 2.f) * k, o.y + ((y - 135.f) * kScale + 2.f) * k); };
+  // The box itself, so the buttons read as sitting on one.
+  dl->AddRect(P(5, 135), P(607, 440), dim, 12.f * k, 0, 1.5f);
+  // One round button: an outline, filled in its colour while down, with its label (or the direction it points) inside.
   enum class Mark { Label, Left, Right, Up, Down };
-  auto key = [&](float x, float y, float w, float h, bool down, ImU32 colour, const char* label, Mark mark = Mark::Label) {
-    const ImVec2 a = P(x, y), b = P(x + w, y + h);
-    if (down) dl->AddRectFilled(a, b, colour, 5.f * k);
-    dl->AddRect(a, b, down ? colour : dim, 5.f * k, 0, 1.5f);
+  auto key = [&](float x, float y, bool down, ImU32 colour, const char* label, Mark mark = Mark::Label) {
+    const ImVec2 c = P(x, y);
+    const float radius = kRadius * kScale * k;
+    if (down) dl->AddCircleFilled(c, radius, colour, 24);
+    dl->AddCircle(c, radius, down ? colour : dim, 24, 1.5f);
     const ImU32 ink = down ? dark : colour;
-    const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
-    const float r = std::min(w, h) * 0.22f * k;
+    const float r = radius * 0.42f;
     switch (mark) {
       case Mark::Left:  dl->AddTriangleFilled(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y - r), ImVec2(c.x + r, c.y + r), ink); break;
       case Mark::Right: dl->AddTriangleFilled(ImVec2(c.x + r, c.y), ImVec2(c.x - r, c.y - r), ImVec2(c.x - r, c.y + r), ink); break;
@@ -897,45 +903,46 @@ static void draw_b0xx_pad(ImDrawList* dl, ImVec2 o, float k, const host::PadStat
       case Mark::Down:  dl->AddTriangleFilled(ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y - r), ink); break;
       case Mark::Label: {
         const char* text = settings_lang::text(label);
-        const float size = ImGui::GetFontSize() * k * 0.8f;
+        const float size = ImGui::GetFontSize() * k * 0.7f;
         const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
         dl->AddText(ImGui::GetFont(), size, ImVec2(c.x - extent.x * 0.5f, c.y - extent.y * 0.5f), ink, text);
         break;
       }
     }
   };
-  // Left hand: L and the three direction keys across the top, Mod Y and Mod X under them.
-  key(6, 10, 28, 26, v.l, line, "L");
-  key(38, 10, 28, 26, v.left, line, nullptr, Mark::Left);
-  key(70, 10, 28, 26, v.down, line, nullptr, Mark::Down);
-  key(102, 10, 28, 26, v.right, line, nullptr, Mark::Right);
-  key(38, 46, 28, 26, v.mod_y, blue, "MY");
-  key(70, 46, 28, 26, v.mod_x, blue, "MX");
-  // Between the hands: Start, then the light and mid shield.
-  key(150, 10, 28, 22, v.start, line, "S");
-  key(136, 46, 28, 22, v.light_shield, line, "LS");
-  key(168, 46, 28, 22, v.mid_shield, line, "MS");
-  // Right hand: Y X Z and Up across the top, R and B under them, then A with the four C buttons around it.
-  key(200, 10, 28, 26, v.y, line, "Y");
-  key(232, 10, 28, 26, v.x, line, "X");
-  key(264, 10, 28, 26, v.z, purple, "Z");
-  key(296, 10, 28, 26, v.up, line, nullptr, Mark::Up);
-  key(200, 46, 28, 26, v.r, line, "R");
-  key(232, 46, 28, 26, v.b, red, "B");
-  key(246, 78, 28, 22, v.c_up, yellow, nullptr, Mark::Up);
-  key(214, 104, 28, 22, v.c_left, yellow, nullptr, Mark::Left);
-  key(246, 104, 28, 22, v.a, green, "A");
-  key(278, 104, 28, 22, v.c_right, yellow, nullptr, Mark::Right);
-  key(246, 130, 28, 18, v.c_down, yellow, nullptr, Mark::Down);
+  // Left hand: an arc of L, Left, Down and Right, with Mod X and Mod Y for the thumb below it.
+  key(65, 250, v.l, line, "L");
+  key(107, 227, v.left, line, nullptr, Mark::Left);
+  key(149, 222, v.down, line, nullptr, Mark::Down);
+  key(190, 240, v.right, line, nullptr, Mark::Right);
+  key(200, 342, v.mod_x, blue, "MX");
+  key(235, 364, v.mod_y, blue, "MY");
+  // Between the hands: Start.
+  key(308, 242, v.start, line, "S");
+  // Right hand: R Y LS MS across the top, B X Z Up under them (Up is the low one at the end).
+  key(427, 200, v.r, line, "R");
+  key(467, 183, v.y, line, "Y");
+  key(508, 184, v.light_shield, line, "LS");
+  key(548, 211, v.mid_shield, line, "MS");
+  key(425, 238, v.b, red, "B");
+  key(466, 221, v.x, line, "X");
+  key(509, 228, v.z, purple, "Z");
+  key(549, 250, v.up, line, nullptr, Mark::Up);
+  // The C buttons in a diamond around A, under the right hand.
+  key(417, 293, v.c_up, yellow, nullptr, Mark::Up);
+  key(382, 319, v.c_left, yellow, nullptr, Mark::Left);
+  key(452, 319, v.c_right, yellow, nullptr, Mark::Right);
+  key(417, 341, v.a, green, "A");
+  key(382, 366, v.c_down, yellow, nullptr, Mark::Down);
   // The values the game works with, the same as the GameCube picture: the control stick and the C-stick.
   if (values) {
     auto text = [&](float x, int8_t sx, int8_t sy, ImU32 colour) {
       char s[32];
       gx::b0xx_view::stick_text(sx, sy, s, sizeof s);
-      dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * k, P(x, 150), colour, settings_lang::text(s));
+      dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * k, P(x, 447), colour, settings_lang::text(s));
     };
-    text(6, pad.stick_x, pad.stick_y, line);
-    text(200, pad.sub_x, pad.sub_y, yellow);
+    text(20, pad.stick_x, pad.stick_y, line);
+    text(340, pad.sub_x, pad.sub_y, yellow);
   }
 }
 
@@ -961,7 +968,7 @@ static void draw_input_overlay(int port, int row, bool lone, bool editable, bool
   // Taller with the stick values on, so the numbers get their own row under the sticks.
   // A B0XX box is wider and taller than the GameCube picture: the whole box, not a controller's face.
   const bool b0xx = style == 1;
-  const float pad_w = b0xx ? 330.f : 300.f, pad_h = b0xx ? (values ? 164.f : 148.f) : (values ? 150.f : 132.f);
+  const float pad_w = b0xx ? 317.f : 300.f, pad_h = b0xx ? (values ? 179.f : 163.f) : (values ? 150.f : 132.f);
   // Named and placed by the port the player picked, not the one shown: with a lone port whose socket
   // went quiet for a moment, the overlay used to swap to another port's window and its own spot.
   const int home = port < 0 || port > 3 ? 0 : port;
