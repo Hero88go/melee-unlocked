@@ -2,6 +2,7 @@
 // buttons is run through the real stick maths and the view must read the directions and the modifiers back.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include "b0xx_view.h"
@@ -66,6 +67,14 @@ void every_combination() {
     // own rules (box_melee.h), checked there.
     if (in.left != in.right) { CHECK(v.left == in.left && v.right == in.right); }
     if (in.up != in.down) { CHECK(v.up == in.up && v.down == in.down); }
+    // The C buttons read back too, with the C-stick at rest in the D-pad layer (Mod X + Mod Y); Mod X + Up + C-Right
+    // sends the C-stick tilted (kCModXSide), which must not light C-Up.
+    if (!(in.mod_x && in.mod_y)) {
+      if (in.c_left != in.c_right) { CHECK(v.c_left == in.c_left && v.c_right == in.c_right); }
+      if (in.c_up != in.c_down) { CHECK(v.c_up == in.c_up && v.c_down == in.c_down); }
+      if (in.c_left != in.c_right && in.c_up == in.c_down) { CHECK(!v.c_up && !v.c_down); }
+      if (in.c_up != in.c_down && in.c_left == in.c_right) { CHECK(!v.c_left && !v.c_right); }
+    }
     // Never a modifier that was not held. (A modifier is seen only with a direction, and not on every coordinate: see
     // the counts below.)
     if (v.mod_x) { CHECK(in.mod_x && !in.mod_y); ++lit; }
@@ -77,6 +86,25 @@ void every_combination() {
   }
   CHECK(lit > 100);
   std::printf("modifier lit %d times; held with a direction but not seen %d times\n", lit, wrong);
+}
+
+// Mod X + Up (or Down) + C-Right (or Left) tilts the C-stick to kCModXSide, where only the sideways C button is down.
+void mod_x_c_tilt() {
+  for (int up = 0; up < 2; ++up)
+    for (int side = 0; side < 2; ++side) {
+      box::Buttons in;
+      in.mod_x = true; in.up = up == 0; in.down = up == 1; in.c_right = side == 0; in.c_left = side == 1;
+      box::State state;
+      const box::Result r = box::melee(in, state);
+      CHECK(std::abs((int)r.c_x) == box::kCModXSide.x && std::abs((int)r.c_y) == box::kCModXSide.y);   // really tilted
+      const auto v = view_of(raw_of(r));
+      CHECK(v.c_right == in.c_right && v.c_left == in.c_left && !v.c_up && !v.c_down);
+    }
+  // A real C diagonal is (42, 68): both buttons.
+  box::Buttons d; d.c_up = true; d.c_right = true;
+  box::State state;
+  const auto v = view_of(raw_of(box::melee(d, state)));
+  CHECK(v.c_up && v.c_right);
 }
 
 void stick_values() {
@@ -98,7 +126,7 @@ void modifier_tables() {
 }  // namespace
 
 int main() {
-  stick_values(); plain_buttons(); shields(); sticks(); every_combination(); modifier_tables();
+  mod_x_c_tilt(); stick_values(); plain_buttons(); shields(); sticks(); every_combination(); modifier_tables();
   if (g_failures == 0) std::printf("b0xx_view_test: all passed\n");
   return g_failures == 0 ? 0 : 1;
 }

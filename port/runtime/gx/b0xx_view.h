@@ -72,6 +72,10 @@ inline View view_of(const Raw& pad) {
   v.down = pad.stick_y <= -kPressed; v.up = pad.stick_y >= kPressed;
   v.c_left = pad.sub_x <= -kPressed; v.c_right = pad.sub_x >= kPressed;
   v.c_down = pad.sub_y <= -kPressed; v.c_up = pad.sub_y >= kPressed;
+  // Mod X with a C button sideways tilts the C-stick by the control stick's up or down (an angled forward smash): the
+  // box sends (68, 42) for it, whose vertical 42 is no C-Up or C-Down press. A C diagonal is (42, 68) instead.
+  if (std::abs((int)pad.sub_x) == host::box::kCModXSide.x && std::abs((int)pad.sub_y) == host::box::kCModXSide.y)
+    v.c_up = v.c_down = false;
   const int mod = modifier_of(std::abs((int)pad.stick_x), std::abs((int)pad.stick_y));
   v.mod_x = mod == 1; v.mod_y = mod == 2;
   v.a = (pad.button & 0x0100) != 0; v.b = (pad.button & 0x0200) != 0;
