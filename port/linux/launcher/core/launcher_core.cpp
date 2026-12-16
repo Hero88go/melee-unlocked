@@ -502,6 +502,12 @@ bool check_ready() {
   if (core::game::running_anywhere(true)) { status("The game is already running."); return false; }   // also one this launcher did not start
   std::string why;
   if (g_iso.empty() || !verify_iso(g_iso, &why)) { status(g_iso.empty() ? "Choose your Melee NTSC 1.02 disc image first." : "That disc image is " + why + "."); return false; }
+#ifdef __APPLE__
+  if (!mac_platform::game_installed()) {
+    status("Melee Unlocked for Mac (MeleeUnlocked.app) is not installed. Put MeleeUnlocked.app in your Applications folder, then press Play again.");
+    return false;
+  }
+#endif
   if (!file_exists(game_exe())) { status("The game is missing from this folder: extract the whole release archive again."); return false; }
   return true;
 }

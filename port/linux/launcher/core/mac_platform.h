@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace mac_platform {
 // This executable's real path (Linux reads /proc/self/exe).
@@ -29,10 +30,24 @@ inline std::string data_dir() {
   std::filesystem::create_directories(dir, ec);
   return dir;
 }
-// The Mac game: MELEE_MAC_APP, else /Applications/MeleeUnlocked.app.
+// The Mac game: MELEE_MAC_APP, else the first MeleeUnlocked.app with its host in /Applications, ~/Applications or
+// the folder this launcher sits in. /Applications/MeleeUnlocked.app when there is none (check_ready says so).
 inline std::string game_app() {
   if (const char* a = std::getenv("MELEE_MAC_APP"); a && *a) return a;
-  return "/Applications/MeleeUnlocked.app";
+  std::vector<std::string> places{"/Applications/MeleeUnlocked.app"};
+  if (const char* home = std::getenv("HOME"); home && *home) places.push_back(std::string(home) + "/Applications/MeleeUnlocked.app");
+  // .../Folder/Melee Unlocked Launcher.app/Contents/MacOS/Melee Unlocked -> .../Folder/MeleeUnlocked.app
+  const std::filesystem::path self(self_exe());
+  if (!self.empty()) places.push_back((self.parent_path().parent_path().parent_path().parent_path() / "MeleeUnlocked.app").string());
+  for (const auto& p : places) {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(p + "/Contents/MacOS/MeleeUnlocked", ec)) return p;
+  }
+  return places.front();
+}
+inline bool game_installed() {
+  std::error_code ec;
+  return std::filesystem::is_regular_file(game_app() + "/Contents/MacOS/MeleeUnlocked", ec);
 }
 inline std::string game_exe() { return game_app() + "/Contents/MacOS/MeleeUnlocked"; }
 // Sys/, lang/ and melee_game.so beside the host.
