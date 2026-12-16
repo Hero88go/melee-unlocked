@@ -12,12 +12,16 @@ cmake -S port/mac/launcher -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="$QT;$(brew_prefix openssl@3);$(brew_prefix curl);$(brew_prefix sdl2)"
 cmake --build "$build" --target melee_launcher
 version="$(head -1 VERSION)"
+revision="$(head -1 port/mac/launcher/MAC_REVISION 2>/dev/null || echo 0)"
+# The Mac launcher's version (its updater reads CFBundleVersion): VERSION, plus .MAC_REVISION for Mac-only fixes.
+[ "${revision:-0}" != 0 ] && version="$version.$revision"
 app="$build/Melee Unlocked Launcher.app"
 rm -rf "$app" "$build/Melee-Unlocked-Launcher-macos-arm64-$version.zip"
 cp -R "$build/launcher/Melee Unlocked.app" "$app"
 plutil -replace CFBundleName -string "Melee Unlocked Launcher" "$app/Contents/Info.plist"
 plutil -replace LSMinimumSystemVersion -string "15.0" "$app/Contents/Info.plist"
 plutil -replace NSHighResolutionCapable -bool true "$app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 mkdir -p "$app/Contents/Resources"
 cp LICENSE NOTICE "$app/Contents/Resources/" 2>/dev/null || true
 # Qt's frameworks and plugins, then every Homebrew dylib they and the launcher load, into Contents/Frameworks.
