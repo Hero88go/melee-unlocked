@@ -229,7 +229,8 @@ pid_t spawn(const std::vector<std::string>& argv, std::vector<std::string> env, 
   fcntl(run->to_game, F_SETNOSIGPIPE, 1);
 
   for (auto it = env.begin(); it != env.end();) {
-    if (it->rfind("YOUGAME_", 0) == 0 || it->rfind("MELEE_YOUGAME_", 0) == 0) it = env.erase(it);
+    // The bridge's own variables give way to the stdio channel; the Slippi sign-in grant (launcher_core) stays.
+    if ((it->rfind("YOUGAME_", 0) == 0 && it->rfind("YOUGAME_SLIPPI_USER_JSON=", 0) != 0) || it->rfind("MELEE_YOUGAME_", 0) == 0) it = env.erase(it);
     else ++it;
   }
   env.push_back("YOUGAME_STDIO=1");

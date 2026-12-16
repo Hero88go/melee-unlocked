@@ -384,7 +384,26 @@ std::string game_runnable(const std::string& exe) {
   return shown + " is not executable: unzip Melee Unlocked again with a tool that keeps file permissions, "
                  "or run chmod +x " + shown;
 }
-bool start_process(const std::vector<std::string>& argv) {
+#ifdef __APPLE__
+// The Mac game (1.0.19) under YouGame searches Slippi's Unranked only in a vanilla session (--vanilla-only, the
+// one the YouGame app always starts): otherwise it never reads the granted Slippi sign-in and every Slippi row
+// says "Sign in to Slippi". Added unless the start loads mods or codes, which a vanilla session refuses.
+std::vector<std::string> mac_vanilla_args(const std::vector<std::string>& argv) {
+  for (const auto& a : argv)
+    if (a == "--vanilla-only" || a.rfind("--mod-", 0) == 0 || a == "--scan-mods" || a.rfind("--te-options", 0) == 0 ||
+        a == "--gecko-codes" || a == "--ram-translator" || a == "--replay" || a == "--playback")
+      return argv;
+  auto out = argv;
+  out.push_back("--vanilla-only");
+  return out;
+}
+#endif
+bool start_process(const std::vector<std::string>& argv_in) {
+#ifdef __APPLE__
+  const std::vector<std::string> argv = mac_vanilla_args(argv_in);
+#else
+  const std::vector<std::string>& argv = argv_in;
+#endif
   if (const std::string why = game_runnable(argv[0]); !why.empty()) { status(why); return false; }
   std::vector<char*> args;
   for (const auto& a : argv) args.push_back(const_cast<char*>(a.c_str()));
@@ -435,6 +454,15 @@ bool start_process(const std::vector<std::string>& argv) {
   // Stage Builder: "Opponent stages" (the sidebar switch under the Beta's). Off, or an inherited value dropped above:
   // a Slippi Direct opponent's custom stage is never downloaded and the match is played on the plain stage.
   if (g_sb_downloads) env_store.push_back("MELEE_SB_DOWNLOADS=1");
+#ifdef __APPLE__
+  // The Mac game (1.0.19) opens Slippi's rows under YouGame only with a granted Slippi sign-in: exactly the file
+  // YOUGAME_SLIPPI_USER_JSON names (slippi_account.h app_sign_in), as the YouGame app passes it. Without it Slippi
+  // Unranked, Direct, Teams and Party answer with the back sound. The same account the launcher shows is granted.
+  if (const auto profile = ::slippi::account::resolve(fs::path(g_dir) / "User" / "Slippi")) {
+    env_store.push_back("YOUGAME_SLIPPI_USER_JSON=" + profile.file.string());
+    std::fprintf(stderr, "slippi: Slippi sign-in granted to the game (%s)\n", ::slippi::account::text(profile.data, "connectCode").c_str());
+  }
+#endif
 
   std::fprintf(stderr, "stage builder: opponent stages %s\n", g_sb_downloads ? "on (downloaded)" : "off (never downloaded)");
   std::vector<char*> env;
