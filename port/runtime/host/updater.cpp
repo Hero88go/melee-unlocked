@@ -264,6 +264,11 @@ void rollback_message(const std::string& s) { std::lock_guard<std::mutex> lk(g_m
 #ifdef _WIN32
 constexpr const char* kPlatformAsset = "-win64.zip";
 constexpr bool kWindowsOnlyAssets = true;    // also MeleePort-<v>-win64.zip and the DLSS5-Experimental zip
+#elif defined(__APPLE__)
+// The Apple Silicon launcher (port/mac/launcher): releases carry no Mac launcher asset, so nothing matches and it
+// never downloads. The Linux archive it would otherwise pick installs Linux programs beside the Mac app.
+constexpr const char* kPlatformAsset = "-macos-arm64-launcher.zip";
+constexpr bool kWindowsOnlyAssets = false;
 #else
 constexpr const char* kPlatformAsset = "-linux-x86_64.tar.gz";
 constexpr bool kWindowsOnlyAssets = false;

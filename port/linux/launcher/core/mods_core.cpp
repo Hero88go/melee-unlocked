@@ -26,6 +26,7 @@
 #include <openssl/evp.h>
 #include <fcntl.h>
 #include <spawn.h>
+#include <signal.h>
 #include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>

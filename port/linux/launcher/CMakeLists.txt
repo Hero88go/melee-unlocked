@@ -33,6 +33,11 @@ add_library(melee_launcher_core STATIC ${MELEE_LAUNCHER_CORE_COMPAT_SOURCES} ${M
   "${PORT}/app/launcher_trace_view.cpp" "${PORT}/runtime/host/net_trace_read.cpp"
   "${PORT}/app/launcher_yougame_app.cpp" "${PORT}/runtime/hle/yougame_channel.cpp" "${PORT}/third_party/dht/dht.c"
   core/pad_core.cpp)
+if(APPLE)
+  target_sources(melee_launcher_core PRIVATE core/mac_platform.mm core/mac_game_bridge.cpp)
+  set_source_files_properties(core/mac_platform.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  target_link_libraries(melee_launcher_core PUBLIC "-framework Foundation" "-framework Security" iconv)
+endif()
 # Only the core and the shared logic see compat/windows.h: its Win32 names would collide with Qt's headers.
 set_source_files_properties(${MELEE_LAUNCHER_CORE_COMPAT_SOURCES}
   PROPERTIES COMPILE_OPTIONS "-include;${COMPAT}/windows.h;-Wno-unknown-pragmas")
@@ -75,7 +80,16 @@ else()
 endif()
 # Both front ends land at <build>/launcher/MeleeUnlocked, where tools/package_linux_release.py looks.
 set_target_properties(melee_launcher PROPERTIES OUTPUT_NAME MeleeUnlocked RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-target_link_options(melee_launcher PRIVATE "-Wl,-rpath,\$ORIGIN/lib" -Wl,--enable-new-dtags)
+if(APPLE)
+  # port/mac/launcher: a .app bundle; package-launcher.sh puts the libraries in Contents/Frameworks.
+  set_target_properties(melee_launcher PROPERTIES MACOSX_BUNDLE ON OUTPUT_NAME "Melee Unlocked"
+    MACOSX_BUNDLE_GUI_IDENTIFIER space.towenaar.melee-unlocked-launcher
+    MACOSX_BUNDLE_BUNDLE_NAME "Melee Unlocked" MACOSX_BUNDLE_SHORT_VERSION_STRING "${MELEE_LAUNCHER_VERSION}"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${MELEE_LAUNCHER_VERSION}")
+  target_link_options(melee_launcher PRIVATE "-Wl,-rpath,@executable_path/../Frameworks")
+else()
+  target_link_options(melee_launcher PRIVATE "-Wl,-rpath,\$ORIGIN/lib" -Wl,--enable-new-dtags)
+endif()
 
 # ---------------------------------------------------------------------------- tests
 add_test(NAME linux_launcher_quick_play

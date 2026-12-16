@@ -835,7 +835,11 @@ HINSTANCE ShellExecuteA(HWND, LPCSTR, LPCSTR file, LPCSTR params, LPCSTR, int) {
   } else if (std::getenv("MELEE_LAUNCHER_TEST") && (target.rfind("http://", 0) == 0 || target.rfind("https://", 0) == 0)) {
     std::fprintf(stderr, "test: not opening %s in the browser\n", target.c_str());   // test runs never open a browser
   } else {
+#ifdef __APPLE__
+    spawn_detached({"/usr/bin/open", target});   // links and folders in the Mac's default browser and Finder
+#else
     spawn_detached({"xdg-open", target});
+#endif
   }
   return (HINSTANCE)(intptr_t)33;
 }

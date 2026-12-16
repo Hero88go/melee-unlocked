@@ -7,6 +7,7 @@
 
 #include <climits>
 #include <unistd.h>
+#include "mac_platform.h"
 
 namespace host { void log(const char* fmt, ...); void request_exit(int); }
 
@@ -14,6 +15,9 @@ namespace core::internal {
 namespace {
 std::wstring wide_path(const std::string& s) { return launcher::lang::wide(s); }
 std::string exe_dir() {
+#ifdef __APPLE__
+  return mac_platform::game_resources();   // the Mac game's lang/ folder
+#endif
   char buf[PATH_MAX] = {};
   const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
   if (n <= 0) return {};
