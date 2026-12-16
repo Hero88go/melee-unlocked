@@ -1,3 +1,24 @@
+## Orca controller support
+
+Use [Play Melee v0.2.0](https://github.com/towenaarspace/melee-unlocked/releases/tag/mac-arm64-v0.2.0)
+or run `bash port/mac/package-arm64.sh` and unzip `build-mac-arm64/Play-Melee-arm64.zip`.
+The standalone diagnostics executable below does not include the USB bridge.
+
+1. Quit Dolphin and Slippi Dolphin so they release the USB interface.
+2. Plug in the Orca in GameCube adapter mode (USB ID `057e:0337`).
+3. Open Play Melee with the sticks and triggers at rest for calibration.
+   If you unplug the adapter, reconnect it and restart Play Melee.
+
+The launcher forwards raw reports through the Mac host's YouGame adapter interface.
+Use this mode for local play. The bridge answers YouGame service requests offline.
+Rumble is unavailable and Slippi online play has not been verified.
+Hold Shift while opening Play Melee to skip the bridge.
+
+To check the controller without starting the game, quit the game and run
+`"./Play Melee.app/Contents/MacOS/PlayMelee" --check-adapter` from the folder
+containing the app. The check compares 100 USB reports with the game reader's
+output. Port mask `0x1` means a controller is connected on port 1.
+
 ## Apple Silicon launcher and diagnostics
 
 Build with `bash port/mac/build-arm64.sh` on an Apple Silicon Mac running macOS

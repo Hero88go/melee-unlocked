@@ -2,6 +2,7 @@
 #import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
 #include "host_services.h"
+#include "orca_bridge.h"
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -77,6 +78,11 @@ int main(int argc, char** argv) {
         check_metal();
         return 0;
       }
+      if (argc == 2 && std::string(argv[1]) == "--check-adapter") {
+        orca::Adapter adapter;
+        if (!adapter.open()) throw std::runtime_error("No GameCube adapter connected");
+        return orca::test(adapter);
+      }
       const std::string mode = argv[1];
       const bool play = mode == "--play";
       if (!(play && argc >= 3) && !(mode == "--check-iso" && argc == 3)) {
@@ -103,6 +109,11 @@ int main(int argc, char** argv) {
       if (setenv("ROSETTA_ADVERTISE_AVX", "1", 1)) throw std::runtime_error("Cannot configure Rosetta");
       std::printf("Starting Rosetta compatibility mode with %s\n", exe.c_str());
       std::fflush(stdout);
+      if (!getenv("MELEE_NO_GC_ADAPTER") && !getenv("YOUGAME_STDIO") &&
+          !(finder && ([NSEvent modifierFlags] & NSEventModifierFlagShift))) {
+        orca::Adapter adapter;
+        if (adapter.open()) return orca::launch(adapter, command.data());
+      }
       execv(exe.c_str(), command.data());
       throw std::runtime_error(std::string("Cannot start Mac host (requires Rosetta): ") + std::strerror(errno));
     } catch (const std::exception& e) {
