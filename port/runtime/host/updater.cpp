@@ -630,6 +630,13 @@ void check(const std::string& current_version, bool install_experimental) {
     g_state = State::UpToDate;
     return;
   }
+#ifdef __APPLE__
+  // The Apple Silicon launcher (port/mac/launcher): no release carries a Mac download, and the releases feed's
+  // fallback would still offer one. New Mac launchers come from their own releases; nothing is checked here.
+  set_message("Mac launcher updates come from its GitHub releases");
+  g_state = State::UpToDate;
+  return;
+#endif
   // The launcher's own check (not the Retry after a failed one) asks again quietly before it reports a failure
   // (updater_check_retry.h): on a fresh install its first ask can come before the network or GitHub answers.
   const bool quiet = g_state.load() != State::Failed;
