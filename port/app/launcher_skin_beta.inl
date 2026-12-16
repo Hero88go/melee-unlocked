@@ -1585,10 +1585,11 @@ void emoji_text_draw(HDC dc, const std::string& utf8, double x, double y, double
 // ---------------------------------------------------------------- the emoji and fighter picker
 // One round button at the right end of every Message box; a panel above it: emoji on top, the 26 fighters' stock
 // icons under them (their :code:, drawn as icons in every chat, the game's included).
-const wchar_t* const kPickEmoji[] = {L"\U0001F602", L"\U0001F923", L"\U0001F62D", L"\U0001F605", L"\U0001F60E", L"\U0001F525",
-                                     L"\U0001F44D", L"\U0001F44E", L"\U0001F44F", L"\U0001F64F", L"\U0001F480", L"\U0001F621",
-                                     L"\U0001F62E", L"\U0001F914", L"\U0001F60F", L"\U0001F634", L"❤️", L"\U0001F4AF",
-                                     L"\U0001F389", L"\U0001F440", L"\U0001F633", L"\U0001F91D", L"\U0001F624", L"\U0001F9C2"};
+// Owner 12-15 ("missing some emojis like wave and crossed hands"): the whole set in launcher_emoji.h, five rows shown,
+// the wheel scrolls it, the hovered one's :name: beside the heading.
+constexpr int kPickEmojiBase = 1000, kPickRows = 5;
+int g_pick_scroll = 0;   // rows scrolled down
+RECT g_pick_emoji_area{};
 bool g_pick_pub = false;   // the picker was opened from the public chat's box (owner 12-08), else a direct message's
 std::string public_body8(const std::wstring& w) {
   std::string s;
@@ -1655,7 +1656,7 @@ void picker_button(HDC dc, double x, double y, bool pub) {
 }
 void picker_panel(HDC dc) {
   if (!g_pick_open) return;
-  const double cell = 30, pw = 8 * cell + 16, ph = 3 * cell + 4 * cell + 40 + cell + 16;
+  const double cell = 30, pw = 8 * cell + 16, ph = kPickRows * cell + 4 * cell + 40 + cell + 16;
   const double x = std::max(8.0, g_pick_x + 24 - pw);
   double y = g_pick_y - ph - 8;
   box(dc, x + 2, y + 3, pw, ph, 10, &P.shell, nullptr);
@@ -1670,13 +1671,26 @@ void picker_panel(HDC dc) {
   }
   y += cell + 16;
   tx(dc, L"Emoji", x + 10, y + 6, g_f11, P.dim);
-  for (int i = 0; i < 24; ++i) {
-    const double cx = x + 8 + (i % 8) * cell, cy = y + 22 + (i / 8) * cell;
-    if (is_hot(A_DM_PICK_ITEM, i)) fill_box(dc, cx, cy, cell - 2, cell - 2, 6, P.soft_page);
-    ctext::draw(dc, kPickEmoji[i], (float)X(cx + 5), (float)X(cy + 4), (float)X(17), 1000.0f, RGB(255, 255, 255));
-    hit(R(cx, cy, cell - 2, cell - 2), A_DM_PICK_ITEM, i);
+  const int rows = (launcher::emoji::kCount + 7) / 8;
+  g_pick_scroll = std::clamp(g_pick_scroll, 0, std::max(0, rows - kPickRows));
+  if (g_hot_act == A_DM_PICK_ITEM && g_hot_arg >= kPickEmojiBase && g_hot_arg < kPickEmojiBase + launcher::emoji::kCount) {
+    const std::string n = std::string(":") + launcher::emoji::kAll[g_hot_arg - kPickEmojiBase].name + ":";
+    tx(dc, std::wstring(n.begin(), n.end()), x + 60, y + 6, g_f11, P.text2, pw - 70, DT_RIGHT);
   }
-  const double fy = y + 22 + 3 * cell + 4;
+  g_pick_emoji_area = R(x, y + 20, pw, kPickRows * cell + 4);
+  for (int r = 0; r < kPickRows; ++r) for (int c = 0; c < 8; ++c) {
+    const int i = (g_pick_scroll + r) * 8 + c;
+    if (i >= launcher::emoji::kCount) break;
+    const double cx = x + 8 + c * cell, cy = y + 22 + r * cell;
+    if (is_hot(A_DM_PICK_ITEM, kPickEmojiBase + i)) fill_box(dc, cx, cy, cell - 2, cell - 2, 6, P.soft_page);
+    ctext::draw(dc, launcher::emoji::kAll[i].glyph, (float)X(cx + 5), (float)X(cy + 4), (float)X(17), 1000.0f, RGB(255, 255, 255));
+    hit(R(cx, cy, cell - 2, cell - 2), A_DM_PICK_ITEM, kPickEmojiBase + i);
+  }
+  if (rows > kPickRows) {   // where the shown rows sit in the whole set
+    const double th = kPickRows * cell - 4, bh = std::max(18.0, th * kPickRows / rows), by = y + 22 + (th - bh) * g_pick_scroll / (rows - kPickRows);
+    fill_box(dc, x + pw - 6, by, 3, bh, 1.5, P.line_strong);
+  }
+  const double fy = y + 22 + kPickRows * cell + 4;
   tx(dc, L"Fighters", x + 10, fy - 2, g_f11, P.dim);
   const auto& codes = chat::wire::icon_codes();
   for (int i = 0; i < (int)codes.size(); ++i) {
@@ -1685,6 +1699,11 @@ void picker_panel(HDC dc) {
     launcher::yglobby::draw_stock(dc, codes[i].character, X(cx + 3), X(cy + 3), X(22));
     hit(R(cx, cy, cell - 2, cell - 2), A_DM_PICK_ITEM, 100 + i);
   }
+}
+bool picker_wheel(POINT p, int delta) {
+  if (!g_pick_open || !PtInRect(&g_pick_emoji_area, p) || !delta) return false;
+  g_pick_scroll += delta > 0 ? -1 : 1;   // one row a notch
+  return true;
 }
 void g_react_pick_reset() { g_pick_react_id.clear(); }   // the box's own picker types, never reacts
 void beta_react_action(int a, int arg) {
@@ -1699,7 +1718,7 @@ void picker_insert(int item) {
   std::wstring add;
   if (item == 200) add = L":walter:";
   else if (item == 201) add = L":bailey:";
-  else if (item >= 0 && item < 24) add = kPickEmoji[item];
+  else if (item >= kPickEmojiBase && item < kPickEmojiBase + launcher::emoji::kCount) add = launcher::emoji::kAll[item - kPickEmojiBase].glyph;
   else if (item >= 100 && item - 100 < (int)chat::wire::icon_codes().size()) {
     const std::string code = std::string(":") + chat::wire::icon_codes()[item - 100].code + ":";
     add = std::wstring(code.begin(), code.end());
@@ -2237,13 +2256,13 @@ void beta_dm_action(int a, int arg) {
     case A_DM_SEND: {
       if (g_dm_edit && g_dm_focus == kRailAll && g_party_chat_scope.empty()) {   // the rail's All tab: public chat
         wchar_t b[512] = {}; GetWindowTextW(g_dm_edit, b, 511);
-        if (b[0]) { launcher::yglobby::public_chat_send(b); SetWindowTextW(g_dm_edit, L""); }
+        if (b[0]) { launcher::yglobby::public_chat_send(launcher::emoji::with_codes(b)); SetWindowTextW(g_dm_edit, L""); }
         break;
       }
       if (!g_dm_edit || g_edit_scope.second.empty()) break;
       wchar_t b[2048] = {};
       GetWindowTextW(g_dm_edit, b, 2047);
-      std::wstring t = b;
+      std::wstring t = launcher::emoji::with_codes(b);
       while (!t.empty() && iswspace(t.back())) t.pop_back();
       if (t.empty()) break;
       if (g_edit_scope.first) {
