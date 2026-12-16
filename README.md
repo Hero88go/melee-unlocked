@@ -1,3 +1,22 @@
+## Apple Silicon compatibility mode
+
+This fork adds a native arm64 launcher and host diagnostics for macOS 15+.
+Gameplay uses the Intel host and game library in an **existing Mac installation**
+through Rosetta. The launcher does not rebuild or upgrade that installation.
+
+With Apple Command Line Tools installed, run these commands from the repository root.
+
+```sh
+bash port/mac/build-arm64.sh
+./build-mac-arm64/melee_mac --play "/path/to/GALE01.iso"
+```
+
+The default app is `/Applications/MeleeUnlocked.app`. For another location, set
+`MELEE_MAC_APP` to the path of the app bundle. See the [Mac notes](port/mac/README.md)
+for test coverage and remaining native port work.
+
+---
+
 
 # Melee Unlocked 1.0
 

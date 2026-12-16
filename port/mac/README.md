@@ -1,3 +1,36 @@
+## Apple Silicon launcher and diagnostics
+
+Build with `bash port/mac/build-arm64.sh` on an Apple Silicon Mac running macOS
+15 or newer. The script uses Apple clang, the macOS SDK and the sources in this
+checkout. The default checks need access to a Metal device. No disc, SDL,
+private build queue or prebuilt game is needed for the checks.
+
+| Command from the repo root | Behavior |
+| --- | --- |
+| `./build-mac-arm64/melee_mac` | Exercise translated memory, clock, audio RAM transfers, SHA-1, temporary memory card writes and a Metal clear/readback. The out-of-range DMA panic is an intentional rejection test. |
+| `./build-mac-arm64/melee_mac --check-iso "/path/to/GALE01.iso"` | Validate the disc header, executable digest, filesystem and rumble archive header locally. |
+| `./build-mac-arm64/melee_mac --play "/path/to/GALE01.iso"` | Validate the disc, then start the installed Mac host using Rosetta. Additional arguments go to that host. |
+
+Play requires Rosetta and a complete, trusted Mac bundle including its matching
+`Resources/melee_game.so`. Set `MELEE_MAC_APP` to override the default
+`/Applications/MeleeUnlocked.app`. Launching the game directly skips the bundled
+launcher UI. The installed host determines game version, settings and graphics.
+The local ISO and installed app stay outside this repository.
+
+### Native port status
+
+The ARM process keeps the default macOS page-zero layout. It allocates MEM1 and
+locked cache at OS-selected addresses and resolves console addresses through
+`linux_host::memory_pointer`. The script also builds the Metal shader recipe and
+cache tests. The offscreen GPU check only clears a texture and verifies its pixels.
+
+Native gameplay still needs an arm64 game build, a compatible loader and an audit
+of direct console-pointer casts in the game and renderer. The x86-64 ELF loaded
+by the Intel host cannot execute inside this arm64 process. The compatibility
+launcher replaces itself with that host using `execv` after disc validation.
+
+---
+
 ## Staging agent-test variant
 
 `python3 -B port/mac/build_full.py --agent-test-hook` enables the staging-only
