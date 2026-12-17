@@ -43,7 +43,7 @@ class EmbedFullscreenWiringTest(unittest.TestCase):
         combo = settings.split('const char* displays[] =', 1)[1].split('// Widescreen:', 1)[0]
         self.assertIn('state.shown(yougame::embedded(), fullscreen_clock())', combo)
         self.assertIn('app_display >= 0 ? app_display : options.exclusive_fullscreen ? 2 : options.fullscreen ? 1 : 0', combo)
-        player = combo.split('if (settings_combo("Display", &display, displays, 3)) {', 1)[1]
+        player = combo.split('if (settings_combo("Display", &display, displays, display_count)) {', 1)[1]
         embedded, fallback = player.split('} else {', 1)
         self.assertIn('if (app_display >= 0)', embedded)
         self.assertIn('state.request(yougame::embedded(), display != 0, fullscreen_clock())', embedded)
@@ -64,7 +64,11 @@ class EmbedFullscreenWiringTest(unittest.TestCase):
         entry = settings.split('bool settings_frame(SettingsState& state, RenderOptions& options) {', 1)[1].split('state.page_navigation.active', 1)[0]
         self.assertIn('state.flush(yougame::embedded(), fullscreen_clock())', entry)
         self.assertNotIn('state.open', entry)
-        self.assertNotIn('#if', entry)
+        # The flush itself must be unconditional — no platform or state gating around it. (The
+        # window also holds the Quit/Restart confirmation, whose engine-switch wording is
+        # legitimately inside #ifdef _WIN32; that is not the flush's guard.)
+        flush_at = entry.index('state.flush(yougame::embedded(), fullscreen_clock())')
+        self.assertNotIn('#if', entry[max(0, flush_at - 700):flush_at])
         self.assertIn('yougame: fullscreen request %d', entry)
         self.assertIn(r'"yg {\"fullscreen\":1}" : "yg {\"fullscreen\":0}"', entry)
         for path in ('port/runtime/gx/pc_settings.cpp', 'port/runtime/gx/pc_settings_dx11.cpp',

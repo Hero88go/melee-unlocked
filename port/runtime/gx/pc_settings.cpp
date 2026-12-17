@@ -660,7 +660,11 @@ static const char* kActionTitles[(size_t)host::BindAction::Count] = {
 static const int kPortSourceCount = 22;
 static const char* kPortSourceNames[kPortSourceCount] = {
   "None", "Keyboard",
+#ifdef _WIN32
   "XInput Pad 1", "XInput Pad 2", "XInput Pad 3", "XInput Pad 4",
+#else
+  "Xbox controller 1", "Xbox controller 2", "Xbox controller 3", "Xbox controller 4",
+#endif
   "PlayStation 1", "PlayStation 2", "PlayStation 3", "PlayStation 4",
   "GC Adapter 1", "GC Adapter 2", "GC Adapter 3", "GC Adapter 4",
   "Switch Pro 1 (experimental)", "Switch Pro 2 (experimental)",
@@ -1448,8 +1452,13 @@ static bool draw_profile_row(host::CaptureDevice kind, int index, int tab) {
         name = host::profile_clean_name(name);
         if (!read.ok) status[tab] = read.message;
         else if (read.device != device) {
+#ifdef _WIN32
           static const char* const where[] = {"Keyboard", "XInput controller", "PlayStation controller", "GameCube adapter",
                                               "Switch Pro controller", "box / DInput controller"};
+#else
+          static const char* const where[] = {"Keyboard", "Xbox controller", "PlayStation controller", "GameCube adapter",
+                                              "Switch Pro controller", "box controller"};
+#endif
           const int w = (int)read.device;
           status[tab] = std::string("That profile is for a ") + (w >= 0 && w < 6 ? where[w] : "different controller") +
                         ": import it on that controller's tab.";
@@ -1477,10 +1486,17 @@ static bool draw_profile_row(host::CaptureDevice kind, int index, int tab) {
         }
       }
     }
-    if (ImGui::IsItemHovered())
+    if (ImGui::IsItemHovered()) {
+#ifdef _WIN32
       ImGui::SetTooltip("%s", settings_lang::text("Pick a profile from Dolphin's User\\Config\\Profiles\\GCPad folder (Slippi Launcher keeps it under\n"
                         "AppData\\Roaming\\Slippi Launcher\\netplay\\User). Keyboard, XInput, DInput (box), PlayStation and Switch Pro profiles can be read.\n"
                         "Combined bindings such as A | B are left for you to bind here."));
+#else
+      ImGui::SetTooltip("%s", settings_lang::text("Pick a profile from Dolphin's User/Config/Profiles/GCPad folder (Slippi Launcher keeps it under\n"
+                        "its netplay/User folder). Keyboard, Xbox, box, PlayStation and Switch Pro profiles can be read.\n"
+                        "Combined bindings such as A | B are left for you to bind here."));
+#endif
+    }
   }
   if (ImGui::BeginPopup("new_profile")) {
     ImGui::TextUnformatted(settings_lang::text("Name"));
@@ -2976,6 +2992,14 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       }
     } catch (...) { /* Ignore a malformed preference, retaining the safe default. */ }
   }
+#ifndef _WIN32
+  // Linux SDL audio has two real output modes: a safe Auto buffer and fixed Low latency, both shared
+  // with the desktop. What Windows calls exclusive was never exclusive here; the SDL backend used
+  // it as a fixed 10 ms shared buffer, so keep exactly that behavior as Low latency at 10 ms.
+  // ASIO and classic Windows output already fell back to Auto in the SDL backend.
+  if (options.audio_mode == 2) { options.audio_mode = 1; options.audio_buffer_ms = 10; }
+  else if (options.audio_mode >= 3) options.audio_mode = 0;
+#endif
   // A controller saved before L and R were split into the click and the travel keeps playing as it
   // did. After the whole file, since a binding and its level can come in either order.
   split_old_trigger_tables();
@@ -5786,12 +5810,17 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
 static bool write_settings_file(const SettingsState& state, const RenderOptions& options) {
   if (write_settings_file_impl(state, options)) { g_settings_save_error.clear(); return true; }
   const unsigned long code = GetLastError();
+#ifdef _WIN32
   const std::string reason = code == ERROR_ACCESS_DENIED ? "Windows denied access" : "error " + std::to_string(code);
+  const char* advice = "Move the game folder somewhere you can write to (not Program Files), or allow "
+                       "the game in Windows Security > Controlled folder access.";
+#else
+  const std::string reason = code == ERROR_ACCESS_DENIED ? "permission denied" : "error " + std::to_string(code);
+  const char* advice = "Move the game folder somewhere you can write to, or fix the folder's permissions.";
+#endif
   if (g_settings_save_error.empty())
     host::log("settings: could not save %s (%s)", options.settings_path.c_str(), reason.c_str());
-  g_settings_save_error = "Settings could not be saved to " + options.settings_path + " (" + reason +
-                          "). Move the game folder somewhere you can write to (not Program Files), or allow "
-                          "the game in Windows Security > Controlled folder access.";
+  g_settings_save_error = "Settings could not be saved to " + options.settings_path + " (" + reason + "). " + advice;
   return false;
 }
 static bool write_settings_file_impl(const SettingsState& state, const RenderOptions& options) {
@@ -6286,9 +6315,14 @@ static bool settings_advanced_group(int which, bool* changed) {
   }
   ImGui::SetNextItemOpen(g_advanced_open[which], ImGuiCond_Always);
   const bool open = settings_widgets::CollapsingHeader(which == 0 ? "Advanced##video_advanced" : "Advanced##overlays_advanced");
+#ifdef GX_DLSS5
+  const char* video_advanced = "Diagnostics, texture dumping for pack makers, and DLSS 5 internals.";
+#else
+  const char* video_advanced = "Diagnostics and texture dumping for pack makers.";
+#endif
   if (ImGui::IsItemHovered())
     ImGui::SetTooltip(settings_lang::text("%s\nClosed until you open it; it stays open after that."),
-                      which == 0 ? settings_lang::text("Diagnostics, texture dumping for pack makers, and DLSS 5 internals.")
+                      which == 0 ? settings_lang::text(video_advanced)
                                  : settings_lang::text("Developer readouts."));
   if (open != g_advanced_open[which]) { g_advanced_open[which] = open; *changed = true; }
   return open;
@@ -6437,11 +6471,16 @@ static void game_mods_panel(const RenderOptions& options) {
       ImGui::EndDisabled();
       if (!engine_ok) ImGui::TextDisabled("%s", settings_lang::text("This build cannot play it."));
 #else
+#ifndef _WIN32
+      ImGui::EndDisabled();
+      if (!engine_ok) ImGui::TextDisabled("%s", settings_lang::text("Not available in this build."));
+#else
       if (!engine_ok && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip(settings_lang::text("This pack runs on the %s. Choose that engine in the launcher."),
                           d.needs == mods::Engine::Source ? settings_lang::text("Source Port") : settings_lang::text("Static Recomp"));
       ImGui::EndDisabled();
       if (!engine_ok) ImGui::TextDisabled(settings_lang::text("Runs on the %s"), d.needs == mods::Engine::Source ? settings_lang::text("Source Port") : settings_lang::text("Static Recomp"));
+#endif
 #endif
       else if (!options.native_source && !d.card)
         ImGui::TextDisabled("%s", settings_lang::text("Play this disc from the launcher's Mods page."));
@@ -6637,6 +6676,17 @@ static mu_plugin::Widgets plugin_widgets() {
   return w;
 }
 
+// The upscaling choice that can affect this platform's renderers. The setting itself is kept so a
+// copied Windows file does not lose it, but no Linux renderer consumes it.
+static int effective_upscaler_mode(const RenderOptions& options) {
+#ifdef _WIN32
+  return options.dlss_mode;
+#else
+  (void)options;
+  return 0;
+#endif
+}
+
 bool settings_frame(SettingsState& state, RenderOptions& options) {
   // Character select edits the same saved choices as the Game settings page.
   for (int port = 0; port < 4; ++port) {
@@ -6655,10 +6705,16 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
       if (ImGui::BeginPopupModal(settings_lang::widget_label(restart ? "Restart game?" : "Quit game?"), nullptr,
                                  ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+#ifdef _WIN32
         const bool engine_switch = restart && g_settings_engine_switch;
         ImGui::TextUnformatted(engine_switch ? settings_lang::text("Restart on the Static Recomp? The current match will end.")
                                : restart     ? settings_lang::text("Restart now? The current match will end.")
                                              : settings_lang::text("Quit now? The current match will end."));
+#else
+        constexpr bool engine_switch = false;
+        ImGui::TextUnformatted(restart ? settings_lang::text("Restart now? The current match will end.")
+                                       : settings_lang::text("Quit now? The current match will end."));
+#endif
         if (!state.saved && !engine_switch) ImGui::TextDisabled("%s", settings_lang::text("Unsaved changes in this panel will be lost."));
         ImGui::Separator();
         if (settings_widgets::Button(restart ? "Restart" : "Quit", ImVec2(110, 0))) {
@@ -6668,9 +6724,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           // driver this restart is for, the code switched on for the Static Recomp) is written first.
           if (restart && (state.dirty || engine_switch)) { state.dirty = false; state.saved = write_settings_file(state, options); }
           g_settings_engine_switch = false;
+#ifdef _WIN32
           if (engine_switch) {
             if (!host::request_engine_switch()) g_settings_save_error = "Could not ask the launcher to switch engines. Pick the Static Recomp there and press Play.";
-          } else if (restart) host::request_restart();
+          } else
+#endif
+          if (restart) host::request_restart();
           else host::request_exit(0);
         }
         ImGui::SameLine();
@@ -8310,7 +8369,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       constexpr int kPresetCount = sizeof(presets) / sizeof(presets[0]);
       auto matches = [&](const Preset& pr) {
         return options.efb_scale == pr.efb && options.ssaa == pr.ssaa && options.anisotropy == pr.aniso &&
-               options.dlss_mode == pr.dlss && options.fps_cap == pr.fps && options.subframe == pr.sub
+               effective_upscaler_mode(options) == pr.dlss && options.fps_cap == pr.fps && options.subframe == pr.sub
 #ifdef GX_DLSS5
                && options.dlss5 == pr.dlss5
 #endif
@@ -8391,25 +8450,45 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                         "the frame rate below refresh when it detects VRR. Fixed-refresh displays\n"
                         "can tear with Off. Driver VSync settings may override this switch."));
     // Display: one choice. Borderless and exclusive fullscreen were two switches that turned each
-    // other off; the same two settings are written, so the renderers see no difference.
+    // other off; the same two settings are written, so the renderers see no difference. Linux has
+    // no exclusive mode: fullscreen there is always the borderless window.
     {
+#ifdef _WIN32
       const char* displays[] = {"Window", "Borderless fullscreen", "Exclusive fullscreen (experimental)"};
+      constexpr int display_count = 3;
+#else
+      const char* displays[] = {"Window", "Borderless fullscreen"};
+      constexpr int display_count = 2;
+#endif
       const int app_display = yougame::embed_fullscreen::state.shown(yougame::embedded(), fullscreen_clock());
+#ifdef _WIN32
       int display = app_display >= 0 ? app_display : options.exclusive_fullscreen ? 2 : options.fullscreen ? 1 : 0;
-      if (settings_combo("Display", &display, displays, 3)) {
+#else
+      int display = app_display >= 0 ? app_display : (options.exclusive_fullscreen || options.fullscreen) ? 1 : 0;
+#endif
+      if (settings_combo("Display", &display, displays, display_count)) {
         if (app_display >= 0) {
           fullscreen_emit(yougame::embed_fullscreen::state.request(yougame::embedded(), display != 0, fullscreen_clock()));
         } else {
           options.fullscreen = display == 1;
+#ifdef _WIN32
           options.exclusive_fullscreen = display == 2;
+#else
+          options.exclusive_fullscreen = false;
+#endif
           changed = true;
         }
       }
       if (ImGui::IsItemHovered()) {
         if (app_display >= 0) ImGui::SetTooltip("%s", settings_lang::text("Full screen is the YouGame app's window. Shift+Esc leaves."));
+#ifdef _WIN32
         else ImGui::SetTooltip(settings_lang::text("Borderless fullscreen: the game's window covers the whole screen.\n"
                                "Exclusive fullscreen: the game takes the display over, or falls back to\n"
                                "borderless when Windows does not allow it.\n%s"), settings_lang::text(kExperimentalNote));
+#else
+        else ImGui::SetTooltip("%s", settings_lang::text("Borderless fullscreen: the game's window covers the whole screen.\n"
+                               "The Linux build has no separate exclusive fullscreen mode."));
+#endif
       }
     }
     // Widescreen: True widescreen only. The Slippi code was offered here too until 0.9.63 (a saved
@@ -8546,8 +8625,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                             "5x (3200x2640)", "6x (3840x3168) for 4K", "7x (4480x3696)", "8x (5120x4224)"};
     // DLSS chooses its own render size, so the internal resolution and supersampling settings do
     // nothing while it is on and are shown greyed out. DLAA renders at the internal resolution the
-    // player picked and only anti-aliases it, so it leaves both of them working.
-    const bool dlss_picks_resolution = options.dlss_mode >= 2 && options.dlss_mode != 6 && options.dlss_mode != 11;   // not DLAA / XeSS AA / FSR Native AA
+    // player picked and only anti-aliases it, so it leaves both of them working. Linux has no
+    // upscaler backend: a copied Windows setting is inert there and must not grey these rows out.
+    const int upscaler_mode = effective_upscaler_mode(options);
+    const bool dlss_picks_resolution = upscaler_mode >= 2 && upscaler_mode != 6 && upscaler_mode != 11;   // not DLAA / XeSS AA / FSR Native AA
     if (dlss_picks_resolution) ImGui::BeginDisabled();
     changed |= settings_combo("Internal resolution", &options.efb_scale, scales, 9);
     // DLSS (DLAA included) does its own anti-aliasing, so supersampling on top would render larger
@@ -8556,13 +8637,13 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     // (factor 2, 3, 4 per side) and also smooths textures and effects. One choice, never both.
     const char* aa[] = {"None", "2x MSAA (light)", "4x MSAA", "8x MSAA", "4x SSAA (supersampling)", "9x SSAA (heavier)", "16x SSAA (heaviest)"};
     int aa_index = options.ssaa > 1 ? 2 + std::clamp(options.ssaa, 2, 4) : options.msaa >= 8 ? 3 : options.msaa >= 4 ? 2 : options.msaa >= 2 ? 1 : 0;
-    if (options.dlss_mode && !dlss_picks_resolution) ImGui::BeginDisabled();
+    if (upscaler_mode && !dlss_picks_resolution) ImGui::BeginDisabled();
     if (settings_combo("Anti-aliasing", &aa_index, aa, 7)) {
       options.msaa = aa_index >= 1 && aa_index <= 3 ? 1 << aa_index : 1;
       options.ssaa = aa_index >= 4 ? aa_index - 2 : 1;
       changed = true;
     }
-    if (options.dlss_mode && !dlss_picks_resolution) ImGui::EndDisabled();
+    if (upscaler_mode && !dlss_picks_resolution) ImGui::EndDisabled();
     if (dlss_picks_resolution) ImGui::EndDisabled();
     const char* anis[] = {"1x", "2x", "4x", "8x", "16x"};
     int an_index = options.anisotropy >= 16 ? 4 : options.anisotropy >= 8 ? 3 : options.anisotropy >= 4 ? 2 : options.anisotropy >= 2 ? 1 : 0;
@@ -8577,8 +8658,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     // One click each: the authors' own download, checked against its published file and built from the
     // player's own disc (host::cosmetics::install_official_look). Open until all three are installed; once
     // an Animelee is built the Mods folder is scanned again and it is switched on.
-    // Not in the YouGame app: nothing is downloaded or run beside a verified build there (the
-    // Mediafire files and the patch tool), and its Mods folder panel is hidden as well.
+    // Not in the YouGame app: nothing is downloaded beside a verified build there (the Mediafire
+    // files), and its Mods folder panel is hidden as well.
     if (!yougame::active()) {
       namespace mods = source_port::mods;
       const std::string mods_dir = mods::mods_folder().u8string();
@@ -8643,13 +8724,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
             ImGui::BeginDisabled(s.any_busy);
             if (settings_widgets::Button("Install")) {
               const std::string disc = settings_looks_disc();
-              std::string tool;
-#ifdef _WIN32
-              wchar_t exe[MAX_PATH] = {};
-              if (GetModuleFileNameW(nullptr, exe, MAX_PATH))
-                tool = (std::filesystem::path(exe).parent_path() / L"tools" / L"xdelta3.exe").u8string();
-#endif
-              host::cosmetics::install_official_look(which, disc, tool, mods_dir);
+              host::cosmetics::install_official_look(which, disc, mods_dir);
             }
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -8691,9 +8766,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         for (const auto& pack : packs) if (pack.name == name && pack.built) return true;
         return false;
       };
-      // Relative gains observed on one uncapped Static Recomp / Final Destination test.
+#ifdef _WIN32
+      // Relative gains observed on one uncapped Static Recomp / Final Destination test. They are
+      // not portable to the Linux build, which has no Static Recomp engine.
       static const char* const gain[] = {"", "High", "High", "High", "High", "Modest", "Modest",
                                          "High", "High", "Very high", "Very high", "Very high", "High", "High", "High"};
+#endif
       const char* preview = current < 0 ? "Custom" : current == 11 ? presets[9].name : presets[current].name;
       if (settings_begin_combo("Look", preview, ImGuiComboFlags_HeightLarge)) {
         auto group = [&](const char* title, std::initializer_list<int> entries) {
@@ -8702,7 +8780,9 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
             const char* pack = i == 3 ? "Diet Classic" : i == 4 ? "Diet 64" : (i == 5 || i == 6) ? "Crystal" : "";
             const bool available = !*pack || ready(pack);
             std::string label = presets[i].name;
+#ifdef _WIN32
             if (*gain[i]) { label += "  ("; label += gain[i]; label += " boost)"; }
+#endif
             if (!available) label += " (setup required)";
             ImGui::BeginDisabled(!available);
             if (settings_widgets::Selectable(label.c_str(), current == i || (i == 9 && current == 11) || (i == 5 && current == 6))) {
@@ -8739,8 +8819,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           changed = true;
         }
       }
+#ifdef _WIN32
       if (current > 0) ImGui::TextDisabled(settings_lang::text("FPS boost in our test: %s"), settings_lang::text(gain[current]));
       ImGui::TextWrapped("%s", settings_lang::text("Boost labels are based on one PC using Static Recomp, with no FPS cap on Final Destination. Results vary by PC and settings. Start with Light or Lighter."));
+#endif
     }
     {
       const char* levels[] = {"Full", "Reduced (no sparks or glow)", "Minimal (no screen overlays)", "No decorative particles"};
@@ -8770,7 +8852,11 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           "buildings. Platforms, ledges, items and the HUD stay.",
           "Level 2, plus no textures on the stage or the fighters: colours and lighting only. Visual\n"
           "effects are held at Minimal.",
+#ifdef _WIN32
           "Level 3, plus native resolution, no anti-aliasing or filtering, and no DLSS.\n"
+#else
+          "Level 3, plus native resolution, no anti-aliasing or filtering.\n"
+#endif
           "Lowering it restores your previous image settings.",
           "Everything drawn as lines on a plain background, with the frame cap lifted: for the\n"
           "weakest machines, or as many frames as yours can make."};
@@ -8815,8 +8901,6 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           restart_now_button("look_pack");
       }
       settings_widgets::InputText("Patch folder##exactlooks", patcher_folder, sizeof patcher_folder);
-      // Linux too: the compat GetOpenFileNameW is zenity's or kdialog's file picker.
-#if defined(_WIN32) || defined(__linux__)
       ImGui::SameLine();
       if (settings_widgets::Button("Browse...##lookpatch")) {
         wchar_t path[32768]{};
@@ -8832,7 +8916,6 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           std::snprintf(patcher_folder, sizeof patcher_folder, "%s", folder.c_str());
         }
       }
-#endif
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", settings_lang::text("The folder of the looks' patcher download (it holds the three .xdelta files).\n"
                           "Your own game disc is patched on this PC; nothing is downloaded or shipped."));
@@ -8841,15 +8924,9 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         building = true;
         const std::string folder = patcher_folder;
         const std::string disc = settings_looks_disc();
-        std::string tool;
-#ifdef _WIN32
-        wchar_t exe[MAX_PATH] = {};
-        if (GetModuleFileNameW(nullptr, exe, MAX_PATH))
-          tool = (std::filesystem::path(exe).parent_path() / L"tools" / L"xdelta3.exe").u8string();
-#endif
-        std::thread([folder, disc, tool] {
+        std::thread([folder, disc] {
           std::string message;
-          host::cosmetics::build_look_packs(folder, disc, tool, &message);
+          host::cosmetics::build_look_packs(folder, disc, &message);
           { std::lock_guard<std::mutex> lock(build_mutex); build_message = message; }
           building = false;
         }).detach();
@@ -8956,19 +9033,34 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       ImGui::SetTooltip("%s", settings_lang::text("Counts the hits of a combo over the attacker, from the second hit until the other\n"
                         "player can act again. Offline matches and replays only."));
     changed |= settings_toggle("2D camera", &options.arcade_camera_2d);
-    if (ImGui::IsItemHovered())
+    if (ImGui::IsItemHovered()) {
+#ifdef _WIN32
       ImGui::SetTooltip("%s", settings_lang::text("The match camera loses its perspective, like a 2D fighter. Offline on the Source Port it\n"
                         "is the 2D-style build's own camera: flat, straight in front of the action, with its\n"
                         "tracking and zoom. Online, and on the Static Recomp, only the perspective goes.\n"
                         "Display only: safe online."));
+#else
+      ImGui::SetTooltip("%s", settings_lang::text("The match camera loses its perspective, like a 2D fighter. Offline it is the\n"
+                        "2D-style build's own camera: flat, straight in front of the action, with its\n"
+                        "tracking and zoom. Online, only the perspective goes.\n"
+                        "Display only: safe online."));
+#endif
+    }
     {
       const char* backdrops[] = {"Stage", "Plain colour", "Grid"};
       if (settings_combo("Background##arcade", &options.arcade_backdrop, backdrops, 3)) changed = true;
-      if (ImGui::IsItemHovered())
+      if (ImGui::IsItemHovered()) {
+#ifdef _WIN32
         ImGui::SetTooltip("%s", settings_lang::text("Plain colour hides the stage's scenery behind the fighting area (sky, crowds,\n"
                           "far buildings) and shows one colour instead. Platforms, ledges and items stay.\n"
                           "Grid adds lines every 5 units behind the stage (Source Port; the Static Recomp shows the plain colour).\n"
                           "Display only: safe online."));
+#else
+        ImGui::SetTooltip("%s", settings_lang::text("Plain colour hides the stage's scenery behind the fighting area (sky, crowds,\n"
+                          "far buildings) and shows one colour instead. Platforms, ledges and items stay.\n"
+                          "Grid adds lines every 5 units behind the stage. Display only: safe online."));
+#endif
+      }
       if (options.arcade_backdrop >= 1) {
         const uint32_t c = options.arcade_background_rgb;
         float rgb[3] = {((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f};
@@ -9020,10 +9112,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         settings_hint("Takes effect at the next launch: save settings, then restart.");
       } else ImGui::TextUnformatted(settings_lang::text("Graphics backend: OpenGL"));
     }
-    const bool d3d11 = true;   // the upscaler row below stays disabled
-    const bool vk_fsr = false;   // AMD FSR's Vulkan build is Windows only
-    if (false)
-#endif
+#else
     {
     // Vulkan is offered only where a Vulkan 1.3 GPU is present; it draws without DLSS and XeSS (FSR upscaling runs on it).
     const char* backends[] = {"Direct3D 12 (default)", "Direct3D 11 (older GPUs and drivers)", "Vulkan (experimental)"};
@@ -9034,10 +9123,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     }
     settings_hint("Takes effect at the next launch: save settings, then restart.");
     }
-#ifdef _WIN32
     const bool d3d11 = options.api == RenderApi::D3D11 || options.api == RenderApi::Vulkan;   // no DLSS or XeSS on either
     const bool vk_fsr = options.api == RenderApi::Vulkan;   // but FSR runs on Vulkan
-#endif
     const char* upscalers[] = {"Native", "DLAA", "DLSS Quality", "DLSS Balanced", "DLSS Performance", "DLSS Ultra Performance",
                                "XeSS AA", "XeSS Ultra Quality", "XeSS Quality", "XeSS Balanced", "XeSS Performance",
                                "FSR Native AA", "FSR Quality", "FSR Balanced", "FSR Performance", "FSR Ultra Performance"};
@@ -9716,6 +9803,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                                      "", "67% (Quality)", "59% (Balanced)", "50% (Performance)", "33% (Ultra Performance)"};
       ImGui::TextWrapped(settings_lang::text("DLSS renders the game at %s of the window size (at 1080p about 1280x960) and upscales it. That is what DLSS is for in heavy games; Melee is cheap to render, so here it is a downgrade in sharpness, and Internal resolution and Anti-aliasing above are ignored while it is on. For the sharpest image choose Native, set Internal resolution to 3x or higher and Anti-aliasing to 4x SSAA (the Dolphin look), or choose DLAA (full resolution, DLSS used only as anti-aliasing)."), settings_lang::text(ratios[options.dlss_mode]));
     }
+#endif
+#ifndef _WIN32
+    settings_hint("DLSS, XeSS, FSR, frame generation, NVIDIA Reflex, HDR and ray tracing are not available in the Linux build.");
+#endif
     // Border art: the files in the Borders folder, read when the list is opened or the page appears.
     {
       static std::vector<std::string> art_files;
@@ -9781,7 +9872,11 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                           "A single .slang shader placed directly in the Shaders folder can be picked too.\n"
                           "A preset takes the place of the built-in CRT. Heavy presets cost frame time."));
       if (!user_shader::available()) {
+#ifdef _WIN32
         ImGui::TextDisabled("%s", settings_lang::text("Not available: librashader.dll is missing from the game folder."));
+#else
+        ImGui::TextDisabled("%s", settings_lang::text("Not available: librashader.so is missing from the game's lib folder."));
+#endif
       } else {
         struct ShaderEntry { std::string path, label, search, heading; int group; };
         static std::vector<ShaderEntry> entries;
@@ -9915,9 +10010,18 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     if (settings_slider("Sharpening", &sharp, 0, 100, "%d%%")) { options.sharpness = sharp / 100.0f; changed = true; }
     int ao = (int)std::lround(options.screen_space_ao * 100.0f);
     if (settings_slider("Screen-space ambient occlusion", &ao, 0, 100, "%d%%")) { options.screen_space_ao = ao / 100.0f; changed = true; }
-    if (ImGui::IsItemHovered())
-      ImGui::SetTooltip(settings_lang::text("Depth-based contact shading. It uses the game's depth buffer and works on D3D11 and\n"
-                        "D3D12; it is not RTX ray tracing.\n%s"), settings_lang::text(kExperimentalNote));
+    if (ImGui::IsItemHovered()) {
+#ifdef _WIN32
+      ImGui::SetTooltip(settings_lang::text("Depth-based contact shading. It uses the game's depth buffer in the Direct3D and\n"
+                        "Vulkan renderers. It is not RTX ray tracing.\n%s"), settings_lang::text(kExperimentalNote));
+#else
+      ImGui::SetTooltip(settings_lang::text("Depth-based contact shading. It uses the game's depth buffer in the Vulkan renderer;\n"
+                        "OpenGL does not apply it. It is not ray tracing.\n%s"), settings_lang::text(kExperimentalNote));
+#endif
+    }
+#ifndef _WIN32
+    if (!state.running_vulkan) settings_hint("OpenGL does not apply this; it runs when the Vulkan backend is used.");
+#endif
     // Display adjustment over the finished picture, HUD included; 100% is neutral on all three.
     int bright = (int)std::lround(options.brightness * 100.0f);
     if (settings_slider("Brightness", &bright, 50, 150, "%d%%")) { options.brightness = bright / 100.0f; changed = true; }
@@ -10064,14 +10168,20 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       // The backend is the one thing here that cannot change while the game is running.
       const RenderApi running = state.running_d3d11 ? RenderApi::D3D11 : state.running_vulkan ? RenderApi::Vulkan : RenderApi::D3D12;
 #ifdef _WIN32
-      if (options.api != running)
+      const RenderApi wanted = options.api;
 #else
-      (void)running;
-      if (false)
+      // OpenGL is the default backend behind the RenderApi::D3D12 value on Linux; a copied
+      // Direct3D 11 choice is the same OpenGL choice here, not a pending backend change.
+      const RenderApi wanted = options.api == RenderApi::Vulkan ? RenderApi::Vulkan : RenderApi::D3D12;
 #endif
-      {
-        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f), settings_lang::text("Graphics backend: %s at the next launch. Save settings, then restart."),
-                           options.api == RenderApi::D3D11 ? settings_lang::text("Direct3D 11") : options.api == RenderApi::Vulkan ? settings_lang::text("Vulkan") : settings_lang::text("Direct3D 12"));
+      if (wanted != running) {
+#ifdef _WIN32
+        const char* pending = options.api == RenderApi::D3D11 ? settings_lang::text("Direct3D 11") :
+                              options.api == RenderApi::Vulkan ? settings_lang::text("Vulkan") : settings_lang::text("Direct3D 12");
+#else
+        const char* pending = wanted == RenderApi::Vulkan ? settings_lang::text("Vulkan") : settings_lang::text("OpenGL");
+#endif
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f), settings_lang::text("Graphics backend: %s at the next launch. Save settings, then restart."), pending);
         restart_now_button("backend");
       }
     }
@@ -10080,6 +10190,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     // Diagnostics, texture dumping for pack makers and the DLSS 5 internals: nothing a player needs
     // while setting up the picture, so they sit here, closed until opened. Nothing was removed.
     if (settings_advanced_group(0, &changed)) {
+#ifdef _WIN32
       // For LDAT and monitors with the NVIDIA Reflex Latency Analyzer, not for playing.
       ImGui::BeginDisabled(d3d11);
       if (settings_toggle("Reflex flash indicator", &options.reflex_flash)) changed = true;
@@ -10088,6 +10199,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         ImGui::SetTooltip("%s", settings_lang::text("Flashes a white square in the top left corner when A is pressed on port 1,\n"
                           "for monitors with the NVIDIA Reflex Latency Analyzer and for LDAT.\n"
                           "Needs Direct3D 12 and NVIDIA Reflex Low Latency On."));
+#endif
       if (settings_toggle("Display latency test", &options.latency_test)) changed = true;
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", settings_lang::text("For photodiode testers that press X + D-pad Down (LDAT, pico lag testers).\n"
@@ -10197,15 +10309,34 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         ImGui::SetTooltip("%s", settings_lang::text("SHFFL still reads the D-pad for music and volume. This only changes what the game receives in an online match."));
       if (media_plugin->panel_open()) state.open = false;   // one of its rows opened the panel
     }
+#ifdef _WIN32
     const char* audio_modes[] = {"Auto: Windows shared (recommended)", "Low latency: Windows shared", "WASAPI exclusive", "ASIO\xC2\xAE (audio interface)", "Compatibility: classic Windows output"};
+    constexpr int audio_mode_count = 5;
+#else
+    const char* audio_modes[] = {"Auto (recommended)", "Low latency"};
+    constexpr int audio_mode_count = 2;
+#endif
     static const int mode_at_start = options.audio_mode;
-    if (settings_combo("Audio mode", &options.audio_mode, audio_modes, 5)) {
+#ifdef _WIN32
+    if (settings_combo("Audio mode", &options.audio_mode, audio_modes, audio_mode_count)) {
+#else
+    int linux_audio_mode = options.audio_mode == 1 ? 1 : 0;
+    if (settings_combo("Audio mode", &linux_audio_mode, audio_modes, audio_mode_count)) {
+      options.audio_mode = linux_audio_mode;
+#endif
       if (options.audio_mode == 1) options.audio_buffer_ms = 30;
       host::audio_set_buffering(options.audio_mode, options.audio_buffer_ms);
       changed = true;
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("Auto and Low latency share the Windows output with other apps.\nAuto adjusts buffering and remembers it per device; Low latency keeps your selected software buffer fixed.\nWASAPI exclusive takes over the Windows output while the game runs.\nASIO uses an installed interface driver and its outputs 1 and 2; if it cannot start, Auto is used.\nThe fastest stable choice depends on the device and driver."));
+    if (ImGui::IsItemHovered()) {
+#ifdef _WIN32
+      ImGui::SetTooltip("%s", settings_lang::text("Auto and Low latency share the Windows output with other apps.\nAuto adjusts buffering and remembers it per device; Low latency keeps your selected software buffer fixed.\nWASAPI exclusive takes over the Windows output while the game runs.\nASIO uses an installed interface driver and its outputs 1 and 2; if it cannot start, Auto is used.\nThe fastest stable choice depends on the device and driver."));
+#else
+      ImGui::SetTooltip("%s", settings_lang::text("Both modes share the desktop audio output with other apps through SDL.\nAuto uses a safe 40 ms buffer; Low latency keeps your selected software buffer fixed.\nThe fastest stable choice depends on the audio server and device."));
+#endif
+    }
     if (options.audio_mode != mode_at_start) { ImGui::TextDisabled("%s", settings_lang::text("Applies after restart.")); restart_now_button("audio_mode"); }
+#ifdef _WIN32
     if (options.audio_mode == 4)
       ImGui::TextWrapped("%s", settings_lang::text("Compatibility uses the classic Windows output on the default device. Try it when a headset plays nothing."));
     if (options.audio_mode == 2 || options.audio_mode == 3)
@@ -10243,12 +10374,19 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       }
       ImGui::TextDisabled("%s", settings_lang::text("ASIO uses driver outputs 1 and 2."));
     }
+#endif
     if (options.audio_mode == 1) {
       if (settings_slider("Audio buffer", &options.audio_buffer_ms, 5, 120, "%d ms")) {
         host::audio_set_buffering(options.audio_mode, options.audio_buffer_ms);
         changed = true;
       }
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("Less buffering reduces delay; too little can cause gaps. This controls the software buffer. Windows and the audio device add their own delay."));
+      if (ImGui::IsItemHovered()) {
+#ifdef _WIN32
+        ImGui::SetTooltip("%s", settings_lang::text("Less buffering reduces delay; too little can cause gaps. This controls the software buffer. Windows and the audio device add their own delay."));
+#else
+        ImGui::SetTooltip("%s", settings_lang::text("Less buffering reduces delay; too little can cause gaps. This controls the software buffer. SDL, the audio server and the device add their own delay."));
+#endif
+      }
     }
     if (kShowFasterSoundEffects) {
       // Faster sound effects: Source Port only (the Static Recomp's sound code is the console's). The
@@ -10271,25 +10409,36 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                           "plays as before. Only you hear the difference; online and in replays too. Source Port only."));
     }
     {
-      // Output device picker: the Windows default, or one named device (virtual cables, interfaces).
+      // Output device picker: the system default, or one named device (virtual cables, interfaces).
       static std::vector<host::AudioDevice> devices;
       static bool listed = false;
       if (!listed) { devices = host::audio_list_devices(); listed = true; }
       static const std::string device_at_start = options.audio_device;
-      std::string current = "Windows default";
+#ifdef _WIN32
+      const char* default_device = "Windows default";
+#else
+      const char* default_device = "System default";
+#endif
+      std::string current = default_device;
       for (const auto& d : devices) if (d.id == options.audio_device) current = d.name;
       ImGui::BeginDisabled(options.audio_mode == 3);
       if (settings_begin_combo("Output device", current.c_str())) {
-        if (settings_widgets::Selectable("Windows default", options.audio_device.empty())) { options.audio_device.clear(); changed = true; }
+        if (settings_widgets::Selectable(default_device, options.audio_device.empty())) { options.audio_device.clear(); changed = true; }
         for (const auto& d : devices)
           if (settings_widgets::Selectable(d.name.c_str(), d.id == options.audio_device)) { options.audio_device = d.id; changed = true; }
         settings_end_combo();
       }
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+#ifdef _WIN32
         ImGui::SetTooltip("%s", settings_lang::text("Used by Windows shared and WASAPI exclusive modes, and by Auto if ASIO cannot start."));
+#else
+        ImGui::SetTooltip("%s", settings_lang::text("Used by Auto and Low latency. SDL passes the choice to the desktop audio system."));
+#endif
+      }
       ImGui::EndDisabled();
       if (options.audio_device != device_at_start) { ImGui::TextDisabled("%s", settings_lang::text("Applies after restart.")); restart_now_button("audio_device"); }
     }
+#ifdef _WIN32
     host::AsioStatus asio;
     if (host::audio_running() && host::audio_asio_info(&asio)) {
       const double rate = asio.sample_rate ? (double)asio.sample_rate : 48000.0;
@@ -10298,18 +10447,24 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       uint64_t held_ms = 0;
       const auto gaps = host::audio_underruns(&held_ms);
       ImGui::TextDisabled(settings_lang::text("Output gaps this session: %llu (%llu ms)"), (unsigned long long)gaps, (unsigned long long)held_ms);
-    } else if (host::audio_running()) {
+    } else
+#endif
+    if (host::audio_running()) {
+#ifdef _WIN32
       if (options.audio_mode == 3)
         ImGui::TextDisabled("%s", settings_lang::text("ASIO could not start; using Windows shared Auto."));
+#endif
       if (host::audio_device_queue_ms() == 0) {
+#ifdef _WIN32
+        const float period_ms = host::audio_engine_period_us() / 1000.0f;
         // Shared mode: one queue from the game's sound to the Windows mixer.
         ImGui::TextDisabled(settings_lang::text("Output latency: %u ms, game to Windows mixer"), host::audio_target_ms());
         // Auto and Low latency ask Windows for the output's shortest period, so this is the driver's own
         // minimum: the part of the delay the game cannot shorten on this output in shared mode.
-        const float period_ms = host::audio_engine_period_us() / 1000.0f;
         ImGui::TextDisabled(settings_lang::text("Windows audio period: %.1f ms, the shortest this output's driver allows"), period_ms);
         if (period_ms > 5.0f)
           ImGui::TextDisabled("%s", settings_lang::text("Many onboard outputs allow 2.7 ms; with an audio interface, Exclusive can be shorter."));
+#endif
       } else {
         ImGui::TextDisabled(settings_lang::text("Output latency: %u ms buffer + %u ms device%s"),
                             host::audio_target_ms(), host::audio_device_queue_ms(), host::audio_exclusive() ? settings_lang::text(" (exclusive)") : "");
@@ -11930,10 +12085,16 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       for (int port = 0; port < 4; ++port) shield_row(ports[port], &options.shield_color[port], port);
       ImGui::Separator();
       shield_row("Online (you)", &options.shield_color_online, 0);
+#ifdef _WIN32
       settings_hint("Your shield and KO blast colours, in every match, team matches included. Online, \"Online (you)\" is"
                     " yours (left empty, your P1 colour): everyone on Melee Unlocked sees it, Slippi Dolphin players see the"
                     " port colour. Players who never chose one show the usual port or team colour. On the Static Recomp,"
                     " team matches keep team colours.");
+#else
+      settings_hint("Your shield and KO blast colours, in every match, team matches included. Online, \"Online (you)\" is"
+                    " yours (left empty, your P1 colour): everyone on Melee Unlocked sees it, Slippi Dolphin players see the"
+                    " port colour. Players who never chose one show the usual port or team colour.");
+#endif
       ImGui::Unindent(8.0f);
     }
     // Input delay, Online and Discord sit here, right below the game's own switches (owner, 0.9.201);
@@ -12095,7 +12256,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           static const char* const langs[] = {"Off", "English", "Spanish", "Automatic (this PC's language)"};
           ImGui::SetNextItemWidth(220.0f);
           chat_changed |= settings_combo("Translate chat (Perfect Pivot)", &cs.translate, langs, 4);
-          if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("Other players' Spanish or English lines show in the language picked here.\nAutomatic: this PC's language (Spanish Windows: Spanish, else English); the launcher's Mods page sets it too.\nTranslated offline on this PC by Perfect Pivot (Firefox's translation engine): nothing is sent anywhere."));
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("Other players' Spanish or English lines show in the language picked here.\nAutomatic: this PC's language (a Spanish system language picks Spanish, else English); the launcher's Mods page sets it too.\nTranslated offline on this PC by Perfect Pivot (Firefox's translation engine): nothing is sent anywhere."));
         }
         {   // The online HUD (owner 12-04, required): Hide all, else each piece; everything shown by default.
           chat_changed |= settings_toggle("Hide all online HUD", &cs.hud_hide_all);
@@ -12517,9 +12678,14 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("%s", settings_lang::text("CPUs play with the 20XX Hack Pack's AI. Offline matches only, never online."));
 #else
-    if (ImGui::IsItemHovered())
+    if (ImGui::IsItemHovered()) {
+#ifdef _WIN32
       ImGui::SetTooltip("%s", settings_lang::text("CPUs play with the 20XX Hack Pack's AI. Offline matches only, never online or in replays.\n"
                         "Static Recomp: needs the 20XX Hack Pack disc under Mods (the Source Port has its own version)."));
+#else
+      ImGui::SetTooltip("%s", settings_lang::text("CPUs play with the 20XX Hack Pack's AI. Offline matches only, never online or in replays."));
+#endif
+    }
 #endif
     if (!options.native_source && !host::hackpack_ai::status().blob_ok)
       ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.40f, 1.0f), "%s", settings_lang::text("Install the 20XX Hack Pack under Mods"));
@@ -12809,9 +12975,14 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           host::g_community_codes.store(options.community_codes, std::memory_order_relaxed);
           changed = true;
         }
-        if (ImGui::IsItemHovered())
+        if (ImGui::IsItemHovered()) {
+#ifdef _WIN32
           ImGui::SetTooltip(settings_lang::text("%s\nOffline only: off in online matches. Source Port (on the Static Recomp, add the\n"
                             "Gecko code itself)."), settings_lang::text(c.tip));
+#else
+          ImGui::SetTooltip(settings_lang::text("%s\nOffline only: off in online matches."), settings_lang::text(c.tip));
+#endif
+        }
       }
     }
     settings_section("Help");
@@ -13490,12 +13661,20 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         // XInput pads (a Frame1 or another box in XInput mode, owner 12-11): a direction reported reversed is turned
         // round here, as Box layouts does for DInput. Watch the stick in the controller test while pressing it.
         if (tab_kind == host::CaptureDevice::HidPad && settings_widgets::CollapsingHeader("Box layouts")) {
+#ifdef _WIN32
           if (settings_widgets::Button("B0XX (vJoy / b0xx-ahk)")) { host::g_hid_bindings[tab_index] = host::vjoy_b0xx_bindings(); changed = true; }
+#else
+          if (settings_widgets::Button("B0XX (legacy layout)")) { host::g_hid_bindings[tab_index] = host::vjoy_b0xx_bindings(); changed = true; }
+#endif
           ImGui::SameLine();
           if (settings_widgets::Button("B0XX-layout box (HayBox)")) { host::g_hid_bindings[tab_index] = host::haybox_dinput_bindings(); changed = true; }
           ImGui::SameLine();
           if (settings_widgets::Button("Generic")) { host::g_hid_bindings[tab_index] = host::default_hid_bindings()[0]; changed = true; }
+#ifdef _WIN32
           settings_hint("vJoy and HayBox boxes in DInput mode get their layout automatically.");
+#else
+          settings_hint("HayBox and Frame1 boxes in DInput firmware mode get their layout automatically.");
+#endif
           // Sticks have no binding (they read the pad's own axes); a reversed one is turned round by the Flip row at the top.
           // Which axis is which, chosen by moving it: a pad's own description does not say which axis is the
           // C-stick and which a trigger, and a trigger on an axis nothing read could not be used at all.
@@ -13739,11 +13918,21 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     // ---- Advanced: developer readouts, apart from the player HUD above ----
     if (settings_advanced_group(1, &changed)) {
       changed |= settings_toggle("Render latency (under the FPS)", &options.reflex_stats);
-      if (ImGui::IsItemHovered())
+      if (ImGui::IsItemHovered()) {
+#ifdef _WIN32
         ImGui::SetTooltip("%s", settings_lang::text("Shows the measured render latency under the FPS counter. Works whether or\n"
                           "not NVIDIA Reflex Low Latency (Video tab) is On, so Off has a number too.\n"
                           "Direct3D 12, and Vulkan on an NVIDIA card (its driver's frame report).\n"
                           "The full breakdown by stage is on the performance graph."));
+#else
+        ImGui::SetTooltip("%s", settings_lang::text("Shows the measured render latency under the FPS counter. Vulkan on an NVIDIA\n"
+                          "card uses the driver's frame report; OpenGL has no measurement.\n"
+                          "The full breakdown by stage is on the performance graph."));
+#endif
+      }
+#ifndef _WIN32
+      if (!state.running_vulkan) settings_hint("OpenGL does not report render latency; it runs when the Vulkan backend is used.");
+#endif
 #ifndef MELEE_NO_SLIPPI   // as for the Lab view switch above
       if (kLabViewAvailable) {
         // Only with the Lab view on, and only on the engine that has it.
@@ -13823,10 +14012,19 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     settings_hint("Always on, as in Slippi: the General Codes (UCF 0.84 and the rest) and Lagless FoD.");
     ImGui::Separator();
     ImGui::TextUnformatted(settings_lang::text("Your codes"));
-    if (ImGui::IsItemHovered())
+    if (ImGui::IsItemHovered()) {
+#ifdef _WIN32
       ImGui::SetTooltip(settings_lang::text("From:\n%s\nOther codes are PowerPC and run on the Static Recomp engine."), settings_lang::text(user_gecko::path().c_str()));
+#else
+      ImGui::SetTooltip(settings_lang::text("From:\n%s\nCompatible game-variable codes and native equivalents run here. Other PowerPC codes cannot run in the Linux build."), settings_lang::text(user_gecko::path().c_str()));
+#endif
+    }
     if (user_gecko::codes().empty()) {
+#ifdef _WIN32
       settings_hint("None yet. Use \"+ Add Gecko code\" below and paste a code. Codes you add on the Static Recomp engine are listed here too.");
+#else
+      settings_hint("None yet. Use \"+ Add Gecko code\" below and paste a code.");
+#endif
     } else {
       // The rule for settings one engine runs: each code keeps its switch (its Static Recomp
       // setting), greyed here, and hovering it says why.
@@ -13856,12 +14054,21 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", settings_lang::text("Runs natively: while it is on, attack hitboxes show as with VIDEO > Arcade look.\n"
                               "Offline matches and replays only."));
-        } else if (built_in)
+        } else if (built_in) {
+#ifdef _WIN32
           engine_only_reason("Built into the Source Port: \"%s\" is the switch that applies here.\n"
                              "This one is your setting for the Static Recomp.", built_in);
-        else if (!runs_here) {
+#else
+          engine_only_reason("Built into the Source Port: \"%s\" is the switch that applies here.", built_in);
+#endif
+        } else if (!runs_here) {
+#ifdef _WIN32
           engine_only_reason("Cannot run on the Source Port: this code %s.\n"
                              "It keeps its setting for the Static Recomp.", c.reason.c_str());
+#else
+          engine_only_reason("Cannot run in the Linux build: this code %s.", c.reason.c_str());
+#endif
+#ifdef _WIN32
           // The way to play with it: the Static Recomp runs every Gecko code. One click turns the code
           // on, picks that engine in the launcher and starts the game again on it.
           if (!g_settings_standalone && host::engine_switch_available()) {
@@ -13878,6 +14085,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                                 "every Gecko code. The launcher keeps that engine for your next Play; pick the\n"
                                 "Source Port there to come back."));
           }
+#endif
         }
         else if (ImGui::IsItemHovered())
           ImGui::SetTooltip(settings_lang::text("%s\nNever applied online or in replays."),

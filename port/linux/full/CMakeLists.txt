@@ -167,6 +167,24 @@ target_link_libraries(linux_dxc_spirv_test PRIVATE ${CMAKE_DL_LIBS})
 add_test(NAME linux_dxc_spirv COMMAND linux_dxc_spirv_test)
 set_tests_properties(linux_dxc_spirv PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=${PORT}/third_party/dxc/linux")
 
+add_executable(linux_vcdiff_test "${PORT}/tests/vcdiff_test.cpp" "${PORT}/runtime/host/vcdiff.cpp"
+  "${PORT}/third_party/lzma/LzmaDec.c" "${PORT}/third_party/lzma/Lzma2Dec.c")
+target_include_directories(linux_vcdiff_test PRIVATE "${PORT}/runtime/host" "${PORT}/third_party")
+target_compile_features(linux_vcdiff_test PRIVATE cxx_std_17)
+add_test(NAME linux_vcdiff COMMAND linux_vcdiff_test "${PORT}/tests/data/vcdiff")
+# The cosmetic catalog and its one-click mod-look install against the compat layer: zip imports,
+# the VCDIFF patching and the download/unpack pipeline are all in process on Linux, and this target
+# is where a regression in any of them is caught. Its diagnostic modes (--install-official,
+# --build-looks) run the real flows end to end by hand.
+add_executable(linux_cosmetic_mods_test "${PORT}/tests/cosmetic_mods_test.cpp" "${PORT}/runtime/host/cosmetic_mods.cpp"
+  "${PORT}/runtime/host/updater.cpp" "${PORT}/runtime/host/vcdiff.cpp" "${COMPAT}/compat.cpp" "${COMPAT}/winhttp_ws.cpp"
+  "${PORT}/third_party/lzma/LzmaDec.c" "${PORT}/third_party/lzma/Lzma2Dec.c")
+target_include_directories(linux_cosmetic_mods_test PRIVATE "${PORT}/runtime/host" "${PORT}/runtime/ppc" "${PORT}/runtime/hle"
+  "${PORT}/runtime/gx" "${PORT}/third_party" "${COMPAT}")
+target_compile_features(linux_cosmetic_mods_test PRIVATE cxx_std_17)
+target_link_libraries(linux_cosmetic_mods_test PRIVATE SDL2::SDL2 CURL::libcurl OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
+add_test(NAME linux_cosmetic_mods COMMAND linux_cosmetic_mods_test)
+
 add_executable(linux_ws_frame_test "${COMPAT}/tests/ws_frame_test.cpp")
 target_compile_features(linux_ws_frame_test PRIVATE cxx_std_17)
 target_link_libraries(linux_ws_frame_test PRIVATE OpenSSL::Crypto)
@@ -180,6 +198,18 @@ add_executable(linux_pc_settings_lang_test "${PORT}/tests/pc_settings_lang_test.
 target_include_directories(linux_pc_settings_lang_test PRIVATE "${PORT}/runtime/gx")
 target_compile_features(linux_pc_settings_lang_test PRIVATE cxx_std_17)
 add_test(NAME linux_pc_settings_lang COMMAND linux_pc_settings_lang_test "${PROJECT_SOURCE_DIR}/lang/pc-settings")
+
+add_test(NAME port_linux_input_wiring COMMAND "${Python3_EXECUTABLE}" -B "${PORT}/tests/linux_input_wiring_test.py")
+add_test(NAME port_linux_window_wiring COMMAND "${Python3_EXECUTABLE}" -B "${PORT}/tests/linux_window_wiring_test.py")
+add_test(NAME port_linux_settings_truthfulness COMMAND "${Python3_EXECUTABLE}" -B "${PORT}/tests/linux_settings_truthfulness_test.py")
+add_test(NAME port_linux_launcher_wiring COMMAND "${Python3_EXECUTABLE}" -B "${PORT}/tests/linux_launcher_wiring_test.py")
+add_test(NAME port_linux_vulkan_recovery COMMAND "${Python3_EXECUTABLE}" -B "${PORT}/tests/linux_vulkan_recovery_test.py")
+add_test(NAME port_prewarm_only_wiring COMMAND "${Python3_EXECUTABLE}" -B "${PORT}/tests/prewarm_only_wiring_test.py")
+add_executable(linux_launcher_crash_zip_test "${PORT}/tests/launcher_crash_zip_test.cpp")
+target_include_directories(linux_launcher_crash_zip_test PRIVATE "${PORT}/app")
+target_compile_features(linux_launcher_crash_zip_test PRIVATE cxx_std_17)
+target_compile_definitions(linux_launcher_crash_zip_test PRIVATE PRIVACY_VECTORS="${PROJECT_SOURCE_DIR}/tools/crash_relay/test/privacy_vectors.json")
+add_test(NAME linux_launcher_crash_zip COMMAND linux_launcher_crash_zip_test)
 
 add_library(full_mu_net STATIC "${PORT}/runtime/mu_net/session_types.cpp" "${PORT}/runtime/mu_net/peer_identity.cpp"
   "${PORT}/runtime/mu_net/session_security.cpp" "${PORT}/runtime/mu_net/input_transport.cpp" "${PORT}/runtime/mu_net/peer_connector.cpp"

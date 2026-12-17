@@ -2,7 +2,9 @@
 add_executable(port_yougame_sysgen_test
   "${PROJECT_SOURCE_DIR}/port/tests/yougame_sysgen_test.cpp"
   "${PROJECT_SOURCE_DIR}/port/runtime/host/sysgen.cpp"
-  "${PROJECT_SOURCE_DIR}/port/runtime/host/vcdiff.cpp")
+  "${PROJECT_SOURCE_DIR}/port/runtime/host/vcdiff.cpp"
+  "${PROJECT_SOURCE_DIR}/port/third_party/lzma/LzmaDec.c"
+  "${PROJECT_SOURCE_DIR}/port/third_party/lzma/Lzma2Dec.c")
 target_include_directories(port_yougame_sysgen_test PRIVATE
   "${PROJECT_SOURCE_DIR}/port/runtime/host" "${PROJECT_SOURCE_DIR}/port/third_party")
 target_compile_features(port_yougame_sysgen_test PRIVATE cxx_std_17)

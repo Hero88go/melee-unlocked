@@ -165,8 +165,10 @@ for one session while preserving the engine's native mod support and saved mod c
 
 Download `MeleeUnlocked-<version>-win64.zip` from [Releases](https://github.com/hero88go/melee-unlocked/releases)
 and extract it anywhere. On Linux, download `MeleeUnlocked-<version>-linux-x86_64.tar.gz`, extract it
-and run `./MeleeUnlocked` (its README covers GameCube adapter setup). Or take the single-file
-`MeleeUnlocked-<version>-x86_64.AppImage` instead (see [Linux AppImage](#linux-appimage)). Mac is experimental: build it
+and run `./MeleeUnlocked` (its README covers GameCube adapter setup). The tar.gz is the supported Linux
+release download. Some releases may also carry an experimental single-file
+`MeleeUnlocked-<version>-x86_64.AppImage` (see [Linux AppImage](#linux-appimage)); when one is not listed,
+use the tar.gz. Mac is experimental: build it
 from source with `port/mac/build_full.py`. The RTX Pack (NVIDIA RTX and RTX Remix) downloads from
 Video > Ray tracing in the game. Then pick one of two ways to run it. **The launcher is optional**;
 the game does not depend on it, and the manual way is complete on its own.
@@ -186,15 +188,20 @@ port. It uses Windows Raw Input directly; DS4Windows is not required.
 
 ### Linux AppImage
 
-One file, nothing to extract: `chmod +x MeleeUnlocked-<version>-x86_64.AppImage`, then run it (or double-click
+The AppImage is experimental and is not attached to every release. If the release page does not list
+`MeleeUnlocked-<version>-x86_64.AppImage`, use the tar.gz above; both install the same launcher and game.
+
+When an AppImage is listed, it is one file with nothing to extract:
+`chmod +x MeleeUnlocked-<version>-x86_64.AppImage`, then run it (or double-click
 it; on Steam Deck, add it to Steam as a non-Steam game and use Game Mode). The game keeps its settings, saves and
 replays beside itself, so on its first start the AppImage copies the game into `~/.local/share/MeleeUnlocked`
 (`MELEE_UNLOCKED_HOME` picks another folder) and runs it from there. A newer AppImage refreshes that copy; the
 launcher's own updates work as usual, and an older AppImage never replaces a newer copy. Your files there are
 never touched.
 
-- GameCube adapter, box controllers, PlayStation and Switch Pro pads need permission once:
-  `./MeleeUnlocked-<version>-x86_64.AppImage --install-udev-rules` (asks for your password), then reconnect them.
+- GameCube adapters, PlayStation and Switch-family controllers, and common Arduino/RP2040 box controllers
+  (HayBox, pico-rectangle/Frame1, GP2040-CE) need permission once: `./MeleeUnlocked-<version>-x86_64.AppImage --install-udev-rules`
+  (asks for your password), then reconnect them. Xbox-style and most other pads work without it.
 - `--data-folder` prints where the game lives; any other arguments (`--play`, `--update` ...) go to the launcher.
 - Without FUSE (some containers and minimal installs), run it with `--appimage-extract-and-run`.
 

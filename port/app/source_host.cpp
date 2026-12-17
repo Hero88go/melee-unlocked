@@ -4021,10 +4021,7 @@ void h_pad_read(MuPadStatus out[4]) {
     static const int test_install = [] { const char* v = host::test_env::getenv("MELEE_TEST_INSTALL_LOOK"); return v && *v ? std::atoi(v) : -1; }();
     static int frames = 0;
     if (test_install >= 0 && !yougame::active() && ++frames == 120) {   // never a download in the YouGame app
-      wchar_t exe[MAX_PATH] = {};
-      std::string tool;
-      if (GetModuleFileNameW(nullptr, exe, MAX_PATH)) tool = (std::filesystem::path(exe).parent_path() / L"tools" / L"xdelta3.exe").u8string();
-      host::cosmetics::install_official_look(test_install, host::options.iso, tool, source_port::mods::mods_folder().u8string());
+      host::cosmetics::install_official_look(test_install, host::options.iso, source_port::mods::mods_folder().u8string());
     }
   }
   if (host::audio_tracing()) {

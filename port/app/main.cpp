@@ -1694,8 +1694,13 @@ int main(int argc, char** argv) { return guarded_main(argc, argv); }
 
 // Resolve the window API; graphics-only runs never read or change crashed-start recovery.
 static void prepare_render_backend(gx::RenderOptions& gfx) {
+#ifdef __linux__
+  constexpr const char* fallback_renderer = "OpenGL";
+#else
+  constexpr const char* fallback_renderer = "the default renderer";
+#endif
   if (gfx.api == gx::RenderApi::Vulkan && !gx::vulkan_available()) {
-    host::log("vulkan: not usable on this system; starting on the default renderer");
+    host::log("vulkan: not usable on this system; starting on %s", fallback_renderer);
     gfx.api = gx::RenderApi::D3D12;
   }
   // A Linux driver fault cannot be caught by the renderer. Recover on the next launch instead of
@@ -1706,10 +1711,13 @@ static void prepare_render_backend(gx::RenderOptions& gfx) {
   constexpr int vulkan_failure_limit = 2;
 #endif
   gx::vulkan_set_shader_cache(gfx.shader_cache);   // the start marker lives in the cache folder
-  if (!gfx.prewarm_only && gfx.api == gx::RenderApi::Vulkan && gx::vulkan_failed_starts() >= vulkan_failure_limit) {
-    host::log("vulkan: the last %d starts did not finish; starting on the default renderer (pick Vulkan in the settings to try it again)",
-              gx::vulkan_failed_starts());
-    gfx.api = gx::RenderApi::D3D12;
+  if (!gfx.prewarm_only && gfx.api == gx::RenderApi::Vulkan) {
+    const int failed_starts = gx::vulkan_failed_starts();
+    if (failed_starts >= vulkan_failure_limit) {
+      host::log("vulkan: the last %d start%s did not finish; starting on %s (pick Vulkan in the settings to try it again)",
+                failed_starts, failed_starts == 1 ? "" : "s", fallback_renderer);
+      gfx.api = gx::RenderApi::D3D12;
+    }
   }
   host::window_prefer_vulkan(gfx.api == gx::RenderApi::Vulkan);
 }
@@ -2600,15 +2608,10 @@ static int melee_main(int argc, char** argv) {
   // Cosmetic catalog/profile storage follows --settings-path just like controller and video
   // settings. Configure it for normal, standalone-settings, and automated diagnostic launches.
   host::cosmetics::configure(gfx.settings_path);
-  // In the YouGame app nothing is downloaded or run beside a verified build: only the patch tool it ships.
-  host::cosmetics::set_tool_recovery(!yougame::active());
   // Tests: MELEE_BUILD_LOOKS=<patch folder> builds the exact looks' packs from --iso and exits (0 ready, 1 not).
   if (const char* looks = std::getenv("MELEE_BUILD_LOOKS"); looks && *looks) {
     std::string message;
-    wchar_t exe[MAX_PATH] = {};
-    GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    const std::string tool = (std::filesystem::path(exe).parent_path() / L"tools" / L"xdelta3.exe").u8string();
-    bool ok = host::cosmetics::build_look_packs(looks, o.iso, tool, &message);
+    bool ok = host::cosmetics::build_look_packs(looks, o.iso, &message);
     if (ok && host::disc_open(o.iso)) host::cosmetics::scan_look_packs();   // the test checks the packs too
     std::printf("looks: %s\n", message.c_str());
     return ok ? 0 : 1;
@@ -3034,7 +3037,11 @@ static int melee_main(int argc, char** argv) {
   arm_test_crash(automated);   // no-op unless MELEE_TEST_CRASH is set on a hidden run
   // The settings that decide how a match feels, in one line, so a report on stutter or lag says them.
   {
+#ifdef __linux__
+    const char* saved_backend = gfx.api == gx::RenderApi::Vulkan ? "Vulkan" : "OpenGL";
+#else
     const char* saved_backend = gfx.api == gx::RenderApi::D3D11 ? "D3D11" : gfx.api == gx::RenderApi::Vulkan ? "Vulkan" : "D3D12";
+#endif
     const auto backend_label = app::settings_backend_label(saved_backend,
         backend ? gx::started_render_backend() : "none (headless)");
     static const char* const subframes[] = {"off", "extrapolate", "interpolate", "authored", "authored + interpolate"};
