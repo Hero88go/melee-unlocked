@@ -312,7 +312,7 @@ void prepare_frame_data(const uint8_t* payload, std::vector<uint8_t>& q) {
     fully = f->inputsFullyFetched && finalized;
   }
   bool ready = found && (complete || fully);
-  if (!ready) { q.push_back(complete ? FRAME_RESP_TERMINATE : FRAME_RESP_WAIT); if (complete) host::log("playback: game terminates on frame %d", frame); return; }
+  if (!ready) { q.push_back(complete ? FRAME_RESP_TERMINATE : FRAME_RESP_WAIT); if (complete) { host::log("playback: game terminates on frame %d", frame); replay_control::replay_ran_out(); } return; }
   // The viewer's controls, before the frame is handed to the game: this is where a pause holds,
   // where slow motion and fast forward are paced, and where a jump back ends this pass of the match.
   {

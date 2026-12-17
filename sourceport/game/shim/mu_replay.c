@@ -468,6 +468,16 @@ void mu_replay_scene_think(int match_result)
 /* RestoreLRAStart (8016d304): nonzero when the fetch said the game ended here (LRA-Start). */
 int mu_replay_terminated(void)
 {
+    /* --replay-after-end, MELEE_REPLAY_PLAY_ENDING=1 (the host sets it when the replay was ended by the game, not
+     * by LRA-Start): the match is left running past the replay's last frame, as Slippi Playback does when its
+     * recorder asks for the ending: the last KO finishes and the game calls GAME! by itself, with no input. */
+    {
+        char* getenv(const char* name);
+        const char* v = getenv("MELEE_REPLAY_PLAY_ENDING");
+        if (v != NULL && v[0] == '1') {
+            return 0;
+        }
+    }
     return mu_replay_on() && mu_replay_abi_last_result() == REPLAY_TERMINATE;
 }
 

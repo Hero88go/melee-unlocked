@@ -31,6 +31,7 @@
 #include "ram_translator.h"
 #include "gecko_data.h"
 #include "render_observer.h"
+#include "render_out.h"     // --render-out: the clip gate the renderer and the audio dump read
 #ifdef MELEE_NO_SLIPPI
 #include "netplay_state.h"   // the same names, answered from the neutral netplay state
 #include "source_p2p.h"      // --p2p-*: a peer-to-peer match from the command line
@@ -783,7 +784,8 @@ static void usage() {
               "                               5 save timeout, 6 unsupported backend, 64 usage\n"
               "           [--sys-dir folder] [--user-dir folder] [--sysgen-data-dir writable-data-folder]\n"
               "           [--settings-path file --load-settings --import-cosmetic file|--scan-disc-skins mod.iso|--select-cosmetic id|--deselect-cosmetic slot|--enable-project-effects|--restore-vanilla-cosmetics|--cosmetic-status]\n"
-              "           [--capture out.ppm --capture-frame N] [--trace-calls] [--quiet]\n");
+              "           [--capture out.ppm --capture-frame N] [--trace-calls] [--quiet]\n"
+              "           [--render-out file|pipe --render-size WxH --render-format yuv420p|bgra] [--replay-start N] [--replay-end N] [--replay-after-end N]\n");
 #undef USAGE_EXE
 #ifdef MELEE_NO_SLIPPI
   std::printf("           [--lobby-status-file path] [--card-self-test <new scratch directory>]\n"
@@ -2280,6 +2282,13 @@ static int melee_main(int argc, char** argv) {
     else if (a == "--flicker-scan") gfx.flicker_scan = true;
     else if (a == "--pin-phase") gfx.pin_phase = std::atof(next());
     else if (a == "--capture") gfx.capture_path = next();
+    // Render to a file (gx/render_out.h): every replay frame of the clip as raw yuv420p or BGRA, no window swap.
+    else if (a == "--render-out") { gfx.render_out = next(); gfx.vsync = false; gx::render_out::enabled.store(true); }
+    else if (a == "--render-size") { if (std::sscanf(next(), "%dx%d", &gfx.render_w, &gfx.render_h) != 2 || gfx.render_w < 16 || gfx.render_h < 16) { usage(); return 2; } }
+    else if (a == "--render-format") { const std::string v = next(); if (v != "yuv420p" && v != "bgra") { usage(); return 2; } gfx.render_yuv = v == "yuv420p"; }
+    else if (a == "--replay-after-end") { gx::render_out::tail_frames.store(std::max(0, std::atoi(next()))); gx::render_out::enabled.store(true); }
+    else if (a == "--replay-start") replay_control::set_clip_start((int32_t)std::strtol(next(), nullptr, 10));
+    else if (a == "--replay-end") replay_control::set_clip_end((int32_t)std::strtol(next(), nullptr, 10));
     else if (a == "--capture-frame") gfx.capture_frame = (uint32_t)std::strtoul(next(), nullptr, 0);
     else if (a == "--capture-every") gfx.capture_every = (uint32_t)std::strtoul(next(), nullptr, 0);
     else if (a == "--capture-burst") gfx.capture_burst = (uint32_t)std::strtoul(next(), nullptr, 0);
@@ -3030,7 +3039,7 @@ static int melee_main(int argc, char** argv) {
   // Hidden runs are test automation (players never start hidden): they use the player's Auto memory
   // but never save to it, so a loaded test machine cannot raise the player's buffer.
   host::audio_set_remember(!hidden);
-  host::audio_open(o.volume, o.audio_dump.c_str(), !headless);
+  host::audio_open(o.volume, o.audio_dump.c_str(), !headless && gfx.render_out.empty());   // a render to a file plays nothing
   arm_test_crash(automated);   // no-op unless MELEE_TEST_CRASH is set on a hidden run
   // The settings that decide how a match feels, in one line, so a report on stutter or lag says them.
   {

@@ -2,6 +2,7 @@
 // The generated GX shaders remain the authoritative TEV/lighting implementation:
 // glslang and SPIRV-Cross translate them to GLSL, with persistent caching.
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "render_out.h"   // --render-out: every replay frame of the clip to a file
 #include "test_env.h"
 #include "renderer_gl.h"
 #include "../runtime/hle/yougame_parity.h"
@@ -351,6 +352,11 @@ void main() {
     return {"opengl", recipes_.size(), programs_loaded_.load(), programs_linked_.load()};
   }
   ~Renderer() override {
+    if (out_thread_.joinable()) {
+      { std::lock_guard<std::mutex> lock(out_mutex_); out_stop_ = true; }
+      out_cv_.notify_all(); out_thread_.join();
+      gx::render_out::drain.store(nullptr); render_instance_ = nullptr;
+    }
 #ifdef YOUGAME_AGENT_TEST_HOOK
     yougame::agent_present::recorder().stop(); // Drain evidence before the host's exit path.
 #endif
@@ -403,7 +409,12 @@ void main() {
   }
   void set_skip_present(bool skip) override { skip_ = skip; }
   void submit_frame(const gx::Frame& frame) override { submit_frame(frame, nullptr); }
-  void set_hooks(Hooks hooks) { hooks_ = std::move(hooks); }
+  void set_hooks(Hooks hooks) {
+    hooks_ = std::move(hooks);
+    // A render to a file (gx/render_out.h) is not played live: a draw waits for its shader instead of
+    // being left out of the first frames that need it (a KO's blast was missing from a first render).
+    if (hooks_.options && !hooks_.options->render_out.empty()) wait_for_shaders_ = true;
+  }
   const gx::RenderOptions* presentation_options() const override { return hooks_.options; }
   void submit_frame(const gx::Frame& frame, const gx::DrawMatrices* overrides) override {
 #ifdef MELEE_LINUX_X11_EMBED
@@ -1037,7 +1048,7 @@ void main() {
       {
         std::lock_guard<std::mutex> lock(translate_mutex_);
         failed_before = translate_failed_.count(key) != 0;
-        if (!prewarming_ && !failed_before) {
+        if (!prewarming_ && !failed_before && !wait_for_shaders_) {
           if (translate_pending_.insert(key).second) {
             translate_jobs_.push_back({key, stage, std::move(source), prefix, output});
             translate_cv_.notify_one();
@@ -1437,6 +1448,9 @@ void main() {
 #endif
     SDL_GL_GetDrawableSize(window_, &w, &h);
     if (w <= 0 || h <= 0) return;
+    // --render-out: the picture is drawn into a texture of the asked size and written from there;
+    // the window is not drawn to and no swap is waited on.
+    const bool rendering = test_fill < 0 && render_target(&w, &h);
 #ifdef __APPLE__
     // A new window size (full screen, a drag): update the GL surface to it (port/mac/mac_gl.mm).
     if (w != drawable_w_ || h != drawable_h_) {
@@ -1464,7 +1478,7 @@ void main() {
 #endif
     have_last_ = true;
     glDisable(GL_SCISSOR_TEST); glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, out_fbo_);
     const float fill = test_fill > 0 ? 1.0f : 0.0f; glClearColor(fill, fill, fill, 1); glClear(GL_COLOR_BUFFER_BIT);
 #ifdef __APPLE__
     if (surface_probe_ > 0) {
@@ -1489,7 +1503,8 @@ void main() {
       if (ph > h) { ph = h; pw = std::lround(h * aspect); }
       picture(c, w, h, pw, ph);
     }
-    if (hooks_.before_swap) {
+    if (rendering) render_write(w, h);
+    if (hooks_.before_swap && !rendering) {
       glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, w, h);
       hooks_.before_swap(w, h);
       invalidate_state(); // UI owns arbitrary GL state.
@@ -1542,7 +1557,8 @@ void main() {
     }
     glBindFramebuffer(GL_FRAMEBUFFER, draw_fbo());
 #else
-    SDL_GL_SwapWindow(window_); ++presented_;
+    if (!rendering) SDL_GL_SwapWindow(window_);
+    ++presented_;
 #ifdef YOUGAME_AGENT_TEST_HOOK
     record_present();
 #endif
@@ -1559,6 +1575,216 @@ void main() {
   // The picture on the window: the EFB's frame region averaged over each output pixel when it is
   // larger (supersampling), sharpened, with brightness, contrast and vibrance, or drawn through the
   // CRT tube model. The same maths as the Windows present pass (gx_d3d11.cpp, crt_shader.h).
+  // --render-out (gx/render_out.h). The target texture, made on the first frame: true once the
+  // picture goes there, with *w and *h its size.
+  bool render_target(int* w, int* h) {
+    const gx::RenderOptions* o = hooks_.options;
+    if (!o || o->render_out.empty() || out_failed_) return false;
+    if (!out_file_) {
+      out_w_ = o->render_w > 0 ? o->render_w : *w; out_h_ = o->render_h > 0 ? o->render_h : *h;
+      out_file_ = std::fopen(o->render_out.c_str(), "wb");
+      if (!out_file_) { out_failed_ = true; std::fprintf(stderr, "render: cannot open %s\n", o->render_out.c_str()); return false; }
+      std::setvbuf(out_file_, nullptr, _IONBF, 0);   // one write per frame; nothing is left in a buffer at exit
+#ifdef F_SETPIPE_SZ
+      fcntl(fileno(out_file_), F_SETPIPE_SZ, 1 << 20);   // a named pipe: fewer, larger hand-overs to the encoder
+#endif
+      glGenTextures(1, &out_tex_); glBindTexture(GL_TEXTURE_2D, out_tex_);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, out_w_, out_h_, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+      glGenFramebuffers(1, &out_fbo_); glBindFramebuffer(GL_FRAMEBUFFER, out_fbo_);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out_tex_, 0);
+      if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) throw std::runtime_error("OpenGL render-out framebuffer is incomplete");
+      // The same picture upside down (GL counts rows from the bottom, the file has the top row first):
+      // turned over by a blit, so the read is one plain copy in the driver's own BGRA order.
+      glGenTextures(1, &out_flip_tex_); glBindTexture(GL_TEXTURE_2D, out_flip_tex_);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, out_w_, out_h_, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+      glGenFramebuffers(1, &out_flip_fbo_); glBindFramebuffer(GL_FRAMEBUFFER, out_flip_fbo_);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out_flip_tex_, 0);
+      if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) throw std::runtime_error("OpenGL render-out framebuffer is incomplete");
+      // yuv420p (the default): the conversion an encoder needs anyway, done here by one shader pass into a
+      // one-channel texture laid out as the three planes, so 1.5 bytes a pixel leave instead of 4.
+      out_yuv_ = o->render_yuv && out_w_ % 2 == 0 && out_h_ % 4 == 0;
+      if (out_yuv_) {
+        glBindTexture(GL_TEXTURE_2D, out_tex_);   // chroma is the mean of four pixels: one linear sample between them
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glGenTextures(1, &out_yuv_tex_); glBindTexture(GL_TEXTURE_2D, out_yuv_tex_);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, out_w_, out_h_ * 3 / 2, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        glGenFramebuffers(1, &out_yuv_fbo_); glBindFramebuffer(GL_FRAMEBUFFER, out_yuv_fbo_);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out_yuv_tex_, 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) throw std::runtime_error("OpenGL render-out framebuffer is incomplete");
+        out_yuv_program_ = build_yuv_program();
+      }
+      for (auto& b : out_pool_) b.resize(out_yuv_ ? size_t(out_w_) * out_h_ * 3 / 2 : size_t(out_w_) * out_h_ * 4);
+      out_gl_thread_ = std::this_thread::get_id();
+      { const char* v = std::getenv("MELEE_RENDER_SYNC_READ"); out_async_ = out_yuv_ && !(v && *v == '1'); }   // =1: read each frame at once (measurements)
+      if (out_async_) {
+        glGenBuffers(GLsizei(out_pbos_.size()), out_pbos_.data());
+        for (GLuint pbo : out_pbos_) {
+          glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo);
+          glBufferData(GL_PIXEL_PACK_BUFFER, GLsizeiptr(out_pool_[0].size()), nullptr, GL_STREAM_READ);
+        }
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+      }
+      out_frame_ = out_pool_[0].data();
+      render_instance_ = this;
+      gx::render_out::drain.store(&Renderer::render_drain_static);
+      out_thread_ = std::thread([this] { render_writer(); });
+      SDL_GL_SetSwapInterval(0);
+      std::fprintf(stderr, "render: %dx%d %s to %s\n", out_w_, out_h_, out_yuv_ ? "yuv420p" : "bgra", o->render_out.c_str());
+    }
+    *w = out_w_; *h = out_h_;
+    return true;
+  }
+  // One picture per replay frame of the clip, in step with gx::render_out::frames: a frame the game
+  // did not show is the picture before it again, and a second picture of one frame is not written.
+  void render_write(int w, int h) {
+    namespace ro = gx::render_out;
+    // After the replay's last frame (--replay-after-end) nothing counts frames any more: every picture
+    // shown is one frame, until the tail asked for is written.
+    if (ro::tail.load(std::memory_order_relaxed) && ro::emitting.load(std::memory_order_relaxed)) {
+      if (out_tail_ < uint32_t(ro::tail_frames.load())) { ++out_tail_; ro::frames.fetch_add(1, std::memory_order_relaxed); }
+      else if (ro::emitting.exchange(false)) { if (auto done = ro::tail_done.load()) done(); }
+    }
+    const uint64_t want = ro::frames.load(std::memory_order_relaxed);
+    const bool inside = ro::emitting.load(std::memory_order_relaxed);
+    const uint64_t repeat_to = inside ? (want ? want - 1 : 0) : want;   // frames before this one that had no picture
+    while (out_written_ < repeat_to && out_have_) {
+      if (!out_pending_.empty()) { ++out_pending_.back().copies; ++out_written_; }   // the newest picture is still on its way
+      else render_put();
+    }
+    if (!inside || out_written_ >= want) { render_collect(!inside); return; }
+    glDisable(GL_SCISSOR_TEST);
+    if (!out_yuv_) {
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, out_fbo_); glReadBuffer(GL_COLOR_ATTACHMENT0);
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, out_flip_fbo_);
+      glBlitFramebuffer(0, 0, w, h, 0, h, w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, out_flip_fbo_); glReadBuffer(GL_COLOR_ATTACHMENT0);
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4); glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_PACK_SKIP_ROWS, 0); glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+    uint8_t* into = out_async_ ? nullptr : render_buffer();
+    if (out_yuv_) {
+      glBindFramebuffer(GL_FRAMEBUFFER, out_yuv_fbo_); glViewport(0, 0, w, h * 3 / 2);
+      glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_STENCIL_TEST); glDisable(GL_SCISSOR_TEST);
+      glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+      glUseProgram(out_yuv_program_); glBindVertexArray(vao_);
+      glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, out_tex_); glBindSampler(0, 0);
+      glUniform1i(glGetUniformLocation(out_yuv_program_, "src"), 0);
+      glUniform2f(glGetUniformLocation(out_yuv_program_, "size"), float(w), float(h));
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, out_yuv_fbo_); glReadBuffer(GL_COLOR_ATTACHMENT0);
+      glPixelStorei(GL_PACK_ALIGNMENT, 1);
+      if (out_async_) {
+        // The copy into a pixel buffer is queued behind the frame's drawing and collected a frame or two
+        // later (render_collect), so this thread never waits for the graphics card to catch up. With
+        // several renders on one card a wait here cost each of them the others' turns.
+        if (out_pending_.size() >= out_pbos_.size()) render_collect_one(true);
+        const GLuint pbo = out_pbos_[out_pbo_next_]; out_pbo_next_ = (out_pbo_next_ + 1) % out_pbos_.size();
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo);
+        glReadPixels(0, 0, w, h * 3 / 2, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        out_pending_.push_back({pbo, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0), 0u});
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        invalidate_state();
+        out_have_ = true;
+        while (out_written_ < want) { ++out_pending_.back().copies; ++out_written_; }
+        render_collect(false);
+        return;
+      }
+      glReadPixels(0, 0, w, h * 3 / 2, GL_RED, GL_UNSIGNED_BYTE, into);
+      glPixelStorei(GL_PACK_ALIGNMENT, 4);
+      invalidate_state();   // this pass set GL state behind the renderer's cache
+    } else {
+      glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, into);
+    }
+    out_frame_ = into;
+    out_have_ = true;
+    while (out_written_ < want) render_put();
+  }
+  // A buffer the writer thread does not hold: the one after the newest queued. Waits while the encoder is behind.
+  uint8_t* render_buffer() {
+    std::unique_lock<std::mutex> lock(out_mutex_);
+    out_cv_.wait(lock, [this] { return out_queue_.size() < out_pool_.size() - 1; });
+    out_next_ = (out_next_ + 1) % out_pool_.size();
+    return out_pool_[out_next_].data();
+  }
+  // The oldest picture on its way out of the graphics card: copied out and queued once the card has it
+  // ready (or waited for, when `wait`). False when it is not ready yet.
+  bool render_collect_one(bool wait) {
+    if (out_pending_.empty()) return false;
+    Pending& p = out_pending_.front();
+    GLenum state = glClientWaitSync(p.fence, GL_SYNC_FLUSH_COMMANDS_BIT, 0);
+    while (wait && state == GL_TIMEOUT_EXPIRED) state = glClientWaitSync(p.fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
+    if (state == GL_TIMEOUT_EXPIRED) return false;
+    uint8_t* into = render_buffer();
+    const size_t bytes = out_pool_[0].size();
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, p.pbo);
+    if (const void* from = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, GLsizeiptr(bytes), GL_MAP_READ_BIT)) {
+      std::memcpy(into, from, bytes);
+      glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glDeleteSync(p.fence);
+    const unsigned copies = p.copies;
+    out_pending_.pop_front();
+    out_frame_ = into;
+    if (copies) {
+      std::lock_guard<std::mutex> lock(out_mutex_);
+      out_queue_.emplace_back(into, copies);
+      out_cv_.notify_all();
+    }
+    return true;
+  }
+  void render_collect(bool all) { while (render_collect_one(all)) {} }
+  // Queues the newest picture once more (the writer thread writes it).
+  void render_put() {
+    ++out_written_;
+    std::unique_lock<std::mutex> lock(out_mutex_);
+    if (!out_queue_.empty() && out_queue_.back().first == out_frame_) { ++out_queue_.back().second; return; }
+    out_cv_.wait(lock, [this] { return out_queue_.size() < out_pool_.size() - 1 || (!out_queue_.empty() && out_queue_.back().first == out_frame_); });
+    out_queue_.emplace_back(out_frame_, 1u);
+    out_cv_.notify_all();
+  }
+  void render_writer() {
+    const size_t bytes = out_pool_[0].size();
+    for (;;) {
+      std::pair<const uint8_t*, unsigned> job;
+      {
+        std::unique_lock<std::mutex> lock(out_mutex_);
+        out_cv_.wait(lock, [this] { return !out_queue_.empty() || out_stop_; });
+        if (out_queue_.empty()) return;
+        job = out_queue_.front();   // stays queued while it is written: its buffer is not reused, and a drain waits for it
+      }
+      for (unsigned i = 0; i < job.second && !out_failed_; ++i)
+        if (std::fwrite(job.first, 1, bytes, out_file_) != bytes) {
+          out_failed_ = true;   // the reader went away (the encoder stopped): keep playing, write no more
+          std::fprintf(stderr, "render: writing the picture failed\n");
+        }
+      {
+        std::lock_guard<std::mutex> lock(out_mutex_);
+        // More copies of this picture may have been asked for meanwhile: write those on the next pass.
+        if (out_queue_.front().second > job.second && !out_failed_) out_queue_.front().second -= job.second;
+        else out_queue_.pop_front();
+      }
+      out_cv_.notify_all();
+    }
+  }
+  // Every queued picture is in the file (gx::render_out::drain: before the game exits).
+  void render_drain() {
+    if (std::this_thread::get_id() == out_gl_thread_) render_collect(true);
+    std::unique_lock<std::mutex> lock(out_mutex_);
+    out_cv_.wait(lock, [this] { return out_queue_.empty(); });
+    std::fflush(out_file_);
+  }
+  static void render_drain_static() { if (render_instance_) render_instance_->render_drain(); }
+  static inline Renderer* render_instance_ = nullptr;
   void picture(const gx::EfbCopy& c, int w, int h, int pw, int ph) {
     const gx::RenderOptions* o = hooks_.options;
     if (!picture_program_) picture_program_ = build_picture_program();
@@ -1584,7 +1810,7 @@ void main() {
       glBindFramebuffer(GL_FRAMEBUFFER, shader_source_.fbo);
       glViewport(0, 0, GLsizei(sw), GLsizei(sh));
     } else {
-      glBindFramebuffer(GL_FRAMEBUFFER, 0);
+      glBindFramebuffer(GL_FRAMEBUFFER, out_fbo_);
       glViewport(GLint(vx), GLint(vy), GLsizei(std::max(vw, 1.0f)), GLsizei(std::max(vh, 1.0f)));
     }
     glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_STENCIL_TEST);
@@ -1614,10 +1840,10 @@ void main() {
       glBindVertexArray(vao_); glUseProgram(0); glDisable(GL_SCISSOR_TEST);
       if (drawn) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, shader_output_.fbo);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, out_fbo_);
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
       }
-      glBindFramebuffer(GL_FRAMEBUFFER, 0);
+      glBindFramebuffer(GL_FRAMEBUFFER, out_fbo_);
     }
 #endif
     glViewport(0, 0, w, h);
@@ -1635,6 +1861,41 @@ void main() {
     t.width = w; t.height = h;
   }
   Texture shader_source_, shader_output_;
+  // RGB to the three planes of yuv420p (BT.601, limited range: what an encoder's own conversion makes
+  // of RGB), written so that the texture read bottom row first is the file: Y rows top first, then
+  // the U plane and the V plane, two chroma rows side by side in each texture row.
+  GLuint build_yuv_program() {
+    GLuint v = compile_gl(GL_VERTEX_SHADER, R"(#version 450 core
+void main() { vec2 q = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(q * 2.0 - 1.0, 0.0, 1.0); }
+)");
+    GLuint f = compile_gl(GL_FRAGMENT_SHADER, R"(#version 450 core
+layout(location = 0) out vec4 color;
+uniform sampler2D src;
+uniform vec2 size;
+void main() {
+  float x = floor(gl_FragCoord.x), g = floor(gl_FragCoord.y), w = size.x, h = size.y;
+  float value;
+  if (g < h) {   // luma of picture row g, counted from the top; the source's rows count from the bottom
+    vec3 c = texture(src, vec2((x + 0.5) / w, (h - g - 0.5) / h)).rgb;
+    value = (16.0 + dot(c, vec3(65.481, 128.553, 24.966))) / 255.0;
+  } else {
+    float k = g - h; bool second = k >= h * 0.25;
+    if (second) k -= h * 0.25;
+    float row = 2.0 * k + (x >= w * 0.5 ? 1.0 : 0.0), column = mod(x, w * 0.5);
+    vec3 c = texture(src, vec2((2.0 * column + 1.0) / w, (h - 2.0 * row - 1.0) / h)).rgb;
+    value = second ? (128.0 + dot(c, vec3(112.0, -93.786, -18.214))) / 255.0
+                   : (128.0 + dot(c, vec3(-37.797, -74.203, 112.0))) / 255.0;
+  }
+  color = vec4(value, 0.0, 0.0, 1.0);
+}
+)");
+    GLuint program = glCreateProgram();
+    glAttachShader(program, v); glAttachShader(program, f); glLinkProgram(program);
+    GLint ok = 0; glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    glDeleteShader(v); glDeleteShader(f);
+    if (!ok) throw std::runtime_error("OpenGL render-out program did not link");
+    return program;
+  }
   GLuint build_picture_program() {
     GLuint v = compile_gl(GL_VERTEX_SHADER, R"(#version 450 core
 out vec2 p;
@@ -1811,7 +2072,7 @@ void main() {
     const float window = float(w) / std::max(float(h), 1.0f), shape = float(art->width) / std::max(float(art->height), 1.0f);
     const float sx = shape > window ? window / shape : 1.0f, sy = shape > window ? 1.0f : shape / window;
     const float rect[4] = {sx, reversed ? -sy : sy, (1.0f - sx) * 0.5f, reversed ? 1.0f - (1.0f - sy) * 0.5f : (1.0f - sy) * 0.5f};
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, out_fbo_);
     glDisable(GL_SCISSOR_TEST);
     glViewport(0, 0, w, h);
     copy_quad(id, rect);
@@ -1861,6 +2122,16 @@ void main() {
   GLuint msaa_fbo_ = 0, msaa_rb_[2]{};
   int msaa_samples_ = 1;
   GLuint last_frame_ = 0, last_color_ = 0; bool have_last_ = false;
+  GLuint out_fbo_ = 0, out_tex_ = 0; int out_w_ = 0, out_h_ = 0;   // --render-out (gx/render_out.h); out_fbo_ 0 is the window
+  FILE* out_file_ = nullptr; bool out_failed_ = false, out_have_ = false; uint64_t out_written_ = 0;
+  uint32_t out_tail_ = 0;   // frames written after the replay's last (--replay-after-end)
+  struct Pending { GLuint pbo; GLsync fence; unsigned copies; };   // a picture being read back, and how many frames it is
+  std::deque<Pending> out_pending_; std::array<GLuint, 3> out_pbos_{}; size_t out_pbo_next_ = 0; bool out_async_ = false;
+  std::thread::id out_gl_thread_;
+  GLuint out_flip_fbo_ = 0, out_flip_tex_ = 0, out_yuv_fbo_ = 0, out_yuv_tex_ = 0, out_yuv_program_ = 0; bool out_yuv_ = false;
+  std::array<std::vector<uint8_t>, 4> out_pool_; size_t out_next_ = 0; const uint8_t* out_frame_ = nullptr;   // the newest picture
+  std::deque<std::pair<const uint8_t*, unsigned>> out_queue_;   // pictures to write, each this many times
+  std::mutex out_mutex_; std::condition_variable out_cv_; std::thread out_thread_; bool out_stop_ = false;
 #ifdef __APPLE__
   int drawable_w_ = 0, drawable_h_ = 0, surface_probe_ = 0;
 #endif
@@ -1875,6 +2146,7 @@ void main() {
   gx::Surface look_surface_ = gx::Surface::Textured;   // the look's treatment for the textures being bound
   bool widenable_scene_ = true;   // the frame being presented can be shown widened (frame_has_widenable_scene)
   bool clockwise_front_ = true;
+  bool wait_for_shaders_ = false;   // a render to a file: a shader is translated on the spot, no draw is left out
 #ifdef __APPLE__
   shader_translation::Queue translations_;
   size_t sync_cache_hits_ = 0, sync_cache_misses_ = 0;
