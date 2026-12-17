@@ -197,17 +197,14 @@ ImportResult scan_disc_skins(const std::string& iso_path, const std::string& pac
 // is not served online.
 struct LookPackStatus { std::string name; bool built = false; uint32_t files = 0; };
 std::vector<LookPackStatus> look_packs();
-// Patcher folder (or the folder holding the three .xdelta files), the retail disc, the shipped xdelta3.
-// Slow (minutes): call from a worker thread. The message says what happened either way.
-bool build_look_packs(const std::string& patcher_folder, const std::string& retail_disc, const std::string& xdelta_tool,
-                      std::string* message);
-// Off: the shipped xdelta3 is the only patch tool used; a missing or broken one is never fetched again.
-// The host sets it once at startup (default on).
-void set_tool_recovery(bool allowed);
+// Patcher folder (or the folder holding the three .xdelta files) and the retail disc. Patches are
+// applied in process. Slow (minutes): call from a worker thread. The message says what happened
+// either way.
+bool build_look_packs(const std::string& patcher_folder, const std::string& retail_disc, std::string* message);
 // One click (Settings > Looks > Get mod looks): 0 Diet Melee (Classic, 64 and Crystal), 1 Animelee
 // Complete Edition, 2 Animelee x DBZ (its Dragon Ball Z edition). The authors' own download, checked
-// against its published SHA-256, built from the player's clean disc with the shipped xdelta3; each
-// Animelee lands in <Mods>/Discs. Windows only. A worker thread does it; the panel polls official_look_state.
+// against its published SHA-256, built from the player's clean disc in process; each Animelee lands
+// in <Mods>/Discs. A worker thread does it; the panel polls official_look_state.
 struct OfficialLookState {
   bool installed = false, busy = false, any_busy = false;
   float progress = 0;     // the download, 0 to 1
@@ -218,7 +215,7 @@ OfficialLookState official_look_state(int which, const std::string& mods_folder)
 // True only for the complete, hash-verified Animelee discs built by the official look installer.
 // Their Source Port online view keeps verified costumes/music over standard gameplay files.
 bool official_cosmetic_disc(const std::string& disc_path);
-void install_official_look(int which, const std::string& retail_disc, const std::string& xdelta_tool, const std::string& mods_folder);
+void install_official_look(int which, const std::string& retail_disc, const std::string& mods_folder);
 // At startup with the game disc open: scans every built look disc as its pack.
 void scan_look_packs();
 // The look whose pack is served from the next start ("" none). Read by publish.
@@ -477,7 +474,7 @@ struct DatInspection {
   std::vector<std::string> roots;
 };
 DatInspection inspect_dat(const std::vector<uint8_t>& bytes);
-bool apply_look_patch(const std::string& tool, const std::string& source, const std::string& patch,
+bool apply_look_patch(const std::string& source, const std::string& patch,
                      const std::string& output, std::string* error);
 bool visual_dat_only(const std::vector<uint8_t>& clean, const std::vector<uint8_t>& candidate,
                      std::string* error);

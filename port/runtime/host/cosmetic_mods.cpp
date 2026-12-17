@@ -17,11 +17,18 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <bcrypt.h>
+#include <winhttp.h>   // one-click mod looks (install_official_look); the compat layer's on Linux
 #ifdef _WIN32
-#include <winhttp.h>   // one-click mod looks (install_official_look)
 #pragma comment(lib, "winhttp.lib")
 #endif
 #include <thread>
+
+#include "vcdiff.h"
+
+// Inflate for the zip importer's members, private to this file as in the updater.
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb/stb_image.h"
 
 #include <algorithm>
 #include <functional>
@@ -261,19 +268,6 @@ std::string wide_to_utf8(const std::wstring& value) {
   std::string out((size_t)n, '\0');
   WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), (int)value.size(), out.data(), n,
                       nullptr, nullptr);
-  return out;
-}
-
-std::wstring bytes_to_wide(const std::string& value, bool utf8) {
-  if (value.empty()) return {};
-  UINT cp = utf8 ? CP_UTF8 : CP_ACP;
-  DWORD flags = utf8 ? MB_ERR_INVALID_CHARS : 0;
-  int n = MultiByteToWideChar(cp, flags, value.data(), (int)value.size(), nullptr, 0);
-  if (n <= 0 && !utf8)
-    n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), (int)value.size(), nullptr, 0), cp = CP_UTF8, flags = MB_ERR_INVALID_CHARS;
-  if (n <= 0) return {};
-  std::wstring out((size_t)n, L'\0');
-  MultiByteToWideChar(cp, flags, value.data(), (int)value.size(), out.data(), n);
   return out;
 }
 
@@ -909,78 +903,45 @@ bool parse_zip(const fs::path& path, std::vector<ZipEntry>* entries, std::string
   return true;
 }
 
-std::wstring quote_windows_arg(const std::wstring& arg) {
-  std::wstring out = L"\"";
-  size_t slashes = 0;
-  for (wchar_t c : arg) {
-    if (c == L'\\') { ++slashes; continue; }
-    if (c == L'\"') { out.append(slashes * 2 + 1, L'\\'); out += L'\"'; slashes = 0; continue; }
-    out.append(slashes, L'\\'); slashes = 0; out += c;
-  }
-  out.append(slashes * 2, L'\\'); out += L'\"';
-  return out;
-}
-
 bool extract_zip_member(const fs::path& archive, const ZipEntry& entry,
                         std::vector<uint8_t>* bytes, std::string* error) {
-  wchar_t system[MAX_PATH];
-  UINT n = GetSystemDirectoryW(system, MAX_PATH);
-  if (!n || n >= MAX_PATH) { *error = "Cannot locate the Windows system directory."; return false; }
-  fs::path tar = fs::path(system) / L"tar.exe";
-  if (!fs::exists(tar)) {
-    *error = "Windows tar.exe is required to read ZIP imports (Windows 10 version 1803 or newer).";
-    return false;
+  // In process, like the updater's unpacking: the central entry and its local header were already
+  // validated against each other in parse_zip, so the member is exactly the compressed bytes after
+  // its local header. Stored copies and deflate inflates are both bounded by the importer's per-
+  // asset limit, then the size and CRC the central directory promised are checked as before.
+  bytes->clear();
+  if (entry.uncompressed > kMaxAssetBytes) {
+    *error = "A ZIP member exceeds the importer's size limit: " + entry.name; return false;
   }
-  std::error_code ec;
-  fs::create_directories(g_root / L".staging", ec);
-  if (ec) { *error = "Cannot create the cosmetic import staging folder."; return false; }
-  static std::atomic<uint32_t> sequence{0};
-  fs::path output = g_root / L".staging" /
-      (L"member-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-       std::to_wstring(sequence.fetch_add(1)) + L".tmp");
-  SECURITY_ATTRIBUTES security{sizeof security, nullptr, TRUE};
-  HANDLE stdout_file = CreateFileW(output.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &security,
-                                   CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
-  if (stdout_file == INVALID_HANDLE_VALUE) { *error = "Cannot create an import staging file."; return false; }
-  HANDLE null_input = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                  &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-  std::wstring member = bytes_to_wide(entry.name, (entry.flags & (1 << 11)) != 0);
-  if (member.empty()) {
-    CloseHandle(stdout_file); if (null_input != INVALID_HANDLE_VALUE) CloseHandle(null_input);
-    DeleteFileW(output.c_str()); *error = "A ZIP filename could not be decoded."; return false;
+  std::ifstream file(archive, std::ios::binary);
+  if (!file) { *error = "The ZIP archive could not be opened."; return false; }
+  uint8_t local[30];
+  file.seekg((std::streamoff)entry.local_header_offset);
+  if (!file.read((char*)local, sizeof local) || le32(local) != 0x04034b50u) {
+    *error = "A ZIP local-file header is missing or truncated."; return false;
   }
-  std::wstring command = quote_windows_arg(tar.wstring()) + L" -xOf " +
-                         quote_windows_arg(archive.wstring()) + L" -- " + quote_windows_arg(member);
-  STARTUPINFOW startup{}; startup.cb = sizeof startup;
-  startup.dwFlags = STARTF_USESTDHANDLES;
-  startup.hStdInput = null_input == INVALID_HANDLE_VALUE ? nullptr : null_input;
-  startup.hStdOutput = stdout_file;
-  startup.hStdError = null_input == INVALID_HANDLE_VALUE ? stdout_file : null_input;
-  PROCESS_INFORMATION process{};
-  BOOL started = CreateProcessW(tar.c_str(), command.data(), nullptr, nullptr, TRUE,
-                                CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
-  CloseHandle(stdout_file); if (null_input != INVALID_HANDLE_VALUE) CloseHandle(null_input);
-  if (!started) { DeleteFileW(output.c_str()); *error = "Windows tar.exe could not be started."; return false; }
-  DWORD wait = WaitForSingleObject(process.hProcess, 60000);
-  if (wait == WAIT_TIMEOUT) { TerminateProcess(process.hProcess, 1); WaitForSingleObject(process.hProcess, 5000); }
-  DWORD exit_code = 1; GetExitCodeProcess(process.hProcess, &exit_code);
-  CloseHandle(process.hThread); CloseHandle(process.hProcess);
-  if (wait != WAIT_OBJECT_0) {
-    DeleteFileW(output.c_str());
-    *error = "ZIP member extraction timed out: " + entry.name + ".";
-    return false;
+  const uint16_t local_name_len = le16(local + 26), local_extra_len = le16(local + 28);
+  const uint64_t data_start = (uint64_t)entry.local_header_offset + 30ull + local_name_len + local_extra_len;
+  std::vector<uint8_t> packed(entry.compressed);
+  file.seekg((std::streamoff)data_start);
+  if (entry.compressed && !file.read((char*)packed.data(), (std::streamsize)packed.size())) {
+    *error = "A ZIP member's compressed data is truncated: " + entry.name; return false;
   }
-  // bsdtar may return a nonzero status after successfully writing the requested member when some
-  // unrelated archive entry has a filename Windows cannot display. The central/local header pair
-  // above already identified this exact member. Accept the output only when its independently
-  // bounded length and CRC below match that validated entry; a missing/partial/wrong member still
-  // fails closed regardless of tar's status.
-  bool ok = read_bounded(output, kMaxAssetBytes, bytes, error);
-  DeleteFileW(output.c_str());
-  if (!ok) {
-    *error = "ZIP member could not be extracted safely: " + entry.name +
-             " (tar exit " + std::to_string(exit_code) + ").";
-    return false;
+  if (entry.method == 0) {
+    if (entry.compressed != entry.uncompressed) {
+      *error = "A stored ZIP member's size disagrees with its central record: " + entry.name; return false;
+    }
+    *bytes = std::move(packed);
+  } else {
+    bytes->resize(entry.uncompressed);
+    // stb's inflate reads a few bytes past the end of the stream; without padding it calls a
+    // stream that ends exactly there a bad huffman code.
+    packed.resize(packed.size() + 16, 0);
+    if (entry.uncompressed &&
+        stbi_zlib_decode_noheader_buffer((char*)bytes->data(), (int)entry.uncompressed,
+                                         (const char*)packed.data(), (int)packed.size()) != (int)entry.uncompressed) {
+      bytes->clear(); *error = "A deflated ZIP member could not be inflated: " + entry.name; return false;
+    }
   }
   if (bytes->size() != entry.uncompressed) {
     bytes->clear(); *error = "The extracted size does not match the ZIP central directory."; return false;
@@ -3255,6 +3216,10 @@ bool read_mod_extras(const fs::path& path, const std::vector<ZipEntry>& entries,
   } else if (banks.size() == 1) chosen = banks[0];
   else { *error = "The zip has " + std::to_string(banks.size()) + " sound banks. A mod has one voice: keep one, or name it in mod.json (\"voice\")."; return false; }
   if (chosen->uncompressed > kMaxAssetBytes) { *error = "The sound bank in the zip exceeds the 64 MB safety limit."; return false; }
+  // A zero-length bank is never a valid sound bank: extracting it succeeds (the empty CRC matches),
+  // and an empty vector downstream reads as "no voice", silently installing the costume without its
+  // sound. Refuse it as the broken zip it is.
+  if (chosen->uncompressed == 0) { *error = "The sound bank in the zip is empty: " + chosen->name; return false; }
   if (!extract_zip_member(path, *chosen, voice, error)) return false;
   *voice_member = chosen->name;
   return true;
@@ -7838,47 +7803,17 @@ bool file_matches(const fs::path& file, uint64_t size, const char* sha) {
   return fs::is_regular_file(file, ec) && fs::file_size(file, ec) == size && !ec && look_file_sha256(file) == sha;
 }
 
-#ifdef _WIN32
-fs::path prepare_xdelta(const fs::path& preferred, bool recover, std::string* error);
-// xdelta3 -d -f -s <source> <patch> <out>, hidden, waited for (up to 10 minutes: the discs are big).
-bool run_xdelta(const fs::path& xdelta, const fs::path& source, const fs::path& patch, const fs::path& out, std::string* error) {
-  fs::path tool = prepare_xdelta(xdelta, false, error);
-  if (tool.empty()) return false;
-  STARTUPINFOW startup{}; startup.cb = sizeof startup;
-  PROCESS_INFORMATION process{};
-  const auto start = [&] {
-    std::wstring command = quote_windows_arg(tool.wstring()) + L" -d -f -s " + quote_windows_arg(source.wstring()) + L" " +
-                           quote_windows_arg(patch.wstring()) + L" " + quote_windows_arg(out.wstring());
-    return CreateProcessW(tool.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
-                          nullptr, nullptr, &startup, &process) != FALSE;
-  };
-  if (!start()) {
-    // A partially extracted install, removed dependency or wrong executable should repair itself
-    // in the user's writable catalog, without asking them to find a tool or replace the game.
-    tool = prepare_xdelta(xdelta, true, error);
-    if (tool.empty()) return false;
-    if (!start()) {
-      *error = "The repaired patch tool could not start (Windows error " + std::to_string(GetLastError()) + ").";
-      return false;
-    }
-  }
-  const DWORD wait = WaitForSingleObject(process.hProcess, 600000);
-  if (wait == WAIT_TIMEOUT) { TerminateProcess(process.hProcess, 1); WaitForSingleObject(process.hProcess, 5000); }
-  DWORD code = 1; GetExitCodeProcess(process.hProcess, &code);
-  CloseHandle(process.hThread); CloseHandle(process.hProcess);
-  const bool loader_failed = code == 0xC0000135u || code == 0xC000007Bu || code == 0xC0000142u;
-  if (wait == WAIT_OBJECT_0 && loader_failed) {
-    const fs::path repaired = prepare_xdelta(xdelta, true, error);
-    if (!repaired.empty() && repaired != tool) return run_xdelta(repaired, source, patch, out, error);
-  }
-  if (wait != WAIT_OBJECT_0 || code != 0) {
-    *error = wait == WAIT_TIMEOUT ? "Building the patch timed out." :
-        "The patch tool failed (exit code " + std::to_string(code) + ").";
-    return false;
-  }
-  return true;
+// xdelta3 -d -f -s <source> <patch> <out>, in process: the RFC 3284 stream decoded window by
+// window, so neither disc is ever held in memory whole. Every patch file is checked against its
+// pin before use and every built disc after, so a stream this decoder cannot run fails the
+// install with its reason; it never produces a disc that gets used.
+bool apply_xdelta(const fs::path& source, const fs::path& patch, const fs::path& out, std::string* error) {
+  if (host::vcdiff_patch_file(source.u8string(), patch.u8string(), out.u8string(), error)) return true;
+  if (error->empty()) *error = "The patch could not be applied.";
+  else if (error->find("compression") != std::string::npos || error->find("code table") != std::string::npos)
+    *error = "That patch file uses an xdelta feature this build does not decode (" + *error + ").";
+  return false;
 }
-#endif
 }  // namespace
 
 std::vector<LookPackStatus> look_packs() {
@@ -7919,23 +7854,13 @@ std::string active_look_pack() {
   return g_look_pack;
 }
 
-std::atomic<bool> g_tool_recovery{true};   // set_tool_recovery: the host turns it off in the YouGame app
-void set_tool_recovery(bool allowed) { g_tool_recovery = allowed; }
-
-bool build_look_packs(const std::string& patcher_folder, const std::string& retail_disc, const std::string& xdelta_tool,
-                      std::string* message) {
+bool build_look_packs(const std::string& patcher_folder, const std::string& retail_disc, std::string* message) {
   std::string local; if (!message) message = &local;
-#ifndef _WIN32
-  (void)patcher_folder; (void)retail_disc; (void)xdelta_tool;
-  *message = "Building the exact looks is Windows only for now."; return false;
-#else
   fs::path dir;
   { std::lock_guard<std::mutex> lock(g_mutex); if (!g_configured) { *message = "The skin catalog is not running."; return false; } dir = looks_dir_locked(); }
   const fs::path folder = fs::u8path(patcher_folder), retail = fs::u8path(retail_disc);
   std::error_code ec;
   if (const std::string problem = retail_disc_problem(retail); !problem.empty()) { *message = problem; return false; }
-  const fs::path xdelta = prepare_xdelta(fs::u8path(xdelta_tool), false, message);
-  if (xdelta.empty()) return false;
   const fs::path classic_patch = find_named(folder, kLookClassicPatch);
   if (classic_patch.empty() || !file_matches(classic_patch, kLookClassicPatchSize, kLookClassicPatchSha)) {
     *message = "That folder does not hold the patch files these looks need (version 1.0.2)."; return false;
@@ -7944,7 +7869,7 @@ bool build_look_packs(const std::string& patcher_folder, const std::string& reta
   // Classic first: the other two are its differences.
   const fs::path classic = dir / fs::u8path(kLookPins[0].disc);
   if (!file_matches(classic, kLookPins[0].size, kLookPins[0].sha)) {
-    if (!run_xdelta(xdelta, retail, classic_patch, classic, message)) return false;
+    if (!apply_xdelta(retail, classic_patch, classic, message)) { fs::remove(classic, ec); return false; }
     if (!file_matches(classic, kLookPins[0].size, kLookPins[0].sha)) { fs::remove(classic, ec); *message = "The built disc did not come out as expected."; return false; }
   }
   for (size_t i = 0; i < 2; ++i) {
@@ -7955,24 +7880,23 @@ bool build_look_packs(const std::string& patcher_folder, const std::string& reta
     if (diff.empty() || !file_matches(diff, kLookDiffs[i].size, kLookDiffs[i].sha)) { *message = std::string("The patch file ") + kLookDiffs[i].file + " is missing or different."; return false; }
     // As the patcher does: the difference is applied to the Classic patch, and the result to the retail disc.
     const fs::path joined = dir / fs::u8path(std::string(pin.name) + ".xdelta");
-    if (!run_xdelta(xdelta, classic_patch, diff, joined, message)) return false;
-    const bool ok = run_xdelta(xdelta, retail, joined, out, message);
+    if (!apply_xdelta(classic_patch, diff, joined, message)) { fs::remove(joined, ec); return false; }
+    const bool ok = apply_xdelta(retail, joined, out, message);
     fs::remove(joined, ec);
-    if (!ok) return false;
+    if (!ok) { fs::remove(out, ec); return false; }
     if (!file_matches(out, pin.size, pin.sha)) { fs::remove(out, ec); *message = "The built disc did not come out as expected."; return false; }
   }
   { std::lock_guard<std::mutex> lock(g_mutex); g_look_prepared_this_run = true; }
   *message = "Mod artwork is ready. Choose a mod look above, then restart to apply it.";
   host::log("looks: %s", message->c_str());
   return true;
-#endif
 }
 
 // ---- One-click mod looks: the authors' own downloads ----
 // The owner's call (10-29): Diet Melee and Animelee install from Settings in one click. Each comes
 // from its authors' own download (nothing is re-hosted), is checked against the SHA-256 of the
 // published file before anything is unpacked, and is built from the player's own disc with the
-// shipped patch tool, as the authors' patchers do.
+// in-process patch decoder, as the authors' patchers do.
 namespace {
 struct OfficialFile { const char* page; const char* file; uint64_t size; const char* sha; };
 // Diet Melee's patcher (linked from diet.melee.tv/download): its Linux archive holds the same three
@@ -8015,7 +7939,6 @@ fs::path official_disc(const std::string& mods_folder, int variant) {
   return fs::u8path(mods_folder) / L"Discs" / fs::u8path(kAnimeleeDiscs[variant].disc);
 }
 
-#ifdef _WIN32
 // One HTTPS GET, redirects followed but never down to HTTP. With `out` the body streams to that file
 // (at most `limit` bytes, progress reported to `which`); without it, into `text`.
 bool https_get(const std::string& url, const fs::path* out, std::string* text, uint64_t limit, std::string* error) {
@@ -8034,6 +7957,12 @@ bool https_get(const std::string& url, const fs::path* out, std::string* text, u
   if (req) {
     DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof redirect);
+#ifndef _WIN32
+    // The compat WinHTTP downloads the whole response inside WinHttpReceiveResponse, so the bar
+    // moves from there (the read loop below only replays the buffered body, as in the updater).
+    if (out)
+      WinHttpSetProgressCallback(req, [limit](size_t got, size_t) { official_progress((float)got / (float)limit); });
+#endif
     if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(req, nullptr)) {
       DWORD code = 0, size = sizeof code;
       WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &size, WINHTTP_NO_HEADER_INDEX);
@@ -8066,42 +7995,6 @@ bool https_get(const std::string& url, const fs::path* out, std::string* text, u
   return ok;
 }
 
-fs::path prepare_xdelta(const fs::path& preferred, bool recover, std::string* error) {
-  std::error_code ec;
-  if (!recover && !preferred.empty() && fs::is_regular_file(preferred, ec)) return preferred;
-  if (!g_tool_recovery.load()) { *error = "The patch tool that comes with the game could not be used."; return {}; }
-  fs::path root;
-  { std::lock_guard<std::mutex> lock(g_mutex); root = g_root; }
-  if (root.empty()) { *error = "The cosmetic catalog is not ready to prepare the patch tool."; return {}; }
-  const fs::path cached = root / L"tools" / L"xdelta3.exe";
-  constexpr uint64_t size = 624463;
-  constexpr const char* sha = "6855c01cf4a1662ba421e6f95370cf9afa2b3ab6c148473c63efe60d634dfb9a";
-  if (file_matches(cached, size, sha)) return cached;
-  fs::create_directories(cached.parent_path(), ec);
-  if (ec) { *error = "The patch-tool cache could not be created."; return {}; }
-  const fs::path archive = cached.parent_path() / L"xdelta-download.zip";
-  const fs::path part = cached.parent_path() / L"xdelta3-3.1.0-x86_64.exe";
-  std::string why;
-  constexpr uint64_t archive_size = 217891;
-  const bool fetched = https_get("https://github.com/jmacd/xdelta-gpl/releases/download/v3.1.0/xdelta3-3.1.0-x86_64.exe.zip",
-                                 &archive, nullptr, archive_size, &why);
-  const bool verified = fetched && file_matches(archive, archive_size,
-      "b10e0d1df3e212e5a2d37d5c088d2f72ecec760bc3c26caeca51499c3118b93a");
-  const bool unpacked = verified && host::updater::unpack_download(archive.u8string(), cached.parent_path().u8string());
-  fs::remove(archive, ec);
-  if (!unpacked || !file_matches(part, size, sha)) {
-    if (unpacked) fs::remove(part, ec);
-    *error = fetched ? "The patch tool download did not match its verified release; nothing was run." :
-                      "The patch tool could not be prepared: " + why;
-    return {};
-  }
-  fs::remove(cached, ec); ec.clear();
-  fs::rename(part, cached, ec);
-  if (ec) { *error = "The verified patch tool could not be saved."; return {}; }
-  host::log("looks: recovered the verified patch tool in the cosmetic catalog");
-  return cached;
-}
-
 // The authors' Mediafire page names the file's current download address; only that address is
 // followed, and only on Mediafire's own download hosts. The file must then match its pin exactly.
 bool fetch_official(const OfficialFile& f, const fs::path& out, std::string* error) {
@@ -8130,7 +8023,7 @@ bool unpack_download(const fs::path& archive, const fs::path& dest, std::string*
   return false;
 }
 
-bool install_official(int which, const fs::path& retail, const fs::path& xdelta, const std::string& mods_folder, std::string* message) {
+bool install_official(int which, const fs::path& retail, const std::string& mods_folder, std::string* message) {
   fs::path dir;
   { std::lock_guard<std::mutex> lock(g_mutex); if (!g_configured) { *message = "The skin catalog is not running."; return false; } dir = looks_dir_locked(); }
   const fs::path work = dir / L".download";
@@ -8145,7 +8038,7 @@ bool install_official(int which, const fs::path& retail, const fs::path& xdelta,
   if (ok) { official_status(which, "Unpacking..."); ok = unpack_download(archive, work / L"files", message); }
   if (ok && which == 0) {
     official_status(which, "Building Diet Classic, Diet 64 and Crystal from your disc (a few minutes)...");
-    ok = build_look_packs((work / L"files").u8string(), retail.u8string(), xdelta.u8string(), message);
+    ok = build_look_packs((work / L"files").u8string(), retail.u8string(), message);
     if (ok) *message = "Installed. Choose Look > Diet Classic, Diet 64 or Crystal, then restart.";
   } else if (ok) {
     const int variant = which - 1;
@@ -8156,7 +8049,7 @@ bool install_official(int which, const fs::path& retail, const fs::path& xdelta,
     if (patch.empty() || !file_matches(patch, kAnimeleePatches[variant].size, kAnimeleePatches[variant].sha)) {
       *message = std::string("The ") + official_name(which) + " patch inside the download is missing or different."; ok = false;
     }
-    else if (!run_xdelta(xdelta, retail, patch, part, message)) ok = false;
+    else if (!apply_xdelta(retail, patch, part, message)) { fs::remove(part, ec); ok = false; }
     else if (!file_matches(part, kAnimeleeDiscs[variant].size, kAnimeleeDiscs[variant].sha)) { fs::remove(part, ec); *message = "The built disc did not come out as expected."; ok = false; }
     else {
       ok = host::updater::place_file(part, out, ec);
@@ -8167,7 +8060,6 @@ bool install_official(int which, const fs::path& retail, const fs::path& xdelta,
   fs::remove_all(work, ec);
   return ok;
 }
-#endif
 }  // namespace
 
 bool official_cosmetic_disc(const std::string& disc_path) {
@@ -8218,38 +8110,27 @@ OfficialLookState official_look_state(int which, const std::string& mods_folder)
   return s;
 }
 
-void install_official_look(int which, const std::string& retail_disc, const std::string& xdelta_tool, const std::string& mods_folder) {
+void install_official_look(int which, const std::string& retail_disc, const std::string& mods_folder) {
   if (which < 0 || which > 2) return;
   {
     std::lock_guard<std::mutex> lock(g_official_mutex);
     if (g_official_busy >= 0) return;
     g_official_busy = which; g_official_progress = 0; g_official_message[which].clear();
   }
-#ifndef _WIN32
-  (void)retail_disc; (void)xdelta_tool; (void)mods_folder;
-  official_status(which, "Installing from Settings is Windows only for now.");
-  std::lock_guard<std::mutex> lock(g_official_mutex); g_official_busy = -1;
-#else
-  std::thread([which, retail_disc, xdelta_tool, mods_folder] {
+  std::thread([which, retail_disc, mods_folder] {
     std::string message;
-    const bool ok = install_official(which, fs::u8path(retail_disc), fs::u8path(xdelta_tool), mods_folder, &message);
+    const bool ok = install_official(which, fs::u8path(retail_disc), mods_folder, &message);
     host::log("looks: %s install %s: %s", official_name(which), ok ? "done" : "failed", message.c_str());
     official_status(which, message, ok ? 1.0f : -1.0f);
     std::lock_guard<std::mutex> lock(g_official_mutex);
     g_official_busy = -1;
   }).detach();
-#endif
 }
 
 namespace testing {
-bool apply_look_patch(const std::string& tool, const std::string& source, const std::string& patch,
+bool apply_look_patch(const std::string& source, const std::string& patch,
                      const std::string& output, std::string* error) {
-#ifdef _WIN32
-  return run_xdelta(fs::u8path(tool), fs::u8path(source), fs::u8path(patch), fs::u8path(output), error);
-#else
-  (void)tool; (void)source; (void)patch; (void)output;
-  *error = "The Windows patch-tool diagnostic is not available on this host."; return false;
-#endif
+  return apply_xdelta(fs::u8path(source), fs::u8path(patch), fs::u8path(output), error);
 }
 DatInspection inspect_dat(const std::vector<uint8_t>& bytes) { return inspect_dat_impl(bytes); }
 bool visual_dat_only(const std::vector<uint8_t>& clean, const std::vector<uint8_t>& candidate,
