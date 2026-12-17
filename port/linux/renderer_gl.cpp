@@ -441,6 +441,20 @@ void main() {
     if (overrides) for (size_t i = 0; i < frame.draws.size(); ++i)
       if (overrides[i].vertices) { vertex_offsets_[i] = total_count; total_count += frame.draws[i].vertex_count; }
     { GlProbeScope vertex_probe(probe_.slot(probe_.buffers));
+#ifdef __APPLE__
+    if (probe_.on) probe_.vs_bytes = total_count * sizeof(gx::Vertex);
+    glBindBuffer(GL_ARRAY_BUFFER, vertices_);
+    if (total_count == original_count) {
+      glBufferData(GL_ARRAY_BUFFER, original_count*sizeof(gx::Vertex),frame.vertices.data(),GL_STREAM_DRAW);
+    } else {
+      packed_vertices_.resize(total_count*sizeof(gx::Vertex));
+      if(original_count) std::memcpy(packed_vertices_.data(),frame.vertices.data(),original_count*sizeof(gx::Vertex));
+      for(size_t i=0;i<frame.draws.size();++i) if(overrides[i].vertices)
+        std::memcpy(packed_vertices_.data()+vertex_offsets_[i]*sizeof(gx::Vertex),overrides[i].vertices,frame.draws[i].vertex_count*sizeof(gx::Vertex));
+      glBufferData(GL_ARRAY_BUFFER, packed_vertices_.size(),packed_vertices_.data(),GL_STREAM_DRAW);
+    }
+    }
+#else
     if (probe_.on) probe_.vs_bytes = total_count * sizeof(gx::Vertex);
     glBindBuffer(GL_ARRAY_BUFFER, vertices_);
     glBufferData(GL_ARRAY_BUFFER, total_count * sizeof(gx::Vertex), nullptr, GL_STREAM_DRAW);
@@ -450,8 +464,12 @@ void main() {
     }
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices_);
     glBindBufferBase(GL_UNIFORM_BUFFER, 0, uniform_[0]); glBindBufferBase(GL_UNIFORM_BUFFER, 1, uniform_[1]);
+#endif
     gx::set_main_projection(gx::frame_scene_draw(frame));
     gx::set_css_scene(gx::video_bg::learning::scene_slot(frame.scene_major, frame.scene_minor) == 0);   // the character select, as Direct3D decides it
+#ifdef __APPLE__
+    prepare_draws(frame,overrides);
+#endif
 #ifdef GX_PC_SETTINGS
     // Menu video backgrounds: the character select's video goes in after Melee's untextured
     // animated backdrop, the stage select's right after the learned backdrop draw (as on Windows).
@@ -478,7 +496,12 @@ void main() {
         }
         draw_video_slot_ = -1;
 #endif
+#ifdef __APPLE__
+        draw(frame, dc, command.index);
+#else
         draw(frame, dc, overrides ? overrides + command.index : nullptr, vertex_offsets_[command.index]);
+#endif
+
 #ifdef GX_PC_SETTINGS
         if (fullscreen && screen && fullscreen_slot == 1 && draw_video_slot_ == 1 && !background_drawn) {
           draw_video_layer(fullscreen, fullscreen_slot, *screen);
@@ -1233,7 +1256,56 @@ void main() {
       glSamplerParameterf(s, GL_TEXTURE_MAX_ANISOTROPY_EXT, float(std::clamp(anisotropy_applied_, 1, 16)));
     samplers_.emplace(key, s); return s;
   }
+#ifdef __APPLE__
+  struct Range { size_t offset; GLsizei count; GLenum mode; };
+  std::vector<Range> ranges_;
+  std::vector<unsigned char> packed_vertices_, vs_bytes_, ps_bytes_;
+  size_t vs_stride_ = 0, ps_stride_ = 0;
+
+  // Build one stream per buffer. Each draw binds an aligned slice, preserving GX draw order.
+  void prepare_draws(const gx::Frame& frame,const gx::DrawMatrices* overrides) {
+    GlProbeScope cost(probe_.slot(probe_.buffers));
+    if(!vs_stride_) {
+      GLint a=1; glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT,&a);
+      auto aligned=[a](size_t n){return (n+a-1)/a*a;};
+      vs_stride_=aligned(sizeof(gx::VSConstants)); ps_stride_=aligned(sizeof(gx::PSConstants));
+    }
+    const size_t n=frame.draws.size();
+    ranges_.resize(n); vs_bytes_.resize(n*vs_stride_); ps_bytes_.resize(n*ps_stride_);
+    index_scratch_.clear();
+    for(size_t slot=0;slot<n;++slot) {
+      const auto& dc=frame.draws[slot];
+      auto vertex_override=vertex_offsets_[slot];
+      gx::VSConstants vc{}; gx::PSConstants pc{};
+      gx::fill_vs_constants(dc,vc,scale_,overrides?overrides+slot:nullptr);
+      gx::fill_ps_constants(dc,pc,scale_);
+      std::memcpy(vs_bytes_.data()+slot*vs_stride_,&vc,sizeof vc);
+      std::memcpy(ps_bytes_.data()+slot*ps_stride_,&pc,sizeof pc);
+      const size_t first=index_scratch_.size();
+      gx::DrawTopology topology = gx::DrawTopology::Unsupported;
+      if (dc.segment_count) {
+        for (uint32_t i = 0; i < dc.segment_count; ++i) {
+          const auto& seg = frame.segments.at(dc.first_segment + i);
+          const uint32_t base = vertex_override ? uint32_t(vertex_override + seg.first_vertex - dc.first_vertex) : seg.first_vertex;
+          topology = gx::append_segment_indices(index_scratch_, seg.primitive, seg.vertex_count, base);
+        }
+      } else topology = gx::append_segment_indices(index_scratch_, dc.primitive, dc.vertex_count, vertex_override ? uint32_t(vertex_override) : dc.first_vertex);
+      ranges_[slot]={first*sizeof(uint32_t),GLsizei(index_scratch_.size()-first),
+                     GLenum(topology==gx::DrawTopology::Lines?GL_LINES:GL_TRIANGLES)};
+    }
+    if(!n) return;
+    if(probe_.on) probe_.index_bytes=index_scratch_.size()*sizeof(uint32_t);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,indices_);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,index_scratch_.size()*sizeof(uint32_t),index_scratch_.data(),GL_STREAM_DRAW);
+    glBindBuffer(GL_UNIFORM_BUFFER,uniform_[0]);
+    glBufferData(GL_UNIFORM_BUFFER,vs_bytes_.size(),vs_bytes_.data(),GL_STREAM_DRAW);
+    glBindBuffer(GL_UNIFORM_BUFFER,uniform_[1]);
+    glBufferData(GL_UNIFORM_BUFFER,ps_bytes_.size(),ps_bytes_.data(),GL_STREAM_DRAW);
+  }
+  void draw(const gx::Frame& frame, const gx::DrawCall& dc, size_t slot) {
+#else
   void draw(const gx::Frame& frame, const gx::DrawCall& dc, const gx::DrawMatrices* matrices, size_t vertex_override) {
+#endif
     if (gx::skip_for_effects(effects_filter_, dc)) return;
     if (gx::skip_for_lightweight(lightweight_filter_, frame, dc)) return;   // "Lightweight" 2+: scenery behind the play plane
     GLuint p = program(dc);
@@ -1287,16 +1359,17 @@ void main() {
       if (emitted_.front_face.changed(front)) glFrontFace(front);
       if (emitted_.cull_face.changed(face)) glCullFace(face);
     }
-    gx::VSConstants vc{}; gx::PSConstants pc{};
-    gx::fill_vs_constants(dc, vc, scale_, matrices); gx::fill_ps_constants(dc, pc, scale_);
 #ifdef __APPLE__
-    // Apple's GL-on-Metal flushes the whole command buffer when a buffer the GPU may still read is
-    // updated in place, i.e. once per draw here. Orphaning (new storage each time) avoids that.
-    { GlProbeScope cost(probe_.slot(probe_.buffers));
-    glBindBuffer(GL_UNIFORM_BUFFER, uniform_[0]); glBufferData(GL_UNIFORM_BUFFER, sizeof vc, &vc, GL_STREAM_DRAW);
-    glBindBuffer(GL_UNIFORM_BUFFER, uniform_[1]); glBufferData(GL_UNIFORM_BUFFER, sizeof pc, &pc, GL_STREAM_DRAW);
+    const auto& range = ranges_[slot];
+    if(!range.count) return;
+    {
+      GlProbeScope cost(probe_.slot(probe_.buffers));
+      glBindBufferRange(GL_UNIFORM_BUFFER,0,uniform_[0],slot*vs_stride_,sizeof(gx::VSConstants));
+      glBindBufferRange(GL_UNIFORM_BUFFER,1,uniform_[1],slot*ps_stride_,sizeof(gx::PSConstants));
     }
 #else
+    gx::VSConstants vc{}; gx::PSConstants pc{};
+    gx::fill_vs_constants(dc, vc, scale_, matrices); gx::fill_ps_constants(dc, pc, scale_);
     glBindBuffer(GL_UNIFORM_BUFFER, uniform_[0]); glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof vc, &vc);
     glBindBuffer(GL_UNIFORM_BUFFER, uniform_[1]); glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof pc, &pc);
 #endif
@@ -1312,6 +1385,7 @@ void main() {
       const GLuint samp = sampler(unfiltered ? gx::unfiltered_mode0(dc.textures[unit].mode0) : dc.textures[unit].mode0, dc.textures[unit].mode1);
       if (emitted_.samplers[unit].changed(samp)) glBindSampler(unit, samp);
     }
+#ifndef __APPLE__
     index_scratch_.clear(); gx::DrawTopology topology = gx::DrawTopology::Unsupported;
     if (dc.segment_count) {
       for (uint32_t i = 0; i < dc.segment_count; ++i) {
@@ -1325,11 +1399,16 @@ void main() {
     { GlProbeScope cost(probe_.slot(probe_.buffers));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices_); glBufferData(GL_ELEMENT_ARRAY_BUFFER, index_scratch_.size() * sizeof(uint32_t), index_scratch_.data(), GL_STREAM_DRAW);
     }
+#endif
     if (probe_.on) ++probe_.draws;
     GlProbeScope cost(probe_.slot(probe_.draw));
     const bool wire = gx::look_wire(lightweight_filter_, dc);   // "Lightweight" 5 or a Wire look
     if (wire) { capability(emitted_.cull, GL_CULL_FACE, false); glPolygonMode(GL_FRONT_AND_BACK, GL_LINE); }
+#ifdef __APPLE__
+    glDrawElements(range.mode,range.count,GL_UNSIGNED_INT,reinterpret_cast<const void*>(range.offset));
+#else
     glDrawElements(topology == gx::DrawTopology::Lines ? GL_LINES : GL_TRIANGLES, index_scratch_.size(), GL_UNSIGNED_INT, nullptr);
+#endif
     if (wire) glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
   }
   // MSAA (Anti-aliasing 2x/4x/8x MSAA): draws go to multisampled renderbuffers, blitted into the EFB

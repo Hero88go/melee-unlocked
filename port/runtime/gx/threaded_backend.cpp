@@ -31,6 +31,10 @@
 #include <future>
 #include <cmath>
 #include <thread>
+#ifdef __APPLE__
+#include <future>
+extern std::promise<std::packaged_task<void()>> mac_render_task;
+#endif
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -42,7 +46,13 @@ constexpr double SIM_PERIOD = 1.0 / 60.0;
 
 class ThreadedBackend final : public Backend {
   FrameQueue queue;
+#ifdef __APPLE__
+  std::future<void> worker;
+  void join_worker() { worker.get(); }
+#else
   std::thread worker;
+  void join_worker() { worker.join(); }
+#endif
   RenderOptions options_;
   std::mutex reset_mutex_;
   std::shared_ptr<std::promise<void>> reset_;
@@ -242,13 +252,13 @@ class ThreadedBackend final : public Backend {
         static int told_cap = -2; static long told_hz = -1;
         const long hz = std::lround(host::window_refresh_rate());
         if (live_options.fps_cap > 0 && hz > 0 && (live_options.fps_cap != told_cap || hz != told_hz)) {
-          told_cap = live_options.fps_cap; told_hz = hz;
+          told_cap = (int)live_options.fps_cap; told_hz = hz;
           const double ratio = (double)hz / live_options.fps_cap;
           if (live_options.fps_cap < hz && std::fabs(ratio - std::round(ratio)) > 0.05)
             host::log("display: monitor %ld Hz, frame cap %d: %.2f refreshes a frame, so frames are shown for uneven times "
                       "(choppy) unless G-Sync or FreeSync is on; the Monitor cap or a cap that divides %ld is even",
-                      hz, live_options.fps_cap, ratio, hz);
-          else host::log("display: monitor %ld Hz, frame cap %d", hz, live_options.fps_cap);
+                      hz, told_cap, ratio, hz);
+          else host::log("display: monitor %ld Hz, frame cap %d", hz, told_cap);
         }
       }
       if (host::now_seconds() >= refresh_check) {
@@ -922,7 +932,7 @@ class ThreadedBackend final : public Backend {
   ThreadedBackend(RenderOptions requested, bool visible) : options_(without_exclusive_under_overlay(requested)) {
     std::promise<void> initialized;
     auto ready = initialized.get_future();
-    worker = std::thread([this, options = options_, visible, init = std::move(initialized)]() mutable {
+    auto render = [this, options = options_, visible, init = std::move(initialized)]() mutable {
       // Above normal so other programs cannot delay presentation; below the simulation thread
       // (main.cpp), which an unlocked renderer would otherwise starve.
       SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
@@ -933,12 +943,22 @@ class ThreadedBackend final : public Backend {
           options.api = options_.api = RenderApi::D3D12;
         }
         host::window_prefer_vulkan(options.api == RenderApi::Vulkan);
+#ifdef __APPLE__
+        if (options.fullscreen && visible) host::window_prefer_simple_fullscreen();
+        const bool defer_show = visible && options.fullscreen;
+        visible = visible && !defer_show;
+#endif
         void* window = host::window_create(options.window_w, options.window_h, host::window_title_base().c_str(), visible
 #ifdef _WIN32
             , true
 #endif
         );
+#ifdef __APPLE__
+        if (defer_show) host::window_defer_fullscreen_show();
+        host::log("High refresh: main thread rendering, display %.1f Hz", host::window_refresh_rate());
+#else
         if (options.fullscreen && !options.exclusive_fullscreen) host::window_set_fullscreen(true);
+#endif
         // The swapchain must match the window as it is now (fullscreen covers the monitor, not window_w x window_h).
         int client_w = options.window_w, client_h = options.window_h;
         host::window_client_size(&client_w, &client_h);
@@ -977,9 +997,17 @@ class ThreadedBackend final : public Backend {
         else host::request_exit(3);
         queue.finish(true);
       }
-    });
+    };
+#ifdef __APPLE__
+    // Cocoa and the GL context stay on the main thread. The simulation owns the queue.
+    std::packaged_task<void()> task(std::move(render));
+    worker = task.get_future();
+    mac_render_task.set_value(std::move(task));
+#else
+    worker = std::thread(std::move(render));
+#endif
     try { ready.get(); }
-    catch (...) { queue.finish(true); worker.join(); throw; }
+    catch (...) { queue.finish(true); join_worker(); throw; }
   }
   bool supports_game_reset() const override { return reset_supported_; }
   void reset_game_state() override {
@@ -995,7 +1023,7 @@ class ThreadedBackend final : public Backend {
     }
     done.get();
   }
-  ~ThreadedBackend() override { queue.finish(); worker.join(); }
+  ~ThreadedBackend() override { queue.finish(); join_worker(); }
   void submit_frame(const Frame& frame) override {
     host::SimCostScope cost(host::SIM_QUEUE);
     if (!queue.push(frame)) throw ExitRequested{host::exit_code()};

@@ -61,12 +61,12 @@ uintptr_t import(const char* name) {
   static const Import table[]={
     IMPORT(printf), IMPORT(sprintf), IMPORT(strtoul),
     {"strchr",reinterpret_cast<uintptr_t>(static_cast<char*(*)(char*,int)>(&::strchr))},
-    IMPORT(strlen), IMPORT(memcmp), IMPORT(vsprintf), IMPORT(strncmp), IMPORT(strncpy),
+    IMPORT(strlen), IMPORT(memcmp), IMPORT(vsprintf), IMPORT(strncmp), IMPORT(strncpy), IMPORT(strcat),
     IMPORT(memset), IMPORT(vsnprintf), IMPORT(memcpy), IMPORT(strcpy), IMPORT(fclose),
     {"strrchr",reinterpret_cast<uintptr_t>(static_cast<char*(*)(char*,int)>(&::strrchr))},
     {"memchr",reinterpret_cast<uintptr_t>(static_cast<void*(*)(void*,int,size_t)>(&::memchr))},
     IMPORT(fflush), IMPORT(fopen), IMPORT(getenv), IMPORT(fabsf), IMPORT(strcmp),
-    IMPORT(fprintf), IMPORT(atoi),
+    IMPORT(fprintf), IMPORT(atoi), IMPORT(malloc), IMPORT(free),
     {"fabs",reinterpret_cast<uintptr_t>(static_cast<double(*)(double)>(&::fabs))},
     IMPORT(snprintf), IMPORT(memmove),
     IMPORT(sqrtf), IMPORT(fwrite)
