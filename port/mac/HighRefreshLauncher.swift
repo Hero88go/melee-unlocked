@@ -1,4 +1,4 @@
-// Local entry point for the experimental game. The stock launcher otherwise
+// High FPS entry point. The stock launcher otherwise
 // prefers /Applications/MeleeUnlocked.app, even when started beside this game.
 import AppKit
 import Darwin
@@ -27,17 +27,61 @@ guard fm.isExecutableFile(atPath: game.appendingPathComponent("Contents/MacOS/Me
 else { fail("The high-refresh game is missing. Rebuild this app with the optimized game bundle.") }
 
 let launcherID = "space.towenaar.melee-unlocked-launcher"
-let candidates = ["/Applications/Melee Unlocked Launcher.app", "/Applications/Melee Unlocked Optimized.app"]
-guard let launcher = candidates.compactMap({ Bundle(path: $0) }).first(where: { $0.bundleIdentifier == launcherID }),
-      let exe = launcher.executablePath, fm.isExecutableFile(atPath: exe)
-else { fail("Install Melee Unlocked Launcher in Applications first.") }
+// Keep the launcher's own updater away from the signed resources of High FPS.
+// Cache the verified release in a private, versioned folder, independent of /Applications.
+func prepareLauncher() throws -> String {
+    let archive = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/Launcher.zip")
+    let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                             appropriateFor: nil, create: true)
+    let root = support.appendingPathComponent("Melee Unlocked High FPS/Launcher-1.0.93.1")
+    try fm.createDirectory(at: root, withIntermediateDirectories: true,
+                           attributes: [.posixPermissions: 0o700])
+    let name = "Melee Unlocked Launcher.app"
+    let target = root.appendingPathComponent(name)
+    func executable(_ url: URL) -> String? {
+        guard let bundle = Bundle(url: url), bundle.bundleIdentifier == launcherID,
+              let file = bundle.executablePath, fm.isExecutableFile(atPath: file),
+              fm.fileExists(atPath: url.appendingPathComponent("Contents/Frameworks/libSDL3.dylib").path)
+        else { return nil }
+        return file
+    }
+    if let file = executable(target) { return file }
+    let stage = root.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: stage, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: stage) }
+    let unzip = Process()
+    unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+    unzip.arguments = ["-x", "-k", archive.path, stage.path]
+    try unzip.run()
+    unzip.waitUntilExit()
+    let unpacked = stage.appendingPathComponent(name)
+    guard unzip.terminationStatus == 0, executable(unpacked) != nil else {
+        fail("The included launcher could not be unpacked. Download a fresh copy of High FPS.")
+    }
+    if fm.fileExists(atPath: target.path) {
+        if let file = executable(target) { return file }
+        try fm.moveItem(at: target, to: root.appendingPathComponent("Previous-" + UUID().uuidString + ".app"))
+    }
+    try fm.moveItem(at: unpacked, to: target)
+    guard let file = executable(target) else { fail("The included launcher is incomplete.") }
+    return file
+}
 
 // The launcher hands a second start to an existing process, losing the override.
 if !checking && !NSRunningApplication.runningApplications(withBundleIdentifier: launcherID).isEmpty {
     fail("Quit the game and use ⌘Q to quit Melee Unlocked Launcher. Then reopen High FPS so it can select the optimized game.")
 }
+let exe: String
+do { exe = try prepareLauncher() }
+catch { fail("Could not prepare the included launcher. " + error.localizedDescription) }
 guard setenv("MELEE_MAC_APP", game.path, 1) == 0 else { fail("Could not select the high-refresh game.") }
 if checking {
+    let test = Process()
+    test.executableURL = URL(fileURLWithPath: exe)
+    test.arguments = ["--check-mac-package", "compat"]
+    do { try test.run(); test.waitUntilExit() }
+    catch { fail(error.localizedDescription) }
+    guard test.terminationStatus == 0 else { fail("Launcher startup check failed.") }
     print(String(cString: getenv("MELEE_MAC_APP")))
     exit(0)
 }

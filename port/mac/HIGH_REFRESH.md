@@ -37,10 +37,10 @@ A single frame checks only that frame. A hidden window measures renderer through
 
 ## Launching alongside an installed game
 
-The Mac launcher normally checks Applications before its own folder. A copied launcher alone can therefore start the regular game. To create a local entry point with a fixed game path, use the optimized game bundle with its build manifest and an installed Apple Silicon launcher.
+The Mac launcher normally checks Applications before its own folder. A copied launcher alone can therefore start the regular game. To create a local entry point with a fixed game path, use the optimized game bundle with its build manifest and the [1.0.93.1 Apple Silicon launcher ZIP](https://github.com/towenaarspace/melee-unlocked/releases/download/mac-launcher-v1.0.93.1/Melee-Unlocked-Launcher-macos-arm64-1.0.93.1.zip). Set LAUNCHER_ZIP to the downloaded archive. Packaging validates its SHA-256 and embeds it. The first launch extracts it to a versioned folder under ~/Library/Application Support/Melee Unlocked High FPS. No launcher installation in Applications is required.
 
 ```sh
-bash port/mac/package-high-refresh.sh "$GAME" "$PWD/Melee Unlocked High FPS.app"
+bash port/mac/package-high-refresh.sh "$GAME" "$PWD/Melee Unlocked High FPS.app" "$LAUNCHER_ZIP"
 "$PWD/Melee Unlocked High FPS.app/Contents/MacOS/HighRefresh" --check-routing
 ```
 
