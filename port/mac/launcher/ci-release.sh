@@ -1,7 +1,7 @@
 #!/bin/bash
 # Keeps the Apple Silicon launcher's releases in step with the official ones (.github/workflows/mac-launcher.yml on
 # this fork's main branch runs it on a macOS runner, on mac-launcher-port). It merges the newest official release
-# tag into this branch (the Mac revision starts again at 0), and when no mac-launcher-v<version> release exists for
+# tag into this branch, and when no mac-launcher-v<version> release exists for
 # the result, builds it with package-launcher.sh, pushes the branch and publishes the release with its zip. The
 # launcher's updater (port/runtime/host/updater_mac.inl) installs it from there. A merge conflict opens an issue
 # and stops. DRY_RUN=1 builds without pushing or publishing. Needs GH_TOKEN and a full clone.
@@ -28,15 +28,10 @@ if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
     echo "::error::Merging $latest into $BRANCH conflicts"
     exit 1
   fi
-  echo 0 > port/mac/launcher/MAC_REVISION
-  git add port/mac/launcher/MAC_REVISION
-  git diff --cached --quiet || git commit -m "Mac launcher: revision 0 for $latest"
   merged=1
 fi
 
 version="$(head -1 VERSION)"
-revision="$(head -1 port/mac/launcher/MAC_REVISION 2>/dev/null || echo 0)"
-[ "${revision:-0}" != 0 ] && version="$version.$revision"
 tag="mac-launcher-v$version"
 if gh release view "$tag" -R "$FORK" >/dev/null 2>&1 && [ "$DRY_RUN" != 1 ]; then
   echo "$tag is already released; nothing to do"

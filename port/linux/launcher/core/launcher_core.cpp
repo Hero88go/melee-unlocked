@@ -2184,7 +2184,7 @@ Row row() {
   r.tone = st == State::UpdateAvailable ? Tone::Warn
          : st == State::Failed && !host::updater::check_failed() ? Tone::Bad
          : st == State::Checking || st == State::Failed ? Tone::Dim : Tone::Ok;
-  r.text = std::string("Version ") + MELEE_PORT_VERSION + ". " + line;
+  r.text = "Version " + current_version() + ". " + line;
   r.button = st == State::Failed ? "Retry" : st == State::UpdateAvailable ? "Update and restart"
            : st == State::Checking ? "Checking..." : st == State::Downloading || st == State::ReadyToInstall ? "Updating..."
            : "Check for updates";
@@ -2212,6 +2212,14 @@ bool take_prompt() {
 }
 std::string latest_version() { return host::updater::latest_version(); }
 void install() { host::updater::download_and_install(); }
+bool available() { return host::updater::state() == host::updater::State::UpdateAvailable; }
+std::string current_version() {
+#ifdef MELEE_MAC_LAUNCHER_VERSION
+  return MELEE_MAC_LAUNCHER_VERSION;
+#else
+  return MELEE_PORT_VERSION;
+#endif
+}
 // What's new: each release's notes from GitHub (the same text as the release pages), newest first, with the
 // markdown marks taken out and the Install section (the same every release) left out.
 std::vector<Release> whats_new() {

@@ -24,7 +24,8 @@ std::string mac_download_prefix() {
 }
 std::string mac_asset(const std::string& version) { return "Melee-Unlocked-Launcher-macos-arm64-" + version + ".zip"; }
 
-// "1.0.89" or "1.0.89.2" (a Mac-only fix on top of the game's 1.0.89): up to four numbers, compared in order.
+// "1.0.89": the official release's version, three numbers. Anything else (the early 1.0.89.1 and 1.0.89.2 Mac
+// builds) is never offered, so Mac versions match the official ones.
 bool mac_version_ok(const std::string& v) {
   if (v.empty() || v.size() > 24) return false;
   int dots = 0;
@@ -32,7 +33,7 @@ bool mac_version_ok(const std::string& v) {
     if (v[i] == '.') { if (i == 0 || i + 1 == v.size() || v[i - 1] == '.' || ++dots > 3) return false; }
     else if (v[i] < '0' || v[i] > '9') return false;
   }
-  return dots >= 2;
+  return dots == 2;
 }
 bool mac_newer(const std::string& a, const std::string& b) {
   long x[4] = {0, 0, 0, 0}, y[4] = {0, 0, 0, 0};

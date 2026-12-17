@@ -37,15 +37,8 @@ if(APPLE)
   target_sources(melee_launcher_core PRIVATE core/mac_platform.mm core/mac_game_bridge.cpp)
   set_source_files_properties(core/mac_platform.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   target_link_libraries(melee_launcher_core PUBLIC "-framework Foundation" "-framework Security" iconv)
-  # The Mac launcher's own version: the game's VERSION plus port/mac/launcher/MAC_REVISION for Mac-only fixes
-  # (1.0.89.1). Its updater compares against it; the rest of the launcher keeps the game's version.
-  file(STRINGS "${PORT}/mac/launcher/MAC_REVISION" MELEE_MAC_REVISION LIMIT_COUNT 1)
-  set(MELEE_MAC_LAUNCHER_VERSION "${MELEE_LAUNCHER_VERSION}")
-  if(MELEE_MAC_REVISION AND NOT MELEE_MAC_REVISION STREQUAL "0")
-    set(MELEE_MAC_LAUNCHER_VERSION "${MELEE_LAUNCHER_VERSION}.${MELEE_MAC_REVISION}")
-  endif()
-  target_compile_definitions(melee_launcher_core PRIVATE MELEE_MAC_LAUNCHER_VERSION="${MELEE_MAC_LAUNCHER_VERSION}")
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PORT}/mac/launcher/MAC_REVISION")
+  # The Mac launcher's version is the official release it is built from (VERSION): it updates only when they do.
+  target_compile_definitions(melee_launcher_core PRIVATE MELEE_MAC_LAUNCHER_VERSION="${MELEE_LAUNCHER_VERSION}")
 endif()
 # Only the core and the shared logic see compat/windows.h: its Win32 names would collide with Qt's headers.
 set_source_files_properties(${MELEE_LAUNCHER_CORE_COMPAT_SOURCES}
@@ -94,7 +87,7 @@ if(APPLE)
   set_target_properties(melee_launcher PROPERTIES MACOSX_BUNDLE ON OUTPUT_NAME "Melee Unlocked"
     MACOSX_BUNDLE_GUI_IDENTIFIER space.towenaar.melee-unlocked-launcher
     MACOSX_BUNDLE_BUNDLE_NAME "Melee Unlocked" MACOSX_BUNDLE_SHORT_VERSION_STRING "${MELEE_LAUNCHER_VERSION}"
-    MACOSX_BUNDLE_BUNDLE_VERSION "${MELEE_MAC_LAUNCHER_VERSION}")
+    MACOSX_BUNDLE_BUNDLE_VERSION "${MELEE_LAUNCHER_VERSION}")
   target_link_options(melee_launcher PRIVATE "-Wl,-rpath,@executable_path/../Frameworks")
 else()
   target_link_options(melee_launcher PRIVATE "-Wl,-rpath,\$ORIGIN/lib" -Wl,--enable-new-dtags)

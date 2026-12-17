@@ -12,9 +12,7 @@ cmake -S port/mac/launcher -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="$QT;$(brew_prefix openssl@3);$(brew_prefix curl);$(brew_prefix sdl2)"
 cmake --build "$build" --target melee_launcher
 version="$(head -1 VERSION)"
-revision="$(head -1 port/mac/launcher/MAC_REVISION 2>/dev/null || echo 0)"
-# The Mac launcher's version (its updater reads CFBundleVersion): VERSION, plus .MAC_REVISION for Mac-only fixes.
-[ "${revision:-0}" != 0 ] && version="$version.$revision"
+# The Mac launcher's version is the official one (its updater reads CFBundleVersion): no Mac-only numbers.
 app="$build/Melee Unlocked Launcher.app"
 rm -rf "$app" "$build/Melee-Unlocked-Launcher-macos-arm64-$version.zip"
 cp -R "$build/launcher/Melee Unlocked.app" "$app"
