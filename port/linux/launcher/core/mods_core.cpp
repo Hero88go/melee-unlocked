@@ -12,6 +12,9 @@
 //  - Game plugins (SHFFL, Perfect Pivot) are Windows DLLs: listed, not offered.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "launcher_core.h"
+#ifdef __APPLE__
+#include "mac_platform.h"
+#endif
 #include "core_internal.h"
 
 #include "disc_rvz.h"
@@ -26,6 +29,7 @@
 #include <openssl/evp.h>
 #include <fcntl.h>
 #include <spawn.h>
+#include <signal.h>
 #include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -63,7 +67,37 @@ constexpr const char* kBuiltin20xx = "builtin-20xx-melee-103";
 const char* const kCancelled = "Cancelled. Nothing was installed.";
 
 std::string mods_path() { return g_dir + "/Mods"; }
-std::string settings_path() { return g_dir + "/port-settings.ini"; }
+std::string settings_path() {
+#ifdef __APPLE__
+  if(std::getenv("MELEE_HIGH_REFRESH")) {
+    const fs::path profile=g_dir+"/port-settings-optimized.ini";
+    std::error_code ec;
+    if(!fs::exists(profile,ec)) {
+      fs::path seed=g_dir+"/port-settings-high-refresh.ini";
+      if(!fs::exists(seed,ec)) seed=g_dir+"/port-settings.ini";
+      // Match first-run defaults in the High FPS host, even when a mod is selected before Play.
+      static std::mutex seedMutex;
+      std::lock_guard<std::mutex> guard(seedMutex);
+      if(!fs::exists(profile,ec)) {
+        std::ifstream src(seed);
+        if(!src && fs::exists(seed,ec)) return profile.string();
+        const auto staged=profile.string()+".init-"+std::to_string(getpid());
+        std::ofstream out(staged);
+        for(std::string line;std::getline(src,line);) {
+          auto k=line.substr(0,line.find(' '));
+          if(k!="scale" && k!="ssaa" && k!="vsync" && k!="vsyncchoice" && k!="fps" &&
+             k!="showfps" && k!="showfps_yougame2") out<<line<<"\n";
+        }
+        out<<"scale 2\nssaa 1\nvsync 0\nvsyncchoice 1\nfps -1\nshowfps 1\nshowfps_yougame2 1\n";
+        out.close();
+        if(out && !src.bad()) fs::create_hard_link(staged,profile,ec);
+        fs::remove(staged,ec);
+      }
+    }
+    return profile.string();
+  }
+#endif
+  return g_dir + "/port-settings.ini"; }
 std::string lower(std::string s) { for (char& c : s) c = char(std::tolower((unsigned char)c)); return s; }
 bool ends_with(const std::string& s, const char* suffix) {
   const size_t n = std::strlen(suffix);
@@ -185,7 +219,12 @@ std::string tool(const char* shipped, std::initializer_list<const char*> system)
     if (auto found = find_program(name); !found.empty()) return found;
   return {};
 }
-std::string xdelta_tool() { return tool("xdelta3", {"xdelta3"}); }
+std::string xdelta_tool() {
+#ifdef __APPLE__
+  auto bundled=fs::path(mac_platform::self_exe()).parent_path()/"xdelta3";
+  if(access(bundled.c_str(),X_OK)==0) return bundled.string();
+#endif
+  return tool("xdelta3", {"xdelta3"}); }
 // A full 7-Zip first: 7zr opens only .7z, and a mod such as the ACE build comes as a .zip (owner 12-12, SteamOS). An older
 // release's own tools/7zr is still used when nothing else is there.
 std::string sevenzip_tool() {
@@ -669,6 +708,9 @@ void install_file(const fs::path& file, const std::string& id, const std::string
   end_job(job);
 }
 
+#ifdef __APPLE__
+#include "mac_looks.inl"
+#endif
 void download_and_install(CatalogMod mod, std::string iso) {
   auto flag = begin_job(mod.id);
   if (!flag) return;
@@ -892,6 +934,22 @@ std::string room_disc(int variant) {
   return {};
 }
 
+#ifdef __APPLE__
+// The Mac host changes directory to User/Slippi and vanilla-only suspends
+// disc overlays. Give it an absolute cosmetic source, leaving gameplay alone.
+// Diet editions already load via exact_look_of and the profile's Looks folder.
+void append_mac_look(std::vector<std::string>& args) {
+  for (const auto& arg : args)
+    if (arg == "--look-iso" || arg.rfind("--mod-", 0) == 0 || arg == "--scan-mods") return;
+  const auto profile = readProfile();
+  for (int i = 0; i < 2; ++i) {
+    if (!activeLook(i, profile) || !lookReady(i)) continue;
+    args.insert(args.end(), {"--look-iso", fs::absolute(lookPath(i)).string()});
+    return;
+  }
+}
+#endif
+
 void mods_init() {
   std::thread([] { rescan_now(); }).detach();
   std::thread(refresh_catalog).detach();
@@ -908,6 +966,13 @@ std::string mods_summary() {
     const auto& m = entry.second;
     if (m.enabled && runs_here(m)) { packs += (on ? ", " : " ") + m.name; ++on; }
   }
+#ifdef __APPLE__
+  auto profile=readProfile();
+  for(int i=2;i<5;i++) if(lookReady(i) && activeLook(i,profile)) {
+    packs+=(on?", ":" ")+std::string(looks[i].name);
+    ++on;
+  }
+#endif
   if (!on) return "Mods: none active";
   return (on == 1 ? std::string("Mod (1) active:") : "Mods (" + std::to_string(on) + ") active:") + packs;
 }
@@ -937,9 +1002,32 @@ std::vector<Card> cards() {
   const bool playing = in::playing();
   const bool scanning = in::g_scans > 0;
   std::vector<Card> out;
+#ifdef __APPLE__
+  auto profile=in::readProfile();
+  for(int i=0;i<5;i++) {
+    const auto& l=in::looks[i];
+    Card c;
+    c.id=l.id; c.name=l.name;
+    const bool ready=in::lookReady(i), busy=in::is_busy(c.id), idle=!playing && !in::lookBusy;
+    c.check=ready; c.on=ready && in::activeLook(i,profile);
+    c.credits=i<2?"Animelee team":"Diet Melee team";
+    c.state=ready?(c.on?"Active":"Installed"):in::size_text(in::archives[std::min(i,2)].bytes)+" download";
+    c.state+="  |  "+in::size_text(l.bytes)+" on disk";
+    c.state_tone=c.on?Tone::Ok:Tone::Text;
+    c.line=status.count(c.id)?status[c.id]:playing?"Quit the game to change looks.":i<2?"Cel-shaded character models":"Low-detail artwork";
+    if(percent.count(c.id)) c.percent=percent[c.id];
+    c.primary={busy?"Cancel":!ready?"Get":c.on?"Turn off":"Use",true,idle||busy,true};
+    c.second={"Import",!ready,idle,false};
+    c.remove={"Remove",ready,idle,false};
+    out.push_back(std::move(c));
+  }
+#endif
   for (const Row& row : all) {
     const auto& m = row.catalog;
     const auto& f = row.installed;
+#ifdef __APPLE__
+    if((m.id=="animelee" || m.id=="animelee-dbz") && (!row.found || f.path==in::lookPath(m.id=="animelee"?0:1).string())) continue;
+#endif
     Card c;
     c.id = m.id;
     c.name = m.name;
@@ -1056,7 +1144,15 @@ std::vector<Card> cards() {
   return out;
 }
 
+#ifdef __APPLE__
+void import_look(const std::string& id,const std::string& path) {
+  for(int i=0;i<5;i++) if(id==in::looks[i].id) in::lookAction(i,Slot::Second,path);
+}
+#endif
 void press(const std::string& id, Slot slot) {
+#ifdef __APPLE__
+  for(int i=0;i<5;i++) if(id==in::looks[i].id) {in::lookAction(i,slot);return;}
+#endif
   if (id == "melee-stage-builder") {
     core::open_path(slot == Slot::Primary ? launcher::stage_builder::kLatestRelease : launcher::stage_builder::kProject);
     return;
@@ -1142,6 +1238,10 @@ std::string footer(Tone* tone) {
     std::lock_guard<std::mutex> lock(in::g_mutex);
     if (in::g_status.count("drop")) { *tone = Tone::Text; return in::g_status["drop"]; }
   }
+#ifdef __APPLE__
+  *tone=Tone::Faint;
+  return "Get installs and activates one look at a time. Import accepts the original patch archive. Your Melee ISO stays unchanged.";
+#else
   if (!in::tools_present()) {
     *tone = Tone::Warn;
     return "The mod tools are missing (tools/xdelta3 and tools/7za, or xdelta3 and 7zip from your system's packages). "
@@ -1149,5 +1249,6 @@ std::string footer(Tone* tone) {
   }
   *tone = Tone::Faint;
   return "Drop a .zip, .7z, .xdelta, .iso or .gci anywhere on the launcher. Saves stay when you remove a pack.";
+#endif
 }
 }  // namespace core::mods

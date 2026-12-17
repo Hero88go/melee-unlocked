@@ -176,10 +176,12 @@ void MainWindow::refresh_state(bool status) {
       s.status.mods_on = summary != L10(QStringLiteral("Mods: none active"));
       s.status.mods = s.status.mods_on && colon >= 0 ? summary.mid(colon + 1).trimmed() : QStringLiteral("none");
     }
-    s.status.version = QString::fromUtf8(core::version());
+    s.status.version = QString::fromStdString(core::updates::current_version());
     const std::string latest = core::updates::latest_version();
     const auto row = core::updates::row();
-    s.status.update = !latest.empty() && latest != core::version() ? L10a(QStringLiteral("Update to %1")).arg(QString::fromStdString(latest))
+    // Only when the updater found a newer release: "1.0.89.2" (a Mac revision) is not newer than itself just
+    // because it differs from the game's "1.0.89".
+    s.status.update = !latest.empty() && core::updates::available() ? L10a(QStringLiteral("Update to %1")).arg(QString::fromStdString(latest))
                       : !row.button.empty() ? QString::fromStdString(row.button) : L10(QStringLiteral("Check for updates"));
     for (const auto& l : core::lang::languages())
       if (l.code == core::lang::current()) s.status.language = QString::fromStdString(l.native);

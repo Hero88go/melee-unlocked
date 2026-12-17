@@ -7,6 +7,7 @@
 #define NOMINMAX
 #endif
 #include "launcher_skin.h"
+#include "launcher_emoji.h"
 #include "../runtime/hle/room_attributes.h"
 #include "../runtime/hle/room_theme.h"
 #include "launcher_pad.h"
@@ -617,7 +618,9 @@ void scrollbar(HDC dc, const Scroll& s, double x, double top, double h) {
   fill_box(dc, x, std::min(ty, top + h - th), 4, th, 2, P.dim);
 }
 // The wheel over a list: three rows a notch, never past its last row.
+bool picker_wheel(POINT p, int delta);   // launcher_skin_beta.inl: the emoji picker scrolls
 bool wheel(POINT p, int delta) {
+  if (picker_wheel(p, delta)) return true;
   if (PtInRect(&g_pub_area, p)) {   // the public chat: 48 units a notch, never past the oldest line or below the newest
     const double before = g_pub_scroll;
     g_pub_scroll = std::clamp(g_pub_scroll + delta * 48.0 / WHEEL_DELTA, 0.0, std::max(0.0, g_pub_scroll_max));
@@ -1766,7 +1769,7 @@ void show() {
       if (m == WM_KEYUP || m == WM_CHAR || m == WM_LBUTTONUP || m == WM_SETTEXT || m == EM_REPLACESEL) InvalidateRect(e, nullptr, FALSE);   // the @name pills drawn again
       if (m == WM_KEYDOWN && wp == VK_RETURN) {   // Enter sends to the channel shown: public chat (YouGame's #general), party, a friend
         if (mention_complete(g_mention_sel)) return 0;   // a name being typed after @: Enter finishes it first (as Discord)
-        const std::wstring text = box_text(e);
+        const std::wstring text = launcher::emoji::with_codes(box_text(e));   // ":wave:" typed is sent as the emoji (owner 12-15)
         const wchar_t* buf = text.c_str();
         if (const int lim = chat_limit(); lim > 0 && (int)text.size() > lim) { MessageBeep(MB_OK); return 0; }   // the red count says by how much
         if (!g_edit_id.empty()) {   // editing your own message: Enter saves it

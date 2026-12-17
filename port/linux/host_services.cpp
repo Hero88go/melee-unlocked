@@ -28,7 +28,11 @@
 #include <ctime>
 #include <deque>
 #ifdef __APPLE__
+#ifdef __arm64__
+#define MU_MAC_ARM64 1
+#else
 #include "../mac/elf_loader.h"
+#endif
 #include <csetjmp>
 #else
 #include <dlfcn.h>
@@ -67,7 +71,13 @@ int disc_fd = -1;
 uint64_t disc_size = 0;
 std::array<uint8_t, 0x440> disc_header{};
 #ifdef __APPLE__
+#ifdef MU_MAC_ARM64
+// Darwin reserves the low 4 GiB. Keep console addresses separate from host pointers.
+uint8_t* mem1_storage = nullptr;
+uint8_t* cache_storage = nullptr;
+#else
 mac_elf::Image mac_image;
+#endif
 // SPIKE: Darwin cannot unwind exceptions across an unregistered ELF image.
 // The C game has no C++ destructors. Stop only at host callback boundaries.
 std::jmp_buf mac_stop_boundary;
@@ -239,8 +249,8 @@ bool load_disc(std::string* error) {
   if (!read_disc(rumble_file.start, archive_header, sizeof archive_header) ||
       !host::disc_archive_header(archive_header, sizeof archive_header, rumble_file.length, &archive_error))
     return fail(error, "ISO contains damaged LbRb.dat: " + archive_error);
-  std::memcpy(reinterpret_cast<void*>(mem1_base), disc_header.data(), 0x20);
-  auto low = [](uint32_t offset, uint32_t value) { std::memcpy(reinterpret_cast<void*>(mem1_base + offset), &value, 4); };
+  std::memcpy(memory_pointer(mem1_base, 0x20), disc_header.data(), 0x20);
+  auto low = [](uint32_t offset, uint32_t value) { std::memcpy(memory_pointer(mem1_base + offset, 4), &value, 4); };
   low(0x28, 24u << 20); low(0xCC, 0); low(0xF0, 24u << 20);
   low(0xF8, 162000000); low(0xFC, 486000000);
   log("disc: retail NTSC 1.02, %zu filesystem entries, %llu bytes", files.size(), (unsigned long long)disc_size);
@@ -352,6 +362,7 @@ void h_log(const char* text) {
 void h_panic(const char* file, int32_t line, const char* message) {
   log("game panic: %s:%d: %s", file ? file : "?", line, message ? message : "");
 #ifdef __APPLE__
+  if (!mac_running) throw Stop{1}; // service_self_test has no game jump boundary
   stop_now(1);
 #else
   throw Stop{1};
@@ -910,6 +921,7 @@ void ax_output(const int16_t* rl, uint32_t frames) {
 #endif
 }
 
+#ifndef MU_MAC_ARM64
 bool inspect_image(std::string* error) {
 #ifdef __APPLE__
   (void)error;
@@ -951,6 +963,7 @@ bool inspect_image(std::string* error) {
   return true;
 #endif
 }
+#endif
 } // namespace
 
 void log(const char* format, ...) { va_list args; va_start(args, format); write_log(format, args); va_end(args); }
@@ -958,6 +971,21 @@ void set_video_sinks(FifoSink fifo, RetraceSink retrace, void* user) { fifo_sink
 void set_frame_observer(FrameObserver observer, void* user) { frame_observer=observer; observer_user=user; }
 bool reserve_memory(std::string* error) {
   if (memory_reserved) return true;
+#ifdef MU_MAC_ARM64
+  auto allocate = [](size_t bytes) {
+    return static_cast<uint8_t*>(mmap(nullptr, bytes, PROT_READ | PROT_WRITE,
+                                      MAP_PRIVATE | MAP_ANON, -1, 0));
+  };
+  auto* mem = allocate(mem1_bytes);
+  if (mem == MAP_FAILED) return fail(error, "cannot allocate MEM1");
+  auto* cache = allocate(locked_cache_bytes);
+  if (cache == MAP_FAILED) {
+    munmap(mem, mem1_bytes);
+    return fail(error, "cannot allocate locked cache");
+  }
+  mem1_storage = mem;
+  cache_storage = cache;
+#else
   auto reserve = [](uintptr_t address, size_t bytes) -> void* {
 #ifdef MAP_FIXED_NOREPLACE
     void* p = mmap(reinterpret_cast<void*>(address), bytes, PROT_READ | PROT_WRITE,
@@ -992,10 +1020,25 @@ bool reserve_memory(std::string* error) {
 #endif
     return fail(error, message);
   }
+#endif
   memory_reserved = true;
   return true;
 }
 
+#ifdef MU_MAC_ARM64
+bool check_disc(const std::string& path, std::string* error) {
+  if (memory_reserved || disc_fd >= 0) return fail(error, "disc check requires an inactive host");
+  cfg = {};
+  cfg.iso_path = path;
+  const bool ok = reserve_memory(error) && load_disc(error);
+  shutdown();
+  return ok;
+}
+
+bool initialize(const Config&, std::string* error) {
+  return fail(error, "arm64 diagnostics only: the x86-64 game library requires Rosetta");
+}
+#else
 bool initialize(const Config& config, std::string* error) {
   if (initialized || module || disc_fd >= 0) return fail(error, "native Linux host is already initialized; shut it down first");
   cfg=config; count={}; game={}; audio={}; stop_requested=false; stop_code=0; resimulating=false;
@@ -1065,6 +1108,7 @@ bool initialize(const Config& config, std::string* error) {
       mem1_bytes >> 20, aram_bytes >> 20, cfg.headless ? ", headless" : "");
   return true;
 }
+#endif
 
 int run() {
   if (!initialized) { log("native Linux host is not initialized"); return 1; }
@@ -1097,21 +1141,27 @@ void shutdown() {
   for (auto& controller : controllers) { if (controller) SDL_GameControllerClose(controller); controller=nullptr; }
   if (sdl_owned) { SDL_QuitSubSystem(sdl_owned); sdl_owned=0; }
 #endif
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MU_MAC_ARM64)
   if (module) { mac_image.unload(); module=nullptr; }
-#else
+#elif !defined(__APPLE__)
   if (module) { dlclose(module); module=nullptr; }
 #endif
   game={}; api={}; image_regions.clear(); image_mappings.clear(); image_bytes=0;
   if (disc_fd >= 0) { close(disc_fd); disc_fd=-1; }
   files.clear(); paths.clear(); completions.clear(); aram.clear();
   if (memory_reserved) {
+#ifdef MU_MAC_ARM64
+    munmap(mem1_storage, mem1_bytes);
+    munmap(cache_storage, locked_cache_bytes);
+    mem1_storage = cache_storage = nullptr;
+#else
 #ifdef __APPLE__
     mac_elf::deactivate_mem1();
 #else
     munmap(reinterpret_cast<void*>(mem1_base), mem1_bytes);
 #endif
     munmap(reinterpret_cast<void*>(locked_cache_base), locked_cache_bytes);
+#endif
     memory_reserved=false;
   }
   if (log_file) { std::fclose(log_file); log_file=nullptr; }
@@ -1129,12 +1179,19 @@ uint8_t* memory_pointer(uint32_t address, uint32_t size) {
   if (address < (64u << 20)) at=mem1_base + address;
   else if (address >= 0xC0000000u && address < 0xC4000000u) at=mem1_base + (address & 0x03FFFFFFu);
   const uint64_t end=uint64_t(at) + size;
+#ifdef MU_MAC_ARM64
+  if (!memory_reserved) return nullptr;
+  if (at >= mem1_base && end <= mem1_base + mem1_bytes) return mem1_storage + (at - mem1_base);
+  if (at >= locked_cache_base && end <= locked_cache_base + locked_cache_bytes)
+    return cache_storage + (at - locked_cache_base);
+#else
   if (memory_reserved && at >= mem1_base && end <= mem1_base + mem1_bytes) return reinterpret_cast<uint8_t*>(at);
   if (memory_reserved && at >= locked_cache_base && end <= locked_cache_base + locked_cache_bytes) return reinterpret_cast<uint8_t*>(at);
   for (const auto& region : image_mappings) {
     const uintptr_t start=reinterpret_cast<uintptr_t>(region.address);
     if (at >= start && end <= uint64_t(start) + region.size) return reinterpret_cast<uint8_t*>(at);
   }
+#endif
   return nullptr;
 }
 void request_stop(int code) { stop_requested=true; stop_code=code; }
@@ -1158,7 +1215,14 @@ bool service_self_test(const char* scratch_directory, std::string* error) {
     cfg={}; cfg.card_dir=test_dir.string(); count={}; boot_ticks=123ull*MU_TB_HZ;
     api=make_api(); aram.assign(aram_bytes,0);
     std::memcpy(disc_header.data(),"GALE01",6);
+#ifdef MU_MAC_ARM64
+    expect(memory_pointer(mem1_base,mem1_bytes)==mem1_storage,"translated MEM1");
+    *memory_pointer(mem1_base+17,1)=42;
+    expect(*memory_pointer(17,1)==42 && *memory_pointer(0xc0000011,1)==42,"alias writes");
+    expect(!memory_pointer(0xffffffffu,2),"address overflow rejection");
+#else
     expect(memory_pointer(0x80000000u,mem1_bytes)==reinterpret_cast<uint8_t*>(mem1_base),"MEM1 direct mapping");
+#endif
     expect(memory_pointer(0,4)==memory_pointer(0x80000000u,4),"MEM1 physical alias");
     expect(memory_pointer(0xC0000000u,4)==memory_pointer(0x80000000u,4),"MEM1 uncached alias");
     expect(memory_pointer(0x80000000u+mem1_bytes-1,2)==nullptr,"MEM1 overrun rejection");
@@ -1224,7 +1288,7 @@ bool service_self_test(const char* scratch_directory, std::string* error) {
   // Delete only the private directory created by mkdtemp above. Existing files
   // in the requested scratch root never participate in the acceptance test.
   std::filesystem::remove_all(test_dir,ec);
-  if (success) log("native host services: fixed memory, clock, ARAM, SHA-1 and persistent GCI checks passed");
+  if (success) log("native host services: memory, clock, ARAM, SHA-1 and persistent GCI checks passed");
   return success;
 }
 } // namespace linux_host

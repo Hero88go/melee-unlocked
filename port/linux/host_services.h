@@ -55,6 +55,9 @@ void set_frame_observer(FrameObserver observer, void* user);
 // Call at the start of main, before large allocations. Fails without overwriting
 // existing mappings. initialize also calls this when necessary.
 bool reserve_memory(std::string* error = nullptr);
+#if defined(__APPLE__) && defined(__arm64__)
+bool check_disc(const std::string& path, std::string* error);
+#endif
 bool initialize(const Config&, std::string* error = nullptr);
 int run();
 void shutdown();

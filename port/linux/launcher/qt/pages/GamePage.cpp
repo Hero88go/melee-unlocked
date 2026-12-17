@@ -246,7 +246,11 @@ void GamePage::paintEvent(QPaintEvent*) {
       note = L10(QStringLiteral("No Melee disc chosen yet: press Browse and pick your Melee NTSC 1.02 ISO. A disc in the Mods folder only loads as a mod."));
       c = kClassicWarn;
     } else if (s.game_missing) {
+#ifdef __APPLE__
+      note = QStringLiteral("Melee Unlocked for Mac (MeleeUnlocked.app) is not installed. Put MeleeUnlocked.app in your Applications folder.");
+#else
       note = QStringLiteral("melee_source is missing from the game folder, so the Source Port cannot start. Extract the whole release archive again.");
+#endif
       c = kClassicWarn;
     }
     wrapped(p, note, QRectF(CX, note_y, CW, 32), font11(), c);

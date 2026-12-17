@@ -332,6 +332,8 @@ Row row();
 void press();                 // the row's button
 bool take_prompt();           // true once per launch when an update is available and no game runs (1.0.73)
 std::string latest_version();
+bool available();             // the updater found a newer release than this copy (not a plain string compare)
+std::string current_version(); // this copy's version as the updater compares it (the Mac one with its revision)
 void install();               // download, check, unpack, update.sh
 struct NoteLine {
   enum class Kind { Heading, Bullet, Text } kind = Kind::Text;
@@ -514,3 +516,7 @@ void set_password_prompt(std::function<bool(std::string* password)> prompt);
 }  // namespace yglobby
 
 }  // namespace core
+
+#ifdef __APPLE__
+namespace core::mods { void import_look(const std::string&,const std::string&); }
+#endif

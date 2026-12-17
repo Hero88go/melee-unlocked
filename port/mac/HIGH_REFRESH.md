@@ -1,6 +1,6 @@
-# Experimental high refresh rendering on macOS
+# High refresh rendering on macOS
 
-The 1.0.19.2 package uses the tested v1.0.19 host and game library from commit 6594748d, with the self-contained entry point merged into main. The newer main game source retains its own version and needs matching assets. It is independent of the Mac launcher updater. Use a separate game bundle when testing. Do not mix the host and library from different game versions.
+The 1.0.19.4 package uses the tested v1.0.19 host and game library from commit 6594748d, with the self-contained entry point merged into main. The newer main game source retains its own version and needs matching assets. It is independent of the Mac launcher updater. Use a separate game bundle when testing. Do not mix the host and library from different game versions.
 
 ## Design
 
@@ -37,10 +37,12 @@ A single frame checks only that frame. A hidden window measures renderer through
 
 ## Launching alongside an installed game
 
-The Mac launcher normally checks Applications before its own folder. A copied launcher alone can therefore start the regular game. To create a local entry point with a fixed game path, use the optimized game bundle with its build manifest and the [1.0.93.1 Apple Silicon launcher ZIP](https://github.com/towenaarspace/melee-unlocked/releases/download/mac-launcher-v1.0.93.1/Melee-Unlocked-Launcher-macos-arm64-1.0.93.1.zip). Set LAUNCHER_ZIP to the downloaded archive. Packaging validates its SHA-256 and embeds it. The first launch extracts it to a versioned folder under ~/Library/Application Support/Melee Unlocked High FPS. No launcher installation in Applications is required.
+The High FPS download includes the optimized game host and Mac Launcher 1.0.93.3. For [visual mods](launcher/MODS.md), use Mods in this launcher. To package it locally, set GAME to the optimized game bundle with its build manifest. Build the launcher first, then embed its ZIP. The first launch extracts it to a versioned folder under ~/Library/Application Support/Melee Unlocked High FPS. No launcher installation in Applications is required.
 
 ```sh
-bash port/mac/package-high-refresh.sh "$GAME" "$PWD/Melee Unlocked High FPS.app" "$LAUNCHER_ZIP"
+bash port/mac/launcher/package-launcher.sh
+LAUNCHER_ZIP=build-mac-launcher/Melee-Unlocked-Launcher-macos-arm64-1.0.93.3.zip
+bash port/mac/package-high-refresh.sh "$GAME" "$PWD/Melee Unlocked High FPS.app" "$LAUNCHER_ZIP" "$(shasum -a 256 "$LAUNCHER_ZIP" | cut -d' ' -f1)"
 "$PWD/Melee Unlocked High FPS.app/Contents/MacOS/HighRefresh" --check-routing
 ```
 

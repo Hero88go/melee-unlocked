@@ -39,6 +39,15 @@
 #pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "bcrypt.lib")
 
+#ifdef __APPLE__
+#include <climits>
+#include <fcntl.h>
+#include <mach-o/dyld.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char** environ;
+#endif
 namespace host::updater {
 namespace {
 // Tests only: MELEE_UPDATER_TEST_BASE=http://127.0.0.1:<port> answers the release list and serves the downloads in
@@ -264,6 +273,11 @@ void rollback_message(const std::string& s) { std::lock_guard<std::mutex> lk(g_m
 #ifdef _WIN32
 constexpr const char* kPlatformAsset = "-win64.zip";
 constexpr bool kWindowsOnlyAssets = true;    // also MeleePort-<v>-win64.zip and the DLSS5-Experimental zip
+#elif defined(__APPLE__)
+// The Apple Silicon launcher (port/mac/launcher): releases carry no Mac launcher asset, so nothing matches and it
+// never downloads. The Linux archive it would otherwise pick installs Linux programs beside the Mac app.
+constexpr const char* kPlatformAsset = "-macos-arm64-launcher.zip";
+constexpr bool kWindowsOnlyAssets = false;
 #else
 constexpr const char* kPlatformAsset = "-linux-x86_64.tar.gz";
 constexpr bool kWindowsOnlyAssets = false;
@@ -611,6 +625,9 @@ std::string releases_from_feed(const std::string& feed) {
   }
   return list.empty() ? std::string() : list.dump();
 }
+#ifdef __APPLE__
+#include "updater_mac.inl"
+#endif
 }  // namespace
 
 std::string releases_from_feed_for_test(const std::string& feed) { return releases_from_feed(feed); }
@@ -625,6 +642,11 @@ void check(const std::string& current_version, bool install_experimental) {
     g_state = State::UpToDate;
     return;
   }
+#ifdef __APPLE__
+  // The Apple Silicon launcher updates from its own releases (updater_mac.inl), never the game's.
+  mac_check();
+  return;
+#endif
   // The launcher's own check (not the Retry after a failed one) asks again quietly before it reports a failure
   // (updater_check_retry.h): on a fresh install its first ask can come before the network or GitHub answers.
   const bool quiet = g_state.load() != State::Failed;
@@ -1051,6 +1073,10 @@ std::string relaunch_command() {
 void download_and_install() {
   if (g_state != State::UpdateAvailable) return;
   join();
+#ifdef __APPLE__
+  mac_download_and_install();
+  return;
+#endif
   g_state = State::Downloading;
   set_message("Downloading update...");
   g_thread = std::thread([] {

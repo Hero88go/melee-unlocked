@@ -1,3 +1,28 @@
+## Apple Silicon compatibility mode
+
+[Download Play Melee for Apple Silicon](https://github.com/towenaarspace/melee-unlocked/releases/tag/mac-arm64-v0.2.0) or build the app with `bash port/mac/package-arm64.sh`.
+
+This fork adds a native arm64 launcher and host diagnostics for macOS 15+.
+Gameplay uses the Intel host and game library in an **existing Mac installation**
+through Rosetta. The launcher does not rebuild or upgrade that installation.
+
+**Orca controllers** require the packaged Play Melee app. Quit Dolphin and Slippi
+Dolphin, connect the Orca in GameCube adapter mode, then open Play Melee.
+The adapter bridge is for local play. See the [controller notes](port/mac/README.md#orca-controller-support).
+
+For the separate command-line launcher without adapter support, install Apple Command Line Tools and run
+
+```sh
+bash port/mac/build-arm64.sh
+./build-mac-arm64/melee_mac --play "/path/to/GALE01.iso"
+```
+
+The default app is `/Applications/MeleeUnlocked.app`. For another location, set
+`MELEE_MAC_APP` to the path of the app bundle. See the [Mac notes](port/mac/README.md)
+for test coverage and remaining native port work.
+
+---
+
 
 # Melee Unlocked 1.0
 

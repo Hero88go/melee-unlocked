@@ -1,3 +1,4 @@
+import CryptoKit
 // High FPS entry point. The stock launcher otherwise
 // prefers /Applications/MeleeUnlocked.app, even when started beside this game.
 import AppKit
@@ -33,7 +34,7 @@ func prepareLauncher() throws -> String {
     let archive = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/Launcher.zip")
     let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                              appropriateFor: nil, create: true)
-    let root = support.appendingPathComponent("Melee Unlocked High FPS/Launcher-1.0.93.1")
+    let root = support.appendingPathComponent("Melee Unlocked High FPS/Launcher-Mods-\(SHA256.hash(data: try Data(contentsOf: archive, options: .mappedIfSafe)).prefix(8).map { String(format: "%02x", $0) }.joined())")
     try fm.createDirectory(at: root, withIntermediateDirectories: true,
                            attributes: [.posixPermissions: 0o700])
     let name = "Melee Unlocked Launcher.app"
@@ -41,7 +42,8 @@ func prepareLauncher() throws -> String {
     func executable(_ url: URL) -> String? {
         guard let bundle = Bundle(url: url), bundle.bundleIdentifier == launcherID,
               let file = bundle.executablePath, fm.isExecutableFile(atPath: file),
-              fm.fileExists(atPath: url.appendingPathComponent("Contents/Frameworks/libSDL3.dylib").path)
+              fm.isExecutableFile(atPath: url.appendingPathComponent("Contents/MacOS/xdelta3").path),
+              fm.fileExists(atPath: url.appendingPathComponent("Contents/Frameworks/libSDL2-2.0.0.dylib").path)
         else { return nil }
         return file
     }
@@ -74,11 +76,13 @@ if !checking && !NSRunningApplication.runningApplications(withBundleIdentifier: 
 let exe: String
 do { exe = try prepareLauncher() }
 catch { fail("Could not prepare the included launcher. " + error.localizedDescription) }
+setenv("MELEE_HIGH_REFRESH", "1", 1)
 guard setenv("MELEE_MAC_APP", game.path, 1) == 0 else { fail("Could not select the high-refresh game.") }
 if checking {
     let test = Process()
     test.executableURL = URL(fileURLWithPath: exe)
-    test.arguments = ["--check-mac-package", "compat"]
+    let compat = fm.fileExists(atPath: URL(fileURLWithPath: exe).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Frameworks/libSDL3.dylib").path)
+    test.arguments = ["--check-mac-package", compat ? "compat" : "native"]
     do { try test.run(); test.waitUntilExit() }
     catch { fail(error.localizedDescription) }
     guard test.terminationStatus == 0 else { fail("Launcher startup check failed.") }

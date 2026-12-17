@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ModsPage.h"
+#include <QMessageBox>
 
 #include "../MeleeText.h"
 #include "../SkinPaint.h"
@@ -209,6 +210,21 @@ void ModsPage::act(int card, int slot) {
   if (card == F_REFRESH) { core::mods::rescan(); return; }
   if (card < 0 || card >= int(cards_.size())) return;
   const auto& c = cards_[size_t(card)];
+#ifdef __APPLE__
+  if (Slot(slot)==Slot::Remove && c.second.label=="Import") {
+    const auto id=c.id;
+    if(QMessageBox::question(this,"Remove look",QString("Remove %1 from this Mac? Your original ISO and saves will stay in place.").arg(q(c.name)),
+        QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Yes)
+      core::mods::press(id,Slot::Remove);
+    return;
+  }
+  if (Slot(slot)==Slot::Second && c.second.label=="Import") {
+    const auto id=c.id;
+    auto file=QFileDialog::getOpenFileName(this,"Choose the official patch archive",QDir::homePath(),"Patch archives (*.zip *.tar.gz)");
+    if(!file.isEmpty()) core::mods::import_look(id,file.toStdString());
+    return;
+  }
+#endif
   if (Slot(slot) == Slot::Second && c.second.label == "Add file...") {
     // "Add file...": the downloaded patch zip, .xdelta or disc, installed as a drop is.
     const QString picked = QFileDialog::getOpenFileName(

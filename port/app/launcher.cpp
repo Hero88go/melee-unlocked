@@ -3327,9 +3327,13 @@ void choose_version() {
   RECT r{}; GetWindowRect(g_versions_btn, &r);
   // The Brawl Online look asks from its status line, where that button is not: the menu opened at the hidden
   // button's place, far above (11-29 report). There it opens at the mouse, above the line.
-  POINT at{r.left, r.top};
-  if (launcher::skin::shown()) GetCursorPos(&at);
-  const UINT picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_BOTTOMALIGN, at.x, at.y, 0, g_main, nullptr);
+  POINT at{r.left, r.bottom};
+  if (launcher::skin::shown()) { GetCursorPos(&at); r = RECT{at.x - 1, at.y - 1, at.x + 1, at.y + 1}; }
+  // Owner 12-16 ("the dialog doesn't open near the Choose version button"): the list is taller than the room above the
+  // button, so Windows pushed it to the top of the screen. Windows now places it beside the button, below it when it
+  // fits and else above, never over it (TPM_VERTICAL with the button as the rectangle to keep clear).
+  TPMPARAMS keep{sizeof keep, r};
+  const UINT picked = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_VERTICAL, at.x, at.y, g_main, &keep);
   DestroyMenu(menu);
   SetTimer(g_main, ID_TIMER_STANDBY, 800, nullptr);
   if (picked == 1904) { launcher::skin::set_gpu_accel(!launcher::skin::gpu_accel()); save_ini(); return; }   // the web view keeps its start value until a restart, as the drawing does

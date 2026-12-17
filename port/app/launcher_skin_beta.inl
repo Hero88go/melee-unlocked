@@ -375,6 +375,20 @@ bool is_walter_account(const std::wstring& username) {
   for (const wchar_t* w : kWalterUsernames) if (*w && _wcsicmp(w, username.c_str()) == 0) return true;
   return false;
 }
+// YouGame's own helper bot (username ygbot, unique on YouGame; owner 12-16: "rename YG Bot to YouGame Bot, give it the
+// YouGame controller icon, add the Bot tag"). A display name of "YG Bot" alone is never taken for it.
+bool is_yougame_bot(const std::wstring& username) { return !username.empty() && _wcsicmp(username.c_str(), L"ygbot") == 0; }
+// YouGame's icon (yougame.co/icon.svg): a red rounded square, a white controller, a red plus and two red buttons.
+void yougame_icon(HDC dc, double x, double y, double px) {
+  const double k = px / 28.0;
+  const COLORREF red = RGB(0xFF, 0x00, 0x00), white = RGB(0xFF, 0xFF, 0xFF);
+  fill_box(dc, x, y, px, px, 7 * k, red);
+  fill_box(dc, x + 5 * k, y + 9.5 * k, 18 * k, 9 * k, 4.5 * k, white);
+  fill_box(dc, x + 9.25 * k, y + 11.5 * k, 1.5 * k, 5 * k, 0.6 * k, red);
+  fill_box(dc, x + 7.5 * k, y + 13.25 * k, 5 * k, 1.5 * k, 0.6 * k, red);
+  dot(dc, x + 17.4 * k, y + 12.7 * k, 2.2 * k, red);
+  dot(dc, x + 19.8 * k, y + 15.3 * k, 2.2 * k, red);
+}
 struct MsgLine { std::string id; std::wstring body, name, sender; bool mine; long long at; };
 std::vector<MsgLine> g_msg_lines;
 // Translate (owner 12-14, with the Perfect Pivot mod installed): the game's offline translator, Mods/Plugins/PerfectPivot.
@@ -721,8 +735,9 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
           } else tx(dc, L"Original message was not loaded", content_x, y + 3, g_f12, P.dim, content_w);
         }
         // Owner 12-14: Walter in the lobby chat, with his own picture and a BOT tag (as Discord's APP).
-        const bool walter = is_walter_account(it->sender);
+        const bool walter = is_walter_account(it->sender), yg_bot = is_yougame_bot(it->sender);
         if (walter) ctext::draw_emote(dc, 0, (int)X(x), (int)X(y + 7 + ry), (int)X(28));
+        else if (yg_bot) yougame_icon(dc, x, y + 7 + ry, 28);
         else avatar(dc, main, x, y + 7 + ry, 28, sender ? sender->avatar : std::string(), it->name);
         launcher::yglobby::Player who;
         if (sender) who = *sender; else if (it->mine) who = d.me; else { who.code = it->sender; who.name = it->name; }
@@ -733,11 +748,12 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
           for (const auto& st : d.leaders)
             if ((!st.user.empty() && _wcsicmp(st.user.c_str(), it->sender.c_str()) == 0) || _wcsicmp(st.name.c_str(), it->name.c_str()) == 0) { who.rating = st.rating; break; }
         const COLORREF nc = launcher::yglobby::chat_name_colour(who, it->mine ? kOk : name_col(it->name));
-        const double nw = std::min(content_w - 70, text_w(dc, g_chat_name, it->name) * 96.0 / dpi());
-        tx(dc, it->name, content_x, y + 6 + ry, g_chat_name, nc, nw + 2);
+        const std::wstring shown_name = yg_bot ? std::wstring(L"YouGame Bot") : it->name;
+        const double nw = std::min(content_w - 70, text_w(dc, g_chat_name, shown_name) * 96.0 / dpi());
+        tx(dc, shown_name, content_x, y + 6 + ry, g_chat_name, nc, nw + 2);
         // Owner 12-14 ("my DEV tag is not popping up in chat"): the same tag as the player list, after the name.
         double after = content_x + nw + 8;
-        if (walter) {
+        if (walter || yg_bot) {
           const double bw = text_w(dc, g_f11b, L"BOT") * 96.0 / dpi() + 10;
           fill_box(dc, after - 2, y + 9 + ry, bw, 15, 4, RGB(0x58, 0x65, 0xF2));
           tx(dc, L"BOT", after - 2, y + 10 + ry, g_f11b, RGB(255, 255, 255), bw, DT_CENTER);
@@ -1585,10 +1601,11 @@ void emoji_text_draw(HDC dc, const std::string& utf8, double x, double y, double
 // ---------------------------------------------------------------- the emoji and fighter picker
 // One round button at the right end of every Message box; a panel above it: emoji on top, the 26 fighters' stock
 // icons under them (their :code:, drawn as icons in every chat, the game's included).
-const wchar_t* const kPickEmoji[] = {L"\U0001F602", L"\U0001F923", L"\U0001F62D", L"\U0001F605", L"\U0001F60E", L"\U0001F525",
-                                     L"\U0001F44D", L"\U0001F44E", L"\U0001F44F", L"\U0001F64F", L"\U0001F480", L"\U0001F621",
-                                     L"\U0001F62E", L"\U0001F914", L"\U0001F60F", L"\U0001F634", L"❤️", L"\U0001F4AF",
-                                     L"\U0001F389", L"\U0001F440", L"\U0001F633", L"\U0001F91D", L"\U0001F624", L"\U0001F9C2"};
+// Owner 12-15 ("missing some emojis like wave and crossed hands"): the whole set in launcher_emoji.h, five rows shown,
+// the wheel scrolls it, the hovered one's :name: beside the heading.
+constexpr int kPickEmojiBase = 1000, kPickRows = 5;
+int g_pick_scroll = 0;   // rows scrolled down
+RECT g_pick_emoji_area{};
 bool g_pick_pub = false;   // the picker was opened from the public chat's box (owner 12-08), else a direct message's
 std::string public_body8(const std::wstring& w) {
   std::string s;
@@ -1655,7 +1672,7 @@ void picker_button(HDC dc, double x, double y, bool pub) {
 }
 void picker_panel(HDC dc) {
   if (!g_pick_open) return;
-  const double cell = 30, pw = 8 * cell + 16, ph = 3 * cell + 4 * cell + 40 + cell + 16;
+  const double cell = 30, pw = 8 * cell + 16, ph = kPickRows * cell + 4 * cell + 40 + cell + 16;
   const double x = std::max(8.0, g_pick_x + 24 - pw);
   double y = g_pick_y - ph - 8;
   box(dc, x + 2, y + 3, pw, ph, 10, &P.shell, nullptr);
@@ -1670,13 +1687,26 @@ void picker_panel(HDC dc) {
   }
   y += cell + 16;
   tx(dc, L"Emoji", x + 10, y + 6, g_f11, P.dim);
-  for (int i = 0; i < 24; ++i) {
-    const double cx = x + 8 + (i % 8) * cell, cy = y + 22 + (i / 8) * cell;
-    if (is_hot(A_DM_PICK_ITEM, i)) fill_box(dc, cx, cy, cell - 2, cell - 2, 6, P.soft_page);
-    ctext::draw(dc, kPickEmoji[i], (float)X(cx + 5), (float)X(cy + 4), (float)X(17), 1000.0f, RGB(255, 255, 255));
-    hit(R(cx, cy, cell - 2, cell - 2), A_DM_PICK_ITEM, i);
+  const int rows = (launcher::emoji::kCount + 7) / 8;
+  g_pick_scroll = std::clamp(g_pick_scroll, 0, std::max(0, rows - kPickRows));
+  if (g_hot_act == A_DM_PICK_ITEM && g_hot_arg >= kPickEmojiBase && g_hot_arg < kPickEmojiBase + launcher::emoji::kCount) {
+    const std::string n = std::string(":") + launcher::emoji::kAll[g_hot_arg - kPickEmojiBase].name + ":";
+    tx(dc, std::wstring(n.begin(), n.end()), x + 60, y + 6, g_f11, P.text2, pw - 70, DT_RIGHT);
   }
-  const double fy = y + 22 + 3 * cell + 4;
+  g_pick_emoji_area = R(x, y + 20, pw, kPickRows * cell + 4);
+  for (int r = 0; r < kPickRows; ++r) for (int c = 0; c < 8; ++c) {
+    const int i = (g_pick_scroll + r) * 8 + c;
+    if (i >= launcher::emoji::kCount) break;
+    const double cx = x + 8 + c * cell, cy = y + 22 + r * cell;
+    if (is_hot(A_DM_PICK_ITEM, kPickEmojiBase + i)) fill_box(dc, cx, cy, cell - 2, cell - 2, 6, P.soft_page);
+    ctext::draw(dc, launcher::emoji::kAll[i].glyph, (float)X(cx + 5), (float)X(cy + 4), (float)X(17), 1000.0f, RGB(255, 255, 255));
+    hit(R(cx, cy, cell - 2, cell - 2), A_DM_PICK_ITEM, kPickEmojiBase + i);
+  }
+  if (rows > kPickRows) {   // where the shown rows sit in the whole set
+    const double th = kPickRows * cell - 4, bh = std::max(18.0, th * kPickRows / rows), by = y + 22 + (th - bh) * g_pick_scroll / (rows - kPickRows);
+    fill_box(dc, x + pw - 6, by, 3, bh, 1.5, P.line_strong);
+  }
+  const double fy = y + 22 + kPickRows * cell + 4;
   tx(dc, L"Fighters", x + 10, fy - 2, g_f11, P.dim);
   const auto& codes = chat::wire::icon_codes();
   for (int i = 0; i < (int)codes.size(); ++i) {
@@ -1685,6 +1715,11 @@ void picker_panel(HDC dc) {
     launcher::yglobby::draw_stock(dc, codes[i].character, X(cx + 3), X(cy + 3), X(22));
     hit(R(cx, cy, cell - 2, cell - 2), A_DM_PICK_ITEM, 100 + i);
   }
+}
+bool picker_wheel(POINT p, int delta) {
+  if (!g_pick_open || !PtInRect(&g_pick_emoji_area, p) || !delta) return false;
+  g_pick_scroll += delta > 0 ? -1 : 1;   // one row a notch
+  return true;
 }
 void g_react_pick_reset() { g_pick_react_id.clear(); }   // the box's own picker types, never reacts
 void beta_react_action(int a, int arg) {
@@ -1699,7 +1734,7 @@ void picker_insert(int item) {
   std::wstring add;
   if (item == 200) add = L":walter:";
   else if (item == 201) add = L":bailey:";
-  else if (item >= 0 && item < 24) add = kPickEmoji[item];
+  else if (item >= kPickEmojiBase && item < kPickEmojiBase + launcher::emoji::kCount) add = launcher::emoji::kAll[item - kPickEmojiBase].glyph;
   else if (item >= 100 && item - 100 < (int)chat::wire::icon_codes().size()) {
     const std::string code = std::string(":") + chat::wire::icon_codes()[item - 100].code + ":";
     add = std::wstring(code.begin(), code.end());
@@ -2237,13 +2272,13 @@ void beta_dm_action(int a, int arg) {
     case A_DM_SEND: {
       if (g_dm_edit && g_dm_focus == kRailAll && g_party_chat_scope.empty()) {   // the rail's All tab: public chat
         wchar_t b[512] = {}; GetWindowTextW(g_dm_edit, b, 511);
-        if (b[0]) { launcher::yglobby::public_chat_send(b); SetWindowTextW(g_dm_edit, L""); }
+        if (b[0]) { launcher::yglobby::public_chat_send(launcher::emoji::with_codes(b)); SetWindowTextW(g_dm_edit, L""); }
         break;
       }
       if (!g_dm_edit || g_edit_scope.second.empty()) break;
       wchar_t b[2048] = {};
       GetWindowTextW(g_dm_edit, b, 2047);
-      std::wstring t = b;
+      std::wstring t = launcher::emoji::with_codes(b);
       while (!t.empty() && iswspace(t.back())) t.pop_back();
       if (t.empty()) break;
       if (g_edit_scope.first) {
