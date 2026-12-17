@@ -159,6 +159,38 @@ target_link_libraries(full_runtime PUBLIC port_opus)
 target_link_libraries(full_runtime PUBLIC full_native_animation full_enet full_imgui PkgConfig::LIBUSB SDL2::SDL2 OpenGL::GL
   GLEW::GLEW CURL::libcurl OpenSSL::Crypto PkgConfig::FFMPEG Threads::Threads X11::X11 X11::Xext ${CMAKE_DL_LIBS} m)
 
+# Sys composition needs the delta files beside the program, as the release packaging lays them out
+# (tools/package_linux_release.py): sysgen fails any file it must compose without them, and the
+# static engine composes GameSetup_gui.dat on boot.
+file(GLOB MELEE_SYS_DELTA_FILES "${PORT}/sys_deltas/*.vcdiff")
+function(melee_copy_sys_deltas target)
+  add_custom_command(TARGET ${target} POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${target}>/deltas"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PORT}/sys_deltas/manifest.json" "$<TARGET_FILE_DIR:${target}>/deltas/manifest.json"
+    VERBATIM)
+  foreach(delta_file ${MELEE_SYS_DELTA_FILES})
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${delta_file}" "$<TARGET_FILE_DIR:${target}>/deltas/"
+      VERBATIM)
+  endforeach()
+endfunction()
+
+# The Static Recomp engine (melee_port): the generated PowerPC translation of the whole game,
+# running against the same full_runtime. Proven on Linux by the spike in AGENTS.md: every guest
+# unit compiles with g++, the link closes against full_runtime with the rejecting RAM-translator
+# stubs, and the boot executes translated guest code. The RAM translator itself (the x64 JIT for
+# code appearing in RAM at run time) stays out for now — the interpreter is its correct fallback,
+# so RAM-injected Gecko code still runs, at interpreter speed.
+include("${MELEE_PORT_GEN}/guest_sources.cmake")
+add_library(full_guest STATIC ${GUEST_SOURCES} "${MELEE_PORT_GEN}/function_names.cpp" "${MELEE_PORT_GEN}/gecko_data.cpp")
+target_include_directories(full_guest PUBLIC "${MELEE_PORT_GEN}" "${PORT}/runtime/ppc" PRIVATE "${PORT}/runtime/hle" "${COMPAT}")
+target_compile_features(full_guest PUBLIC cxx_std_17)
+# No windows.h preinclude here: the translation is freestanding C++ — its only MSVC-ism is
+# <intrin.h>, which the compat folder answers. The fp flags are the parity-critical ones
+# (docs/linux-native-0.9.md): no contraction, no reassociation, exact IEEE at every step.
+target_compile_options(full_guest PRIVATE ${MELEE_HOST_ARCH} -ffp-contract=off -fno-strict-aliasing -Wno-unknown-pragmas -Wno-multichar)
+set_target_properties(full_guest PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # The Vulkan renderer's DXC path (gx_dxc_linux.cpp) against the shipped libdxcompiler.so.
 add_executable(linux_dxc_spirv_test "${PORT}/tests/linux_dxc_spirv_test.cpp" "${PORT}/runtime/gx/gx_dxc_linux.cpp")
 target_include_directories(linux_dxc_spirv_test PRIVATE "${PORT}/third_party")
@@ -271,6 +303,56 @@ elseif(MELEE_LINUX_GAME_LIBRARY AND EXISTS "${MELEE_LINUX_GAME_LIBRARY}")
     VERBATIM)
   add_dependencies(melee_source melee_game_copy)
 endif()
+
+# The Static Recomp engine: the same application as melee_source, but the game is the translated
+# PowerPC in full_guest instead of melee_game.so — main.cpp without MELEE_SOURCE_PORT is exactly
+# that configuration, as on Windows. Gecko codes load through runtime/host/static_gecko.cpp (in
+# full_runtime) against the gecko_data tables compiled into full_guest. RAM-injected code runs on
+# the interpreter through the rejecting stubs in ram_translator_stub.cpp.
+add_executable(melee_port ../embed/yougame_embed_x11.c "${PORT}/app/main.cpp" settings_window_linux.cpp
+  "${PORT}/app/source_p2p.cpp" ram_translator_stub.cpp)
+target_include_directories(melee_port PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${PORT}/runtime/abi" "${PORT}/app")
+target_compile_definitions(melee_port PRIVATE MELEE_PORT_VERSION="${MELEE_PORT_VERSION}"
+  MELEE_CPU_BASELINE_NAME="${MELEE_CPU_BASELINE}" MELEE_VERSION_COMMAS=${MELEE_VERSION_COMMAS})
+target_compile_options(melee_port PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${MELEE_LINUX_COMMON_FLAGS}>")
+target_compile_features(melee_port PRIVATE c_std_99)
+if(YOUGAME_RANKED_BRANCH)
+  target_compile_definitions(melee_port PRIVATE YOUGAME_RANKED_BRANCH=1)
+endif()
+if(YOUGAME_AGENT_TEST_HOOK)
+  target_compile_definitions(melee_port PRIVATE YOUGAME_AGENT_TEST_HOOK)
+endif()
+set_target_properties(melee_port PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_options(melee_port PRIVATE -pie -rdynamic "-Wl,-rpath,\$ORIGIN/lib" -Wl,--enable-new-dtags)
+# full_guest and full_runtime call each other (the translation into the runtime's helpers, the
+# dispatch back into the translation): rescan the pair as one group, as the spike's manual link did.
+target_link_libraries(melee_port PRIVATE "$<LINK_GROUP:RESCAN,full_guest,full_runtime>" full_mu_net port_disc_rvz)
+add_custom_command(TARGET melee_port POST_BUILD
+  COMMAND "${CMAKE_COMMAND}" -E copy_directory "${PORT}/slippi_sys" "$<TARGET_FILE_DIR:melee_port>/Sys"
+  VERBATIM)
+melee_copy_sys_deltas(melee_port)
+
+# The shipped Gecko code handler executing in the static engine, against in-memory fixtures —
+# no disc needed. This is the regression net for RAM-code injection on Linux: C0/C2 hooks,
+# interpreted RAM continuations, the write-generation tracking.
+add_executable(linux_static_gecko_test "${PORT}/tests/static_gecko_test.cpp" ram_translator_stub.cpp console_test_stubs.cpp ../embed/yougame_embed_x11.c)
+target_compile_options(linux_static_gecko_test PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${MELEE_LINUX_COMMON_FLAGS}>")
+target_link_libraries(linux_static_gecko_test PRIVATE "$<LINK_GROUP:RESCAN,full_guest,full_runtime>" full_mu_net port_disc_rvz)
+set_target_properties(linux_static_gecko_test PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_options(linux_static_gecko_test PRIVATE -pie)
+add_test(NAME linux_static_gecko COMMAND linux_static_gecko_test)
+set_tests_properties(linux_static_gecko PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+
+# Routine-for-routine bit parity between the translation and the GCC-built native routines
+# (sourceport/game's mu_parity library): the exact proof that the static engine's floating point
+# and integer behavior matches the native game's, without driving menus. Needs the disc, so it
+# is not a ctest — run it with --iso <disc> --dll build-linux-game/mu_parity.so.
+add_executable(linux_native_parity "${PORT}/tests/native_parity.cpp" ram_translator_stub.cpp console_test_stubs.cpp ../embed/yougame_embed_x11.c)
+target_include_directories(linux_native_parity PRIVATE "${PORT}/runtime")
+target_compile_options(linux_native_parity PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${MELEE_LINUX_COMMON_FLAGS}>")
+target_link_libraries(linux_native_parity PRIVATE "$<LINK_GROUP:RESCAN,full_guest,full_runtime>" full_mu_net port_disc_rvz)
+set_target_properties(linux_native_parity PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_options(linux_native_parity PRIVATE -pie)
 
 # The launcher (MeleeUnlocked).
 add_subdirectory(../launcher "${CMAKE_CURRENT_BINARY_DIR}/launcher")
