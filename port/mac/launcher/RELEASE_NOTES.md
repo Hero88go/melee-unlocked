@@ -1,5 +1,7 @@
-<!-- Template for port/mac/launcher/ci-release.sh: {VERSION}, {COMMIT}, {SHA256}. -->
+<!-- Template for port/mac/launcher/ci-release.sh: {VERSION}, {BASE}, {COMMIT}, {SHA256}. -->
 [Download Melee Unlocked Launcher {VERSION} for Apple Silicon](https://github.com/towenaarspace/melee-unlocked/releases/download/mac-launcher-v{VERSION}/Melee-Unlocked-Launcher-macos-arm64-{VERSION}.zip)
+
+**Based on the official [Melee Unlocked {BASE}](https://github.com/hero88go/melee-unlocked/releases/tag/v{BASE}) release.** A version with a fourth number (for example 1.0.89.2) is a Mac-only fix build on top of that release; the game itself is the same.
 
 The official Melee Unlocked launcher, running natively on Apple Silicon Macs. It's the same launcher as Windows and Linux, built from the Linux version (Qt 6). It has the lobby, Play unranked / ranked / 2v2, public and friends rooms, Spectate, Replays, Mods, chat and the friends list.
 
