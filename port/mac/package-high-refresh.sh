@@ -3,7 +3,7 @@
 set -euo pipefail
 game="${1:?Pass the optimized MeleeUnlocked.app path}"
 app="${2:?Pass a new output .app path}"
-launcher="${3:?Pass the Mac launcher 1.0.93.2 release ZIP}"
+launcher="${3:?Pass the Mac launcher 1.0.93.3 release ZIP}"
 expected="${4:?Pass the SHA-256 of the freshly packaged launcher}"
 test "$(shasum -a 256 "$launcher" | cut -d' ' -f1)" = "$expected" || { echo "Unexpected launcher ZIP" >&2; exit 1; }
 test ! -e "$app" || { echo "Choose a new output path." >&2; exit 1; }
@@ -20,7 +20,7 @@ plutil -insert CFBundleName -string "Melee Unlocked High FPS" "$c/Info.plist"
 plutil -insert CFBundleExecutable -string HighRefresh "$c/Info.plist"
 plutil -insert CFBundlePackageType -string APPL "$c/Info.plist"
 plutil -insert CFBundleShortVersionString -string 1.0.19 "$c/Info.plist"
-plutil -insert CFBundleVersion -string 3 "$c/Info.plist"
+plutil -insert CFBundleVersion -string 4 "$c/Info.plist"
 plutil -insert LSMinimumSystemVersion -string 15.0 "$c/Info.plist"
 nested="$c/Resources/MeleeUnlocked.app"
 ditto "$game" "$nested"
@@ -29,7 +29,7 @@ codesign --force --sign - "$nested/Contents/Frameworks/libSDL2-2.0.0.dylib"
 mv "$nested/Contents/Resources/build-manifest.json" "$c/Resources/build-manifest.json"
 codesign --force --sign - "$nested"
 digest=$(shasum -a 256 "$nested/Contents/MacOS/MeleeUnlocked" | cut -d' ' -f1)
-plutil -replace channel -string mac-high-refresh-v1.0.19.3 "$c/Resources/build-manifest.json"
+plutil -replace channel -string mac-high-refresh-v1.0.19.4 "$c/Resources/build-manifest.json"
 plutil -replace host_sha256 -string "$digest" "$c/Resources/build-manifest.json"
 plutil -convert json "$c/Resources/build-manifest.json"
 codesign --force --sign - "$app"

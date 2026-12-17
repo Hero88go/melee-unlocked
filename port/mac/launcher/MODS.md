@@ -16,3 +16,9 @@ build-mac-launcher/test_mac_looks "$(mktemp -d)/profile" "$ISO" "$CE_ZIP" "$DBZ_
 ```
 
 The High FPS wrapper takes an optimized game bundle, a new destination app path, the launcher ZIP and its SHA-256 as positional arguments to `port/mac/package-high-refresh.sh`. Its unpack directory includes the archive digest so that an older launcher cannot silently take over.
+
+## Checking the active look
+
+Quit the previous launcher and open the new High FPS app. Select a look, then start Play Melee. No in-game toggle is required. Animelee uses the host's `--look-iso` option for compatible visual assets while keeping the clean disc and standard gameplay. The Mac host changes its working directory to User/Slippi, so the launcher passes an absolute path. Explicit gameplay mod launches keep their own arguments. Diet variants use the saved Look preset and the Looks folder beside the settings file.
+
+Check `~/Library/Application Support/MeleeUnlocked/User/Slippi/melee_port.log` after startup. For Animelee, look for `looks: the standard game with the looks of` and the number of overridden disc files. For Diet, look for `from the player's pack`. The vanilla-only gameplay message can appear in a successful cosmetic launch. A scanner entry marked enabled by itself does not prove that the game loaded the assets.

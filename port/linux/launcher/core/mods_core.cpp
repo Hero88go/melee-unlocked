@@ -934,6 +934,22 @@ std::string room_disc(int variant) {
   return {};
 }
 
+#ifdef __APPLE__
+// The Mac host changes directory to User/Slippi and vanilla-only suspends
+// disc overlays. Give it an absolute cosmetic source, leaving gameplay alone.
+// Diet editions already load via exact_look_of and the profile's Looks folder.
+void append_mac_look(std::vector<std::string>& args) {
+  for (const auto& arg : args)
+    if (arg == "--look-iso" || arg.rfind("--mod-", 0) == 0 || arg == "--scan-mods") return;
+  const auto profile = readProfile();
+  for (int i = 0; i < 2; ++i) {
+    if (!activeLook(i, profile) || !lookReady(i)) continue;
+    args.insert(args.end(), {"--look-iso", fs::absolute(lookPath(i)).string()});
+    return;
+  }
+}
+#endif
+
 void mods_init() {
   std::thread([] { rescan_now(); }).detach();
   std::thread(refresh_catalog).detach();

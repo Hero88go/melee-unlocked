@@ -543,6 +543,9 @@ void play(const std::vector<std::string>& extra) {
   if (!check_ready()) return;
   auto a = base_args();
   a.insert(a.end(), extra.begin(), extra.end());
+#ifdef __APPLE__
+  append_mac_look(a);
+#endif
   g_replay_active = false;
   if (start_process(a)) status("Melee Unlocked is running.");
 }

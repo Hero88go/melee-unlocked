@@ -18,6 +18,15 @@ int main(int argc,char** argv){
       if(c.primary.enabled && c.primary.label!="Cancel") {
         std::cout<<c.name<<": "<<c.state<<" "<<c.line<<std::endl;
         if(c.on!=expected) exit(1);
+        std::vector<std::string> args{"game", "--vanilla-only"};
+        core::internal::append_mac_look(args);
+        if (expected && index<2) {
+          auto disc=fs::absolute(fs::path(argv[1])/"Mods"/"Discs"/(c.id+".iso"));
+          if(args.size()!=4 || args[2]!="--look-iso" || args[3]!=disc.string()) exit(6);
+        } else if(args.size()!=2) exit(7);
+        std::vector<std::string> custom{"--mod-iso","other.iso"};
+        core::internal::append_mac_look(custom);
+        if(custom.size()!=2) exit(8);
         return;
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
