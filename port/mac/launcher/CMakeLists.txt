@@ -23,3 +23,7 @@ add_library(full_monocypher STATIC "${PORT}/third_party/monocypher/monocypher.c"
 target_include_directories(full_monocypher PUBLIC "${PORT}/third_party/monocypher")
 
 add_subdirectory("${PORT}/linux/launcher" "${CMAKE_CURRENT_BINARY_DIR}/launcher")
+
+# Optional integration harness. Needs a user-provided vanilla disc, never a build input.
+add_executable(test_mac_looks EXCLUDE_FROM_ALL test-looks.cpp)
+target_link_libraries(test_mac_looks PRIVATE melee_launcher_core)

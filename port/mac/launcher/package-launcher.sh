@@ -39,6 +39,16 @@ if LC_ALL=C grep -aFq '@loader_path/libSDL3.dylib' "$frameworks/libSDL2-2.0.0.dy
   install_name_tool -id '@loader_path/libSDL3.dylib' "$frameworks/libSDL3.dylib"
   codesign --force --sign - "$frameworks/libSDL3.dylib"
 fi
+# Bundle the patcher so Finder launches do not depend on Homebrew or shell PATH.
+patcher="$app/Contents/MacOS/xdelta3"
+cp -L "$(brew_prefix xdelta)/bin/xdelta3" "$patcher"
+cp -L "$(brew_prefix xz)/lib/liblzma.5.dylib" "$frameworks/liblzma.5.dylib"
+chmod u+w "$patcher" "$frameworks/liblzma.5.dylib"
+dep=$(otool -L "$patcher" | awk '/liblzma/{print $1;exit}')
+install_name_tool -change "$dep" '@loader_path/../Frameworks/liblzma.5.dylib' "$patcher"
+install_name_tool -id '@loader_path/liblzma.5.dylib' "$frameworks/liblzma.5.dylib"
+codesign --force --sign - "$frameworks/liblzma.5.dylib"
+codesign --force --sign - "$patcher"
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 if otool -L "$app/Contents/MacOS/Melee Unlocked" | grep -q /opt/homebrew; then

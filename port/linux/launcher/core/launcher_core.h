@@ -516,3 +516,7 @@ void set_password_prompt(std::function<bool(std::string* password)> prompt);
 }  // namespace yglobby
 
 }  // namespace core
+
+#ifdef __APPLE__
+namespace core::mods { void import_look(const std::string&,const std::string&); }
+#endif
