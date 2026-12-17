@@ -57,6 +57,16 @@ std::string prepare_sys_assets(const std::string& user_dir, const std::string& d
                ", so Melee Unlocked cannot build its online menus from it.\n\nIn the launcher, Browse to an unmodified "
                "Melee NTSC 1.02 ISO. A modded disc can go into Mods instead, where it plays on top of the original.";
       }
+      // 12-16 (a Steam Deck, 1.0.88): a file the disc's table lists could not be read whole (GrOt.dat), so the image is
+      // cut short or damaged, the player's disc and not a crash. Said plainly, no crash report.
+      if (error.find("missing, unreadable or wrong-sized disc source") != std::string::npos) {
+        host::log("Sys generation failed: %s", error.c_str());
+        const auto colon = error.rfind("disc source ");
+        const std::string file = colon != std::string::npos ? error.substr(colon + 12) : "";
+        return "This Melee disc image is incomplete or damaged" + (file.empty() ? std::string() : " (its " + file + " could not be read)") +
+               ", so Melee Unlocked cannot start from it.\n\nMake a new copy of your Melee NTSC 1.02 disc (a full 1.35 GB ISO, "
+               "not a trimmed or compressed one) and choose it in the launcher.";
+      }
       // The game's own files are not all there (no Sys or deltas folder beside the game: a download
       // only partly extracted, or files an antivirus removed; 1.0.1 report). Said plainly, no crash report.
       if (error.find("missing delta manifest entry") != std::string::npos || error.find("cannot read delta") != std::string::npos) {

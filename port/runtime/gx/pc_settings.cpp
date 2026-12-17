@@ -122,6 +122,7 @@ static constexpr bool kShowFasterSoundEffects = true;
 #ifndef MELEE_NO_SLIPPI
 #include "arena_panel.h"
 #include "chat_overlay.h"
+#include "live_view.h"   // the live 3D fighters' textures, kept out of the HDR vertex pass
 #include "../host/mouse_menu.h"   // chat on screen
 #include "slippi_arena.h"
 static bool arena_capture() { return arena_panel::wants_capture(); }
@@ -14656,12 +14657,21 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         if (std::find(converted.begin(), converted.end(), key) != converted.end()) pq_textures.push_back(t);
       }
     }
+    // The live 3D fighters' textures (live_view.h) come out of the backend already PQ (gx_d3d12.cpp live view
+    // resolve, MicrowavedFurby 12-15: "the 3D models seem too dark when HDR is enabled"): their vertices keep colour.
+    ImTextureID live_ids[gx::live_view::kSlots] = {};
+    for (int k = 0; k < gx::live_view::kSlots; ++k) { gx::live_view::View v; gx::live_view::get(k, &v); live_ids[k] = (ImTextureID)v.texture; }
+    auto live_tex = [&](const ImDrawCmd& cmd) {
+      if (cmd.TexRef._TexData) return false;
+      for (ImTextureID id : live_ids) if (id && cmd.TexRef._TexID == id) return true;
+      return false;
+    };
     for (int list_index = 0; data && list_index < data->CmdListsCount; ++list_index) {
       ImDrawList* list = data->CmdLists[list_index];
       std::vector<bool> keep(list->VtxBuffer.Size, false);
-      if (!pq_textures.empty())
+      if (!pq_textures.empty() || live_ids[0] || live_ids[1] || live_ids[2] || live_ids[3])
         for (const ImDrawCmd& cmd : list->CmdBuffer) {
-          if (cmd.UserCallback || std::find(pq_textures.begin(), pq_textures.end(), cmd.TexRef._TexData) == pq_textures.end()) continue;
+          if (cmd.UserCallback || (std::find(pq_textures.begin(), pq_textures.end(), cmd.TexRef._TexData) == pq_textures.end() && !live_tex(cmd))) continue;
           for (unsigned e = 0; e < cmd.ElemCount; ++e) {
             const unsigned v = cmd.VtxOffset + list->IdxBuffer[(int)(cmd.IdxOffset + e)];
             if (v < keep.size()) keep[v] = true;

@@ -304,7 +304,13 @@ void fail_all(const std::string& why) {
 void on_view(ICoreWebView2Controller* controller) {
   g->creating = false;
   g->controller = controller;
-  g->controller->get_CoreWebView2(&g->view);
+  // 12-16 (TheOP: "the launcher crashes before I can send a bug report", C0000005 during WebView2's start): a broken
+  // or half-installed WebView2 can hand back a controller with no view. The launcher goes on without it.
+  if (FAILED(g->controller->get_CoreWebView2(&g->view)) || !g->view) {
+    g->controller.Reset(); g->view.Reset();
+    fail_all("YouGame's sign-in could not start (Microsoft Edge WebView2 gave no page). Reinstall the WebView2 Runtime from Microsoft.");
+    return;
+  }
   RECT r;
   GetClientRect(g_window, &r);
   g->controller->put_Bounds(r);
@@ -408,9 +414,11 @@ void create_view() {
   const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(browser.empty() ? nullptr : browser.c_str(), folder.c_str(), nullptr,
       Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
           [](HRESULT hr, ICoreWebView2Environment* env) {
+            if (!g) return S_OK;   // the launcher closed meanwhile
             if (FAILED(hr) || !env) { g->creating = false; fail_all("YouGame's sign-in could not start (Microsoft Edge WebView2)."); return S_OK; }
             env->CreateCoreWebView2Controller(g_window, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                 [](HRESULT hr, ICoreWebView2Controller* controller) {
+                  if (!g) return S_OK;
                   if (FAILED(hr) || !controller) { g->creating = false; fail_all("YouGame's sign-in could not start (Microsoft Edge WebView2)."); return S_OK; }
                   on_view(controller);
                   return S_OK;
