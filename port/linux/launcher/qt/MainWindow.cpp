@@ -220,6 +220,7 @@ void MainWindow::refresh_pages() {
   g.extension = core::settings::options().yg_extension;
   g.mods = QString::fromStdString(core::mods::summary());
   g.playing = core::game::playing();
+  g.prewarming = core::game::prewarming_cache();
   // The line under the buttons: a version install, a disc unpacking, YouGame's sign-in, else the launcher's status.
   if (core::versions::installing()) g.status = QString::fromStdString(core::versions::message());
   else if (core::mods::unpacking()) g.status = L10a(QStringLiteral("Unpacking the disc image... %1%")).arg(core::mods::unpack_percent());
@@ -268,6 +269,7 @@ void MainWindow::page_act(int a, int arg) {
     }
     case pages::G_CHOOSE_VERSION: dialogs::choose_version_menu(this); break;
     case pages::G_SEND_LOGS: dialogs::send_logs(this); break;
+    case pages::G_PREWARM: core::game::prewarm_cache(); break;
     case pages::G_BETA: act(skin::A_BETA, 0); return;
   }
   refresh_state(true);

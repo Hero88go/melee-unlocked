@@ -156,7 +156,7 @@ void GamePage::paintEvent(QPaintEvent*) {
   // PLAY.
   {
     const QRectF r(CX, 134, CW, 62);
-    const bool can = !s.iso.isEmpty() && !s.playing;
+    const bool can = !s.iso.isEmpty() && !s.playing && !s.prewarming;
     skin::button(p, r, s.playing ? L10(QStringLiteral("Running")) : L10(QStringLiteral("PLAY")), true, down(G_PLAY), !can);
     if (can) hit(r, G_PLAY);
   }
@@ -254,11 +254,14 @@ void GamePage::paintEvent(QPaintEvent*) {
 
   // The bottom row. Language and the look are in the sidebar's Look menu.
   {
-    const QRectF a(CX, buttons_y, 174, 32), b(392, buttons_y, 150, 32);
+    const QRectF a(CX, buttons_y, 154, 32), b(378, buttons_y, 150, 32), c(540, buttons_y, 158, 32);
     skin::button(p, a, L10(QStringLiteral("Choose version...")), false, down(G_CHOOSE_VERSION), false);
     skin::button(p, b, L10(QStringLiteral("Send recent game logs")), false, down(G_SEND_LOGS), false);
+    const bool warmable = !s.game_missing && !s.playing && !s.prewarming;
+    skin::button(p, c, s.prewarming ? L10(QStringLiteral("Warming...")) : L10(QStringLiteral("Warm graphics cache")), false, down(G_PREWARM), !warmable);
     hit(a, G_CHOOSE_VERSION);
     hit(b, G_SEND_LOGS);
+    if (warmable) hit(c, G_PREWARM);
   }
   line(p, s.status, QRectF(CX, buttons_y + 38, CW, 18), font11(), s.status_bad ? kClassicBad : P.text2);
 }

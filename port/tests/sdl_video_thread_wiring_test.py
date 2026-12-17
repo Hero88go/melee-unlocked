@@ -26,11 +26,19 @@ static std::atomic<int> logs{0};
 #define CHECK(x) do { ++checks; if (!(x)) { std::fprintf(stderr,"line %d: %s\n",__LINE__,#x); std::abort(); } } while(0)
 struct SDL_Window {} window;
 struct SDL_Event { int type; };
-enum { SDL_WINDOW_INPUT_FOCUS=1, SDL_WINDOW_SHOWN=2 };
+enum { SDL_WINDOW_INPUT_FOCUS=1, SDL_WINDOW_SHOWN=2, SDL_WINDOW_MINIMIZED=4 };
+typedef unsigned Uint32;
+#define SDL_VERSION_ATLEAST(x,y,z) 1
+enum { SDL_FLASH_UNTIL_FOCUSED=1 };
 int pending_event;
 int SDL_PollEvent(SDL_Event* e) { ++native_calls; ++polls; if (!pending_event) return 0; e->type=pending_event; pending_event=0; return 1; }
 unsigned SDL_GetWindowFlags(SDL_Window*) { ++native_calls; return SDL_WINDOW_INPUT_FOCUS|SDL_WINDOW_SHOWN; }
+void SDL_FlashWindow(SDL_Window*, int) { ++native_calls; }
+void SDL_RestoreWindow(SDL_Window*) { ++native_calls; }
+void SDL_RaiseWindow(SDL_Window*) { ++native_calls; }
 void SDL_SetWindowTitle(SDL_Window*,const char*) { ++native_calls; }
+void SDL_StartTextInput() { ++native_calls; }
+void SDL_StopTextInput() { ++native_calls; }
 const char* SDL_GetWindowTitle(SDL_Window*) { ++native_calls; return "game"; }
 void SDL_DestroyWindow(SDL_Window*) { ++native_calls; }
 namespace linux_compat { void set_game_window(void*) { ++native_calls; } }
@@ -53,6 +61,7 @@ void destroy() { ++native_calls; }
 }
 namespace host {
 SdlVideoThread g_sdl_video_thread;
+void log(const char*) { ++logs; }
 void log(const char*, const char* message) { if (std::strcmp(message,"window: pump skipped on a non-video thread")) std::abort(); ++logs; }
 bool video_thread(SdlVideoThread::Call call) {
 ''' + body(SDL, 'video_thread') + r'''
@@ -68,7 +77,8 @@ int* g_x11_embed=&g_x11_embed_storage;
 std::atomic<bool> g_x11_embed_active{true};
 bool g_embed_focus_requested=false;
 struct Overlay { int cancel() { ++native_calls; return 0; } } g_overlay_key;
-std::atomic<bool> g_escape_press{false}, g_ui_capture{false};
+std::atomic<bool> g_escape_press{false}, g_ui_capture{false}, g_match_alert_pending{false};
+bool g_match_to_front=false;
 std::atomic<uint64_t> g_pending_client_size{0};
 bool g_pointer_rested=true; uint64_t g_pointer_moved=0, kPointerRestMs=3000;
 uint64_t GetTickCount64() { ++native_calls; return 0; }

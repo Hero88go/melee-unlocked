@@ -172,10 +172,10 @@ int main() {
   const char* check_string = "123456789";
   CHECK(launcher::crash::crc32((const uint8_t*)check_string, 9) == 0xCBF43926u);
   CHECK(reference_crc32((const uint8_t*)check_string, 9) == 0xCBF43926u);
-  CHECK(std::size(launcher::crash::kParts) == 11);   // crash text, the last session, the one before it, Linux error output, the lobby,
+  CHECK(std::size(launcher::crash::kParts) == 13);   // crash text, the last session, the one before it, Linux error output and prewarm diagnostics, the lobby,
                                                   // the launcher's crash and slow paints, its log and its YouGame log, the update log, the SHFFL media window
   {  // the SHFFL media window's log is read from its own folder under the game's
-    const auto& m = launcher::crash::kParts[10];
+    const auto& m = launcher::crash::kParts[12];
     CHECK(std::string(m.name) == "media_window.log" && !m.launcher_folder);
     CHECK(launcher::crash::part_path(m, "G", "L") == std::string("G") + ::kPathSep + "Mods" + ::kPathSep + "Plugins" +
           ::kPathSep + "SHFFL" + ::kPathSep + "User" + ::kPathSep + "MediaWeb" + ::kPathSep + "media_window.log");
@@ -185,8 +185,8 @@ int main() {
 
   const fs::path root = fs::temp_directory_path() /
       ("melee-crash-zip-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-  const std::string game = root.u8string() + "\\game-jugador-\xc3\xb1";
-  const std::string launcher_dir = root.u8string() + "\\launcher-\xed\x95\x9c";
+  const std::string game = root.u8string() + "/game-jugador-\xc3\xb1";
+  const std::string launcher_dir = root.u8string() + "/launcher-\xed\x95\x9c";
   std::error_code ec;
   const std::string guest_fault = "FATAL: guest fault: call to unmapped guest address (0000D899) in ftCo_800C0658 (800C0658); "
                                   "lr=8035E3F8 r1=804EE740, version 0.8.62\n";
@@ -202,18 +202,32 @@ int main() {
                         "[game] Cannot find symbol itPublicData.\n"
                         "  80360DE4 HSD_Index2TexCoord\n"
                         "  stack: melee_game.dll+0x14982F\n");
-  put(game + "\\melee_port_crash.txt", error);
-  put(game + "\\melee_port.log", log);
-  put(game + "\\melee_port_crash.dmp", text("PrivateTesterAlpha PRIVATE_BINARY C:/Users/PrivateTesterBeta/secret"));
-  put(launcher_dir + "\\lobby.log", text("profile PrivateTesterAlpha id PRIVATE_ID connected 192.168.1.44\n"));
-  put(game + "\\settings.ini", text("PRIVATE_SETTINGS"));
+  put(game + "/melee_port_crash.txt", error);
+  put(game + "/melee_port.log", log);
+  put(game + "/melee_port_crash.dmp", text("PrivateTesterAlpha PRIVATE_BINARY C:/Users/PrivateTesterBeta/secret"));
+  put(launcher_dir + "/lobby.log", text("profile PrivateTesterAlpha id PRIVATE_ID connected 192.168.1.44\n"));
+  put(game + "/settings.ini", text("PRIVATE_SETTINGS"));
   // The launcher's logs (a Play that started no game, YouGame's connection and why it failed): its paths are
   // the player's own folders.
-  put(launcher_dir + "\\launcher.log", text("2026-11-20 16:40:01 Launch failed: Windows error 5; executable=C:\\Users\\PrivateTesterDelta\\HiddenBuild\\game.exe; directory=C:\\Users\\PrivateTesterDelta\\HiddenBuild\\MeleeUnlocked\n"));
-  put(launcher_dir + "\\launcher-yougame.log", text("2026-11-20 16:40:00 yougame: at start: not connected: YouGame answered 401: the saved sign-in has ended (Connect signs in again) (1 s)\n"));
+  put(launcher_dir + "/launcher.log", text("2026-11-20 16:40:01 Launch failed: Windows error 5; executable=C:\\Users\\PrivateTesterDelta\\HiddenBuild\\game.exe; directory=C:\\Users\\PrivateTesterDelta\\HiddenBuild\\MeleeUnlocked\n"));
+  put(launcher_dir + "/launcher-yougame.log", text("2026-11-20 16:40:00 yougame: at start: not connected: YouGame answered 401: the saved sign-in has ended (Connect signs in again) (1 s)\n"));
   auto files = launcher::crash::collect(game, launcher_dir);
   const std::vector<std::string> expected = {"melee_port_crash.txt", "melee_port.log", "lobby.log", "launcher.log", "launcher-yougame.log"};
   CHECK(names(files) == expected);
+  {
+    const std::string old_version = root.u8string() + "/Versions/1.0.90-legacy";
+    const std::string new_version = root.u8string() + "/Versions/1.0.91-legacy";
+    put(old_version + "/melee_port.log", text("old\n"));
+    put(new_version + "/melee_port.log", text("new\n"));
+    const auto now = fs::file_time_type::clock::now();
+    fs::last_write_time(fs::u8path(game + "/melee_port.log"), now - std::chrono::hours(3), ec);
+    CHECK(!ec);
+    fs::last_write_time(fs::u8path(old_version + "/melee_port.log"), now - std::chrono::hours(2), ec);
+    CHECK(!ec);
+    fs::last_write_time(fs::u8path(new_version + "/melee_port.log"), now - std::chrono::hours(1), ec);
+    CHECK(!ec);
+    CHECK(launcher::crash::newest_game_dir(game, {launcher_dir, old_version, new_version}) == new_version);
+  }
   {
     // The session before the last one travels too, when the game kept it: scrubbed like the last one,
     // and it survives the outgoing ZIP's file list.
@@ -291,6 +305,24 @@ int main() {
   CHECK(read_zip(safe_zip, entries));
   CHECK(names(entries) == std::vector<std::string>({"melee_port_crash.txt", "melee_port.log"}));
   CHECK(std::string(safe_zip.begin(), safe_zip.end()).find("PRIVATE_BINARY") == std::string::npos);
+
+  std::vector<File> diagnostics = {
+    {"melee_port.stderr.log", text("driver error\n")},
+    {"melee_port_prewarm.log", text("prewarm-only: backend=opengl\n")},
+    {"melee_port_prewarm.stderr.log", text("shader compiler error\n")},
+    {"melee_port.prev.2.log", text("slippi: online frame 30 wall 1.0 s\n")},
+    {"melee_port.prev.3.log", text("slippi: online frame 60 wall 1.0 s\n")},
+    {"melee_port.prev.4.log", text("slippi: online frame 90 wall 1.0 s\n")},
+    {"launcher-crash.txt", text("launcher crash\n")},
+    {"launcher-paint.log", text("slow paint\n")},
+    {"update.log", text("copying update\n")},
+    {"game_session.txt", text("session\n")},
+    {"note.txt", text("what happened\n")},
+  };
+  const auto diagnostic_names = names(diagnostics);
+  auto diagnostics_zip = launcher::crash::capped_zip(diagnostics);
+  CHECK(read_zip(diagnostics_zip, entries));
+  CHECK(names(entries) == diagnostic_names);
 
   // Numeric diagnosis still fits a smaller report cap; error text survives log removal.
   std::string many;

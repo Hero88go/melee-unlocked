@@ -119,6 +119,8 @@ bool running_anywhere(bool same_folder);
 bool check_ready();                       // sets the status when it cannot start
 void play(const std::vector<std::string>& extra = {});
 void open_settings(const std::string& tab = std::string());
+void prewarm_cache();                     // melee_source --prewarm-only, disc-free, in the background
+bool prewarming_cache();
 // The Game page's GAME BUILD choices (launcher.ini vanilla=, vanillaowncode=, cpubuild=). Play with no extra
 // arguments is the plain Play: only it gets the Vanilla flags (never a mod, a room, a watch or a lobby match).
 enum class CpuBuild { Auto = 0, Avx2 = 1, Compatibility = 2 };

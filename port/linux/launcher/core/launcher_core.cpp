@@ -11,6 +11,7 @@
 #include "replay_slpz.h"
 #include "launcher_stage_builder.h"
 #include "launcher_crash_text.h"
+#include "crash_relay_post.h"
 #include "launcher_lobby_p2p.h"
 #include "launcher_room_directory.h"
 #include "launcher_watch_directory.h"
@@ -343,6 +344,7 @@ std::atomic<bool> g_game_done{false};
 std::atomic<int> g_game_code{0};
 std::chrono::system_clock::time_point g_launch_time;
 bool g_replay_active = false;
+std::atomic<bool> g_prewarming{false};
 
 bool playing() { return g_game_pid.load() != 0; }
 
@@ -429,6 +431,44 @@ bool start_process(const std::vector<std::string>& argv) {
     g_game_done.store(true);
   }).detach();
   return true;
+}
+
+int run_prewarm_process(const std::vector<std::string>& argv) {
+  std::vector<char*> args;
+  for (const auto& a : argv) args.push_back(const_cast<char*>(a.c_str()));
+  args.push_back(nullptr);
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  posix_spawn_file_actions_addchdir_np(&actions, g_dir.c_str());
+  const std::string stderr_log = g_dir + "/melee_port_prewarm.stderr.log";
+  posix_spawn_file_actions_addopen(&actions, 2, stderr_log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  pid_t pid = 0;
+  const int rc = posix_spawn(&pid, args[0], &actions, nullptr, args.data(), environ);
+  posix_spawn_file_actions_destroy(&actions);
+  if (rc != 0) return -rc;
+  int st = 0;
+  while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+  if (!WIFEXITED(st)) return 128 + WTERMSIG(st);
+  return WEXITSTATUS(st);
+}
+
+void prewarm_cache() {
+  if (g_prewarming.load()) { status("The graphics cache is already being warmed."); return; }
+  if (playing()) { status("Close the running game before warming the graphics cache."); return; }
+  if (!file_exists(game_exe())) { status("The game is missing from this folder: extract the whole release archive again."); return; }
+  if (const std::string why = game_runnable(game_exe()); !why.empty()) { status(why); return; }
+  const std::vector<std::string> argv{game_exe(), "--prewarm-only", "--settings-path", g_dir + "/port-settings.ini"};
+  g_prewarming.store(true);
+  std::thread([argv] {
+    status("Warming the graphics cache (no disc is needed; this can take half a minute)...");
+    const int code = run_prewarm_process(argv);
+    g_prewarming.store(false);
+    if (code == 0) status("Graphics cache warmed. The next game starts smoother.");
+    else if (code == 4) status("The graphics cache is already being warmed by another game start.");
+    else if (code == 6) status("This graphics backend cannot be prewarmed.");
+    else if (code < 0) status(std::string("The graphics cache warmer could not be started: ") + std::strerror(-code));
+    else status("The graphics cache could not be warmed (code " + std::to_string(code) + "). See melee_port_prewarm.log.");
+  }).detach();
 }
 
 std::string replay_dir() { return g_replay_folder.empty() ? g_dir + "/Replays" : g_replay_folder; }
@@ -914,64 +954,65 @@ void live_toggle() {
 
 // ---------------------------------------------------------------------------- crash reports
 // The same relay and zip as the Windows launcher's "Send logs".
-constexpr const char* kCrashRelayUrl = "https://melee-crash-relay.firescribe-share-worker.workers.dev/report";
 std::atomic<bool> g_sending{false};
 std::string g_crash_offer;   // non-empty: a crash report is waiting for the player's answer
-bool crash_newer_than_launch() {
+bool crash_newer_than_launch(const std::string& file) {
   std::error_code ec;
-  const auto path = fs::path(g_dir) / "melee_port_crash.txt";
+  const auto path = fs::u8path(file);
   if (!fs::exists(path, ec)) return false;
   const auto t = fs::last_write_time(path, ec);
   const auto sys = std::chrono::time_point_cast<std::chrono::system_clock::duration>(t - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
   return sys > g_launch_time;
 }
-// What the Windows launcher tells the relay in headers (launcher_crash.inl post): without them every Linux
-// report read "Engine: unknown" and carried no crash line or note (1.0.2 reports).
-std::string header_safe(const std::string& text, size_t max) {
-  std::string out;
-  for (unsigned char c : text.substr(0, max)) out += (c >= 0x20 && c < 0x7F) ? (char)c : ' ';
-  return out;
-}
-std::string url_encoded(const std::string& text) {
-  static const char* hex = "0123456789ABCDEF";
-  std::string out;
-  for (unsigned char c : text) {
-    if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') out += (char)c;
-    else { out += '%'; out += hex[c >> 4]; out += hex[c & 15]; }
-  }
-  return out;
-}
+bool crash_newer_than_launch() { return crash_newer_than_launch(g_dir + "/melee_port_crash.txt"); }
 void send_report(const std::string& note) {
   if (g_sending.exchange(true)) return;
-  // Beta: new lobby system: the note carries the mark (the relay posts it as text), the header says it too.
-  std::thread([note = launcher::beta::mark_note(g_lobby_beta, note)] {
-    auto files = launcher::crash::collect(g_dir, g_dir);
+  std::thread([note, beta = g_lobby_beta] {
+    std::vector<std::string> others{g_dir};
+    {
+      std::error_code ec;
+      for (fs::directory_iterator it(fs::path(g_dir) / "Versions", ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_directory(ec)) others.push_back(it->path().string());
+    }
+    const std::string game_dir = launcher::crash::newest_game_dir(g_dir, others);
+    std::vector<std::string> replay_dirs;
+    for (const auto& root : replay_roots()) replay_dirs.push_back(root.string());
+    auto files = launcher::crash::collect_logs(game_dir, g_dir, replay_dirs,
+                                               crash_newer_than_launch(game_dir + "/melee_port_crash.txt"));
     // A crash file from another version is an old crash, not this one: it went out with every later report
-    // (a 0.9.12 crash sent as 1.0.2's). Its first line names the version it came from.
+    // (a 0.9.12 crash sent as 1.0.2's). Its first line names the version it came from. The version to
+    // match is the session's own, which is the launcher's except when the newest session was another
+    // version under Versions/<version>[-legacy]: its crashes name that version, and they are the report.
+    std::string session_version = MELEE_PORT_VERSION;
+    {
+      const std::string versions = g_dir + "/Versions/";
+      if (game_dir.compare(0, versions.size(), versions) == 0) {
+        std::string leaf = game_dir.substr(versions.size());
+        if (leaf.size() > 7 && leaf.compare(leaf.size() - 7, 7, "-legacy") == 0) leaf.resize(leaf.size() - 7);
+        if (!leaf.empty() && leaf.find('/') == std::string::npos) session_version = leaf;
+      }
+    }
     std::string where;
     for (auto it = files.begin(); it != files.end(); ++it) {
       if (it->first != "melee_port_crash.txt") continue;
       const std::string text(it->second.begin(), it->second.end());
       const std::string first = text.substr(0, text.find('\n'));
-      if (first.find(std::string("version ") + MELEE_PORT_VERSION) == std::string::npos) { files.erase(it); break; }
+      if (first.find(std::string("version ") + session_version) == std::string::npos) { files.erase(it); break; }
       where = first;
       break;
     }
-    if (!note.empty()) files.emplace_back("note.txt", std::vector<uint8_t>(note.begin(), note.end()));
+    const std::string marked_note = launcher::beta::mark_note(beta, note);
+    if (!marked_note.empty()) files.emplace_back("note.txt", std::vector<uint8_t>(marked_note.begin(), marked_note.end()));
     const auto zip = launcher::crash::capped_zip(files);
-    std::string body;
-    // libcurl through the command-line tool keeps this file free of another library.
     const std::string tmp = g_dir + "/melee_crash_report.zip";
     launcher::crash::save_report(tmp, (const char*)zip.data(), zip.size());
-    const std::string answer = run_capture({"curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "-X", "POST",
-        "-H", "Content-Type: application/zip", "-H", std::string("X-MU-Version: ") + MELEE_PORT_VERSION, "-H", "X-MU-Platform: linux",
-        "-H", "X-MU-Engine: Source Port (Linux)", "-H", std::string("X-MU-Kind: ") + (where.empty() ? "logs" : "crash"),
-        "-H", "X-MU-Crash: " + header_safe(where, 300), "-H", "X-MU-Note: " + url_encoded(note.substr(0, 2000)),
-        "-H", g_lobby_beta ? launcher::beta::kReportHeader : "X-MU-Beta: off",
-        "--data-binary", "@" + tmp, kCrashRelayUrl});
-    if (answer == "200") status("Report sent. Thank you.");
-    else if (answer == "429") status("A report was sent from this PC a moment ago; try again in two minutes.");
-    else status("The report could not be sent (" + (answer.empty() ? std::string("no connection") : "HTTP " + answer) + "). It is saved as melee_crash_report.zip in the game folder.");
+    unsigned status_code = 0;
+    std::string answer;
+    const bool sent = launcher::crash::relay_post(zip, session_version, "Source Port (Linux)", where,
+                                                  where.empty() ? "logs" : "crash", note, beta, &status_code, &answer);
+    if (sent) status("Report sent. Thank you.");
+    else if (status_code == 429) status("A report was sent from this PC a moment ago; try again in two minutes.");
+    else status("The report could not be sent (" + (status_code ? "HTTP " + std::to_string(status_code) : std::string("no connection")) + "). It is saved as melee_crash_report.zip in the game folder.");
     g_sending.store(false);
   }).detach();
 }
@@ -1412,7 +1453,7 @@ TickResult tick() {
   return result;
 }
 
-bool busy() { return core::mods::busy() || in::playing() || in::g_batch_running || in::g_stats_loading || !in::g_version_pending.empty() || in::g_live_watch || in::g_replay_scanning || in::g_sending || in::g_unpack; }
+bool busy() { return core::mods::busy() || in::playing() || in::g_prewarming || in::g_batch_running || in::g_stats_loading || !in::g_version_pending.empty() || in::g_live_watch || in::g_replay_scanning || in::g_sending || in::g_unpack; }
 void shutdown() {
   core::pad::set_active(false);   // the adapter reader's threads end before anything else goes
   launcher::room::shutdown();
@@ -1550,6 +1591,10 @@ bool running_anywhere(bool same_folder) {
   if (playing()) return true;
   std::error_code ec;
   const fs::path folder = fs::weakly_canonical(fs::path(in::g_dir), ec);
+  std::string root = folder.string();
+  if (root.empty()) root = fs::absolute(fs::path(in::g_dir), ec).lexically_normal().string();
+  if (same_folder && root.empty()) return false;
+  if (root.empty() || root.back() != '/') root += '/';
   for (const auto& e : fs::directory_iterator("/proc", ec)) {
     const std::string pid = e.path().filename().string();
     if (pid.empty() || pid.find_first_not_of("0123456789") != std::string::npos) continue;
@@ -1558,7 +1603,7 @@ bool running_anywhere(bool same_folder) {
     if (rc) continue;
     const std::string name = exe.filename().string();
     if (name != "melee_source" && name != "melee_source_compat") continue;
-    if (!same_folder || exe.parent_path() == folder) return true;
+    if (!same_folder || exe.string().rfind(root, 0) == 0) return true;
   }
   return false;
 }
@@ -1587,6 +1632,8 @@ void play(const std::vector<std::string>& extra) {
   in::play(args);
 }
 void open_settings(const std::string& tab) { in::open_settings(tab); }
+void prewarm_cache() { in::prewarm_cache(); }
+bool prewarming_cache() { return in::g_prewarming.load(); }
 }  // namespace game
 
 // ---------------------------------------------------------------------------- Slippi

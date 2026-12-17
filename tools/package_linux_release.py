@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tarfile
 import build_content_release
+from release_manifest import write_release_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = 'melee_' + 'source'
@@ -97,14 +98,18 @@ Requirements
   - Everything else the game needs is in lib/ beside it.
 {ui_requirements}
 
-{ui_notes}GameCube adapter, box controllers, PlayStation and Switch Pro pads
+{ui_notes}GameCube adapters, PlayStation and Switch controllers, box controllers
 
-  Give your desktop user access once, then unplug and reconnect the device:
+  The bundled rules cover official/compatible GameCube adapters, DualShock 4 and DualSense pads,
+  Nintendo Switch-family controllers, and common Arduino/RP2040 box-controller firmware (HayBox, pico-rectangle/Frame1, GP2040-CE).
+  Give your
+  desktop user access once, then unplug and reconnect the device:
 
     sudo install -m 644 51-melee-unlocked-gc-adapter.rules /etc/udev/rules.d/
     sudo udevadm control --reload-rules
 
-  Xbox-style and other pads work without it.
+  Xbox-style and most other pads work without it. A box with unusual custom firmware can still appear
+  as an ordinary pad; only the high-fidelity HID reader depends on these rules.
 
 Music packs
 
@@ -293,12 +298,13 @@ def ship_vulkan_cache(source, target):
     update never writes over the player's own vk_recipes.bin. Warm it with tools/vk_warm_cache.py too,
     so the magnifier's lens is in it at every MSAA count."""
     recipes = source / 'vk_recipes.bin'
-    if not recipes.is_file():
+    spirv = sorted(source.glob('*.spv'))
+    if not recipes.is_file() or not spirv:
         print(f'vulkan cache: none at {source} (first Vulkan sessions compile their shaders)')
         return 0
     target.mkdir(parents=True, exist_ok=True)
     count = 0
-    for spv in sorted(source.glob('*.spv')):
+    for spv in spirv:
         shutil.copy2(spv, target / spv.name)
         count += 1
     shutil.copy2(recipes, target / 'vk_recipes.shipped.bin')
@@ -325,6 +331,8 @@ def main():
                         default=ROOT / 'release/ProAI' if (ROOT / 'release/ProAI/catalog.json').is_file() else None,
                         help='Fight a pro: a ProAI folder from tools/ghost_ai/phillip_catalog.py; '
                              'libonnxruntime.so comes from port/third_party/onnxruntime/bin (tools/fetch_onnxruntime.py)')
+    parser.add_argument('--skip-vulkan-cache', action='store_true',
+                        help='explicitly ship without the warmed Vulkan shader cache (not recommended for a real release)')
     args = parser.parse_args()
     if sys.platform != 'linux':
         parser.error('run this inside Linux (WSL is fine)')
@@ -645,7 +653,12 @@ def main():
         with open(licenses / 'NOTICE.txt', 'a', encoding='utf-8') as notice:
             notice.write(f'\n- Qt {qt} (LGPL-3.0-only), the launcher\'s toolkit, linked dynamically: its libraries are the\n'
                          f'  libQt6*.so files in lib/ and its plugins are in lib/qt/plugins/; licenses/qt-LGPL-3.0.txt.\n')
-    ship_vulkan_cache(ROOT / 'shadercache/vulkan-v1', folder / 'shadercache/vulkan-v1')
+    vulkan_cache = ship_vulkan_cache(ROOT / 'shadercache/vulkan-v1', folder / 'shadercache/vulkan-v1')
+    if not vulkan_cache and not args.skip_vulkan_cache:
+        raise SystemExit('the warmed Vulkan shader cache is missing: run tools/vk_warm_cache.py with this build, '
+                         'or pass --skip-vulkan-cache for a local package')
+    if not vulkan_cache:
+        print('vulkan cache: deliberately not shipped (--skip-vulkan-cache)')
     # The Lab view's fighter packs are their own download, as on Windows: MeleeUnlocked-Lab.zip on the
     # content release, fetched the first time the Lab view is used. The same checks as
     # tools/package_release.py: the packs here must be the ones in the zip the game names by hash.
@@ -700,6 +713,8 @@ def main():
         if path.name.endswith('.md') and path.parent == folder and path.name != 'TrainingMods.md':
             raise SystemExit(f'private notes in the package: {path}')
 
+    manifest_count = write_release_manifest(folder)
+    print(f'release manifest: {manifest_count} shipped files')
     archive = args.out / f'{name}-linux-x86_64.tar.gz'
     if archive.exists():
         archive.unlink()

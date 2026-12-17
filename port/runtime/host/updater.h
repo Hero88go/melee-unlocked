@@ -31,6 +31,9 @@ void shutdown();                                  // joins the background thread
 // release lists ("" = none listed, size check only), and every archive entry inside `root`.
 bool download_matches(const std::string& body, const std::string& sha256_hex);
 bool archive_inside(const std::string& zip_path_utf8, const std::string& root);
+// Files the installed release's manifest names that the new release no longer ships and that are still
+// byte-for-byte the files the installed release shipped. Exposed for the unit test.
+std::vector<std::string> obsolete_release_files(const std::string& install_root_utf8, const std::string& new_root_utf8);
 // Unpacks a release zip in process (no tar.exe, which Wine and Proton lack). Exposed for the unit test.
 bool unpack_archive(const std::string& zip_path_utf8, const std::string& dest_utf8);
 // Unpacks a downloaded .zip or .tar.gz in process, refusing any entry that would land outside `dest`.
@@ -45,12 +48,12 @@ std::string place_error(const std::string& what, const std::filesystem::path& di
 // the processes it waits for, `relaunch` the command line it starts when the files are in place.
 // `show_failure` opens a console window with the reason when the update cannot be put in place.
 std::string install_script(const std::string& batch_dir, unsigned long self, const std::vector<unsigned long>& others,
-                           const std::string& relaunch, bool show_failure);
+                           const std::string& relaunch, bool show_failure, const std::vector<std::string>& prune = {});
 #ifndef _WIN32
 // Linux: the same steps as a POSIX shell script (update.sh), run by sh from the game folder. `relaunch` is a
 // shell command line; `show_failure` says why in a desktop dialog when it can (zenity, kdialog, notify-send).
 std::string install_script_sh(const std::string& dir, unsigned long self, const std::vector<unsigned long>& others,
-                              const std::string& relaunch, bool show_failure);
+                              const std::string& relaunch, bool show_failure, const std::vector<std::string>& prune = {});
 #endif
 // Game processes from this installation that must close before replacement.
 std::vector<unsigned long> install_processes(const std::string& install_root_utf8);

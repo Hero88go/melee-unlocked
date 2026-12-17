@@ -24,6 +24,8 @@ target_compile_features(port_dolphin_profile_test PRIVATE cxx_std_17)
 if(WIN32)
   target_compile_definitions(port_dolphin_profile_test PRIVATE NOMINMAX)
   target_link_libraries(port_dolphin_profile_test PRIVATE comdlg32 user32)
+else()
+  target_include_directories(port_dolphin_profile_test PRIVATE "${PROJECT_SOURCE_DIR}/port/linux/compat")
 endif()
 add_test(NAME port_dolphin_profile COMMAND port_dolphin_profile_test)
 

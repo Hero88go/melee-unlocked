@@ -29,6 +29,23 @@ RELEASE = f'MeleeUnlocked-{NEW}'
 ASSET = f'{RELEASE}-linux-x86_64.tar.gz'
 USER_FILES = ('User/GC/CardA/MemoryCardA.USA.raw', 'User/Slippi/user.json', 'port-settings.ini', 'launcher.ini',
               'Replays/Game_20261128T120000.slp', 'Mods/Discs/Akaneia.iso')
+USER_TREES = {'User', 'Replays', 'Mods', 'MusicPacks', 'Borders', 'VideoBackgrounds', 'Versions'}
+
+
+def write_manifest(folder, extra=()):
+    """The fixture form of tools/release_manifest.py."""
+    rows = []
+    for path in sorted(p for p in folder.rglob('*') if p.is_file() and p.name != 'release-manifest.json'):
+        relative = path.relative_to(folder).as_posix()
+        if relative.split('/', 1)[0] in USER_TREES:
+            continue
+        rows.append(relative)
+    rows.extend(extra)
+    files = []
+    for relative in sorted(set(rows)):
+        data = (folder / relative).read_bytes()
+        files.append({'path': relative, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
+    (folder / 'release-manifest.json').write_text(json.dumps({'format': 1, 'files': files}, separators=(',', ':')) + '\n')
 
 
 def package(stray=False):
@@ -49,6 +66,7 @@ def package(stray=False):
         (folder / 'Sys/codehandler.bin').write_bytes(b'new codehandler')
         (folder / 'lib/libbig.so').write_bytes(os.urandom(1_500_000))   # over the updater's 1 MB floor
         (folder / 'BUILD-INFO.txt').write_text(NEW + '\n')
+        write_manifest(folder)
         with tarfile.open(fileobj=buffer, mode='w:gz', compresslevel=6) as tar:
             tar.add(folder, arcname=RELEASE)
             if stray:
@@ -103,9 +121,17 @@ def make_install(root):
     (install / 'melee_source').chmod(0o755)
     (install / 'Sys').mkdir()
     (install / 'Sys/codehandler.bin').write_bytes(b'old codehandler')
+    (install / 'lib').mkdir(exist_ok=True)
+    (install / 'old-only.txt').write_text('a file the new release does not have')
+    (install / 'lib/libold.so').write_text('an old library the new release does not have')
+    (install / 'changed-old.txt').write_text('the file the old release shipped')
+    (install / 'User/Slippi').mkdir(parents=True, exist_ok=True)
+    (install / 'User/Slippi/user.json').write_text('player data: User/Slippi/user.json')
+    write_manifest(install, extra=('User/Slippi/user.json',))
     for name in USER_FILES:
         (install / name).parent.mkdir(parents=True, exist_ok=True)
         (install / name).write_text('player data: ' + name)
+    (install / 'changed-old.txt').write_text('edited by the player')
     return install
 
 
@@ -184,6 +210,10 @@ with tempfile.TemporaryDirectory(prefix='mu-launcher-update-') as temporary:
     assert (install / 'melee_source').read_text() == '#!/bin/sh\necho ' + NEW + '\n'
     assert (install / 'Sys/codehandler.bin').read_bytes() == b'new codehandler'
     assert (install / 'BUILD-INFO.txt').read_text() == NEW + '\n'
+    assert (install / 'release-manifest.json').exists()
+    assert not (install / 'old-only.txt').exists()
+    assert not (install / 'lib/libold.so').exists()
+    assert (install / 'changed-old.txt').read_text() == 'edited by the player'
     for name in ('MeleeUnlocked', 'melee_source', 'tools/7zr'):
         assert os.stat(install / name).st_mode & stat.S_IXUSR, name
     for name, data in user_before.items():
@@ -191,6 +221,7 @@ with tempfile.TemporaryDirectory(prefix='mu-launcher-update-') as temporary:
     for name in ('update.tar.gz', 'update_tmp', 'update.sh'):
         assert not (install / name).exists(), name
     assert 'copying from update_tmp/' + RELEASE in log and 'restarting application' in log and 'done' in log, log
+    assert 'removing 2 file(s) shipped with the previous release' in log, log
     assert 'had not closed' not in log, log   # the launcher closed on its own, at once, and was not ended
     assert all(path.startswith(('/repos/hero88go/melee-unlocked/releases', '/Hero88go/melee-unlocked/releases/download/v' + NEW + '/' + ASSET))
                for path in Release.requests), Release.requests

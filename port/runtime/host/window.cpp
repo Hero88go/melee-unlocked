@@ -64,6 +64,7 @@
 #include "walter_egg.h"
 #include "replay_control.h"
 #include "chat.h"   // chat: the keys and controllers it takes while a line is open
+#include "chat_wire.h"
 #include "input_bindings.h"
 #include "replay_takeover_input.h"
 #include "keyboard_ui_navigation.h"

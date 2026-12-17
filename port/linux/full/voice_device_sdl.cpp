@@ -72,10 +72,16 @@ std::vector<Device> capture_list() {
 // The setting holds a Windows virtual key: letters and digits are their own upper-case characters.
 bool key_down(int key) {
   if (!SDL_GetKeyboardFocus()) return false;
+  if (key == 0x05 || key == 0x06) {
+    const Uint32 mouse = SDL_GetMouseState(nullptr, nullptr);
+    return (mouse & SDL_BUTTON(key == 0x05 ? SDL_BUTTON_X1 : SDL_BUTTON_X2)) != 0;
+  }
   SDL_Scancode code = SDL_SCANCODE_UNKNOWN;
   if (key >= 0x70 && key <= 0x7B) code = (SDL_Scancode)(SDL_SCANCODE_F1 + (key - 0x70));   // VK_F1..VK_F12
   else if (key == 0x13) code = SDL_SCANCODE_PAUSE;
+  else if (key == 0x14) code = SDL_SCANCODE_CAPSLOCK;
   else if (key == 0x91) code = SDL_SCANCODE_SCROLLLOCK;
+  else if (key == 0xA4) code = SDL_SCANCODE_LALT;
   else if (std::isalnum(key) && key < 128) code = SDL_GetScancodeFromKey((SDL_Keycode)std::tolower(key));
   else return false;
   int count = 0;

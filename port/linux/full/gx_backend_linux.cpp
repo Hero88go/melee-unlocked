@@ -63,7 +63,7 @@ Backend* create_render_backend(void* hwnd, int client_w, int client_h, const Ren
 #ifndef __APPLE__
   // Vulkan (PC settings > Graphics backend): the same renderer as on Windows, with its own settings
   // panel. main.cpp made this a Vulkan window; if Vulkan does not start, the game cannot fall back to
-  // OpenGL on it, so it stops with the reason (set the backend back to OpenGL in melee_settings.txt).
+  // OpenGL on it, so it stops with the reason and the start marker makes the next launch use OpenGL.
   if (options.api == RenderApi::Vulkan) {
     VulkanWindow vw;
     vw.window = window;
@@ -86,7 +86,7 @@ Backend* create_render_backend(void* hwnd, int client_w, int client_h, const Ren
     vulkan_options.dlss_mode = 0;
     if (Backend* backend = create_vulkan_backend(vw, client_w, client_h, vulkan_options)) return record_started_backend(backend, "Vulkan");
     if (options.prewarm_only) return nullptr;
-    host::die("Vulkan did not start on this system (see melee_port.log). Choose OpenGL: delete the line \"backend vulkan\" from melee_settings.txt.");
+    host::die("Vulkan did not start on this system (see melee_port.log); the next start uses OpenGL automatically. To try Vulkan again, choose it in Settings > Video > Graphics backend.");
   }
 #endif
   g_presentation = std::make_unique<LinuxPresentation>();

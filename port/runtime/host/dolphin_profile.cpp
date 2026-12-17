@@ -9,10 +9,6 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
-#ifdef _WIN32
-#include <windows.h>
-#include <commdlg.h>
-#endif
 
 namespace host {
 namespace {
@@ -182,24 +178,6 @@ DolphinProfile dolphin_profile_read_file(const std::string& path, std::string* n
   std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   if (text.size() > 256 * 1024) { DolphinProfile out; out.message = "This is not a Dolphin controller profile."; return out; }
   return dolphin_profile_read(text);
-}
-
-std::string dolphin_profile_choose_file() {
-#ifdef _WIN32
-  wchar_t file[32768]{};
-  OPENFILENAMEW dialog{}; dialog.lStructSize = sizeof dialog;
-  dialog.hwndOwner = GetActiveWindow();
-  dialog.lpstrFilter = L"Dolphin controller profile (*.ini)\0*.ini\0";
-  dialog.lpstrTitle = L"Dolphin controller profile (User\\Config\\Profiles\\GCPad)";
-  dialog.lpstrFile = file; dialog.nMaxFile = (DWORD)std::size(file);
-  dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-  if (!GetOpenFileNameW(&dialog)) return {};
-  char utf8[32768 * 3];
-  const int n = WideCharToMultiByte(CP_UTF8, 0, file, -1, utf8, (int)sizeof utf8, nullptr, nullptr);
-  return n > 0 ? std::string(utf8) : std::string();
-#else
-  return {};
-#endif
 }
 
 }  // namespace host

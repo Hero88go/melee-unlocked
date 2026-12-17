@@ -81,16 +81,25 @@ class PrewarmOnlyWiring(unittest.TestCase):
 
     def test_prewarm_does_not_touch_vulkan_recovery(self):
         prepare = body(self.text, "static void prepare_render_backend(")
-        self.assertIn("if (!gfx.prewarm_only && gfx.api == gx::RenderApi::Vulkan && gx::vulkan_failed_starts()", prepare)
+        self.assertIn("if (!gfx.prewarm_only && gfx.api == gx::RenderApi::Vulkan) {", prepare)
+        self.assertIn("const int failed_starts = gx::vulkan_failed_starts();", prepare)
+        self.assertLess(prepare.index("if (!gfx.prewarm_only && gfx.api == gx::RenderApi::Vulkan) {"), prepare.index("const int failed_starts = gx::vulkan_failed_starts();"))
         vulkan = source("port/runtime/gx/gx_vulkan.cpp")
         ctor = body(vulkan, "VulkanBackend(const VulkanWindow&")
         self.assertIn('if (!opts_.prewarm_only) { std::error_code ec; std::filesystem::remove(shader_cache_dir() / "startup.pending", ec); }', ctor)
+        self.assertIn("const int failed = vulkan_failed_starts();", ctor)
+        self.assertIn("std::ofstream(marker", ctor)
+        sweep = body(vulkan, "void clear_shader_cache_files()")
+        self.assertIn('it->path().filename() != "prewarm.lock"', sweep)
+        # The sweep must not throw out of the settings frame: the error-code iterator walk, not a
+        # range-for (whose increment is the throwing overload even with the error_code constructor).
+        self.assertIn("it.increment(ec)", sweep)
+        self.assertNotIn("for (const auto& entry", sweep)
+        self.assertIn("clear_shader_cache_files();", ctor)
+        self.assertLess(ctor.index("const int failed = vulkan_failed_starts();"), ctor.index("create_instance();"))
         create = body(vulkan, "void create_device()")
-        guarded = body(create, "if (!opts_.prewarm_only)")
-        self.assertIn("const int failed = vulkan_failed_starts();", guarded)
-        self.assertIn("std::ofstream(marker", guarded)
-        self.assertIn('entry.path().filename() != "prewarm.lock"', guarded)
-        self.assertNotIn("vulkan_failed_starts", create.replace(guarded, ""))
+        self.assertNotIn("vulkan_failed_starts", create)
+        self.assertNotIn("startup.pending", create)
         lost = body(vulkan, "if (submitted == VK_ERROR_DEVICE_LOST)")
         self.assertIn('std::ofstream(shader_cache_dir() / "startup.pending"', body(lost, "if (!opts_.prewarm_only)"))
 

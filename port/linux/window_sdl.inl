@@ -220,6 +220,38 @@ bool mouse_menu_hand(bool focused) {
   return false;
 }
 
+bool chat_sdl_event(const SDL_Event& e) {
+  if (e.type == SDL_KEYDOWN) {
+    const SDL_Keymod mod = (SDL_Keymod)e.key.keysym.mod;
+    const bool shift = (mod & KMOD_SHIFT) != 0, ctrl = (mod & KMOD_CTRL) != 0, alt = (mod & KMOD_ALT) != 0;
+    const int vk = vk_from_scancode(e.key.keysym.scancode);
+    if (shift && vk == VK_RETURN && !chat::keyboard_open()) return false;
+    bool bound = false;
+    if (g_keyboard_port_mask.load(std::memory_order_relaxed))
+      for (size_t i = 0; i < (size_t)BindAction::Count; ++i) if (g_key_bindings.vk[i] == vk) bound = true;
+    if (chat::keyboard_open() && ctrl && vk == 'V') {
+      if (char* clipboard = SDL_GetClipboardText()) {
+        std::string utf8 = clipboard;
+        SDL_free(clipboard);
+        if (utf8.size() > 4096) utf8.resize(4096);
+        chat::paste(utf8);
+      }
+      return true;
+    }
+    return chat::key_down(vk, shift, ctrl, alt, bound);
+  }
+  if (e.type == SDL_TEXTINPUT) {
+    const std::string text = e.text.text;
+    bool consumed = false;
+    for (size_t i = 0; i < text.size();) {
+      const int32_t cp = chat::wire::next_code_point(text, i);
+      if (cp >= 0) consumed = chat::char_in((uint32_t)cp) || consumed;
+    }
+    return consumed || chat::keyboard_open();
+  }
+  return false;
+}
+
 // One SDL event, with the same rules as wnd_proc on Windows.
 void handle_event(const SDL_Event& e) {
   if (!video_thread(SdlVideoThread::Call::Event)) return;
@@ -242,6 +274,7 @@ void handle_event(const SDL_Event& e) {
   if (g_x11_embed && (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) &&
       (!g_embed_focus_requested || !linux_compat::window_focused())) return;
 #endif
+  if ((e.type == SDL_KEYDOWN || e.type == SDL_TEXTINPUT) && chat_sdl_event(e)) return;
   // Esc with the game's YouGame box on screen is its Back, as on Windows (wnd_proc): before the
   // embedded route, full screen, the Esc menu, ImGui and the game's bindings.
   if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE &&
@@ -447,6 +480,7 @@ std::mutex g_title_mutex;
 std::string g_title_for_window;
 bool g_title_for_window_pending = false;
 std::atomic<bool> g_loading_from_other_thread{false};
+std::atomic<bool> g_match_alert_pending{false};
 void title_from_another_thread(std::string title) {
   std::lock_guard<std::mutex> lock(g_title_mutex);
   g_title_for_window = std::move(title);
@@ -557,6 +591,7 @@ void* window_create(int w, int h, const wchar_t* title, bool visible) {
   if (!window) die("cannot create the game window: %s", SDL_GetError());
   g_hwnd = window;
   linux_compat::set_game_window(g_hwnd);
+  SDL_StartTextInput();
 #ifdef MELEE_LINUX_X11_EMBED
   if (boxed) {
     SDL_SysWMinfo info{};
@@ -596,7 +631,7 @@ void* window_create(int w, int h, const wchar_t* title, bool visible) {
   return g_hwnd;
 }
 
-void window_match_alert() {}   // a match was found: no taskbar flash in the SDL window yet
+void window_match_alert() { g_match_alert_pending.store(true); }
 
 void window_set_fullscreen(bool enabled) {
 #ifdef MELEE_LINUX_X11_EMBED
@@ -778,7 +813,7 @@ void window_destroy() {
   g_x11_embed_active.store(false);
   g_embed_focus_requested = false;
 #endif
-  if (g_hwnd) { linux_compat::set_game_window(nullptr); SDL_DestroyWindow(sdl_window()); g_hwnd = nullptr; }
+  if (g_hwnd) { linux_compat::set_game_window(nullptr); SDL_StopTextInput(); SDL_DestroyWindow(sdl_window()); g_hwnd = nullptr; }
 #ifdef __APPLE__
   mac_embed::destroy();
 #endif
@@ -802,6 +837,27 @@ void window_pump() {
     std::lock_guard<std::mutex> lock(g_title_mutex);
     if (g_title_for_window_pending && g_hwnd) SDL_SetWindowTitle(sdl_window(), g_title_for_window.c_str());
     g_title_for_window_pending = false;
+  }
+  if (g_match_alert_pending.exchange(false) && g_hwnd && !g_closed) {
+#ifdef MELEE_LINUX_X11_EMBED
+    if (!g_x11_embed) {
+#endif
+      const Uint32 flags = SDL_GetWindowFlags(sdl_window());
+      if ((flags & SDL_WINDOW_INPUT_FOCUS) == 0 && (flags & SDL_WINDOW_SHOWN) != 0) {
+#if SDL_VERSION_ATLEAST(2, 0, 16)
+        SDL_FlashWindow(sdl_window(), SDL_FLASH_UNTIL_FOCUSED);
+#endif
+        if (!g_match_to_front) {
+          host::log("window: a match was found: the taskbar button flashes");
+        } else {
+          if (flags & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(sdl_window());
+          SDL_RaiseWindow(sdl_window());
+          host::log("window: a match was found: the window was asked to come to the front");
+        }
+      }
+#ifdef MELEE_LINUX_X11_EMBED
+    }
+#endif
   }
   SDL_Event e;
   while (SDL_PollEvent(&e)) {

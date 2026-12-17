@@ -14,6 +14,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -457,6 +459,70 @@ void test_room_password() {
   std::printf("room password: ok\n");
 }
 
+void test_prewarm_cache(const fs::path& dir) {
+  const std::string script =
+      "#!/bin/sh\n"
+      "printf '%s\\n' \"$@\" > prewarm.args\n"
+      "pwd > prewarm.cwd\n";
+  write_file(dir / "melee_source", script);
+  write_file(dir / "melee_source_compat", script);
+  fs::permissions(dir / "melee_source", fs::perms::owner_exec | fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
+  fs::permissions(dir / "melee_source_compat", fs::perms::owner_exec | fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
+  core::settings::set_dir(dir.string());
+  core::game::prewarm_cache();
+  bool finished = false;
+  for (int i = 0; i < 200 && !finished; ++i) {
+    finished = fs::exists(dir / "prewarm.args") && !core::game::prewarming_cache() &&
+               core::status::text().find("Graphics cache warmed") != std::string::npos;
+    if (!finished) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  CHECK(finished);
+  if (!finished) return;
+  const auto args = read_lines(dir / "prewarm.args");
+  CHECK(has_line(args, "--prewarm-only"));
+  CHECK(has_line(args, "--settings-path"));
+  CHECK(has_line(args, (dir / "port-settings.ini").string()));
+  CHECK(!has_line(args, "--iso"));
+  const auto cwd = read_lines(dir / "prewarm.cwd");
+  CHECK(cwd.size() == 1 && cwd[0] == dir.string());
+  CHECK(fs::exists(dir / "melee_port_prewarm.stderr.log"));
+  fs::remove(dir / "prewarm.args");
+  fs::remove(dir / "prewarm.cwd");
+}
+
+void test_running_anywhere(const fs::path& dir) {
+  const fs::path install = dir / "proc-root";
+  const fs::path sibling = dir / "proc-root-other";
+  const fs::path exe = sibling / "Versions" / "1.0.91-legacy" / "melee_source";
+  fs::create_directories(exe.parent_path());
+  std::error_code ec;
+  fs::copy_file("/bin/sleep", exe, fs::copy_options::overwrite_existing, ec);
+  CHECK(!ec);
+  const pid_t pid = fork();
+  if (pid == 0) {
+    execl(exe.c_str(), "melee_source", "10", (char*)nullptr);
+    _exit(127);
+  }
+  CHECK(pid > 0);
+  if (pid <= 0) return;
+  bool execed = false;
+  for (int i = 0; i < 100 && !execed; ++i) {
+    std::error_code rc;
+    execed = fs::read_symlink("/proc/" + std::to_string(pid) + "/exe", rc) == fs::weakly_canonical(exe);
+    if (!execed) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  CHECK(execed);
+  core::settings::set_dir(install.string());
+  CHECK(!core::game::running_anywhere(true));
+  core::settings::set_dir(sibling.string());
+  CHECK(core::game::running_anywhere(true));
+  CHECK(core::game::running_anywhere(false));
+  kill(pid, SIGTERM);
+  int status = 0;
+  waitpid(pid, &status, 0);
+  core::settings::set_dir(dir.string());
+}
+
 int main() {
   const fs::path dir = fs::temp_directory_path() / ("mu_launcher_core_test_" + std::to_string(::getpid()));
   fs::remove_all(dir);
@@ -480,6 +546,8 @@ int main() {
   test_links();
   test_slippi_follow(dir);
   test_room_password();
+  test_prewarm_cache(dir);
+  test_running_anywhere(dir);
   core::settings::set_dir(dir.string());
   const auto current = core::internal::launch_build((dir / "melee_source").string());
   CHECK(current.version == core::versions::list().front().version);

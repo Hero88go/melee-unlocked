@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <iterator>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <thread>
 #include <vector>
@@ -40,6 +41,7 @@
 #pragma comment(lib, "bcrypt.lib")
 
 namespace host::updater {
+namespace fs = std::filesystem;
 namespace {
 // Tests only: MELEE_UPDATER_TEST_BASE=http://127.0.0.1:<port> answers the release list and serves the downloads in
 // GitHub's place (a stand-in release on this computer). Nothing but a loopback address and a port number is taken.
@@ -611,7 +613,139 @@ std::string releases_from_feed(const std::string& feed) {
   }
   return list.empty() ? std::string() : list.dump();
 }
+
+// release-manifest.json, written into every archive by the packagers: POSIX-style relative paths,
+// sizes and SHA-256s of the files that release ships. The update removes a file only when the old
+// release shipped it, the new one does not, and the file beside the game is still exactly that
+// shipped file. Anything player-written or later downloaded therefore stays.
+constexpr const char* kReleaseManifestName = "release-manifest.json";
+struct ReleaseManifestFile { std::string path, sha256; unsigned long long size = 0; };
+
+bool valid_sha256_text(const std::string& text) {
+  if (text.size() != 64) return false;
+  for (char c : text) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+  return true;
+}
+bool manifest_path_safe(const std::string& path) {
+  if (path.empty() || path.size() > 900 || path.front() == '/' || path.find('\\') != std::string::npos) return false;
+  if (path.size() > 1 && path[1] == ':') return false;
+  size_t segment = 0;
+  for (size_t i = 0; i <= path.size(); ++i) {
+    const bool end = i == path.size() || path[i] == '/';
+    if (!end) {
+      const unsigned char c = (unsigned char)path[i];
+      if (c < 32 || c == 127 || path[i] == '"' || path[i] == '*' || path[i] == '?' || path[i] == '<' || path[i] == '>' || path[i] == '|') return false;
+      continue;
+    }
+    const size_t length = i - segment;
+    if (!length || (path.compare(segment, length, ".") == 0) || (path.compare(segment, length, "..") == 0)) return false;
+    segment = i + 1;
+  }
+  return true;
+}
+std::vector<ReleaseManifestFile> release_manifest_files(const std::filesystem::path& root) {
+  std::ifstream in(root / kReleaseManifestName);
+  if (!in) return {};
+  const auto manifest = nlohmann::json::parse(in, nullptr, false);
+  const auto format = manifest.is_object() ? manifest.find("format") : manifest.end();
+  if (!manifest.is_object() || format == manifest.end() || !format->is_number_unsigned() || format->get<unsigned long long>() != 1) return {};
+  const auto files = manifest.find("files");
+  if (files == manifest.end() || !files->is_array()) return {};
+  std::vector<ReleaseManifestFile> out;
+  std::set<std::string> seen;
+  for (const auto& item : *files) {
+    if (!item.is_object()) return {};
+    const auto path = item.find("path"), sha = item.find("sha256"), size = item.find("size");
+    if (path == item.end() || !path->is_string() || sha == item.end() || !sha->is_string() || size == item.end() || !size->is_number_unsigned()) return {};
+    ReleaseManifestFile file{path->get<std::string>(), sha->get<std::string>(), size->get<unsigned long long>()};
+    if (!manifest_path_safe(file.path) || file.path == kReleaseManifestName || !valid_sha256_text(file.sha256) || !seen.insert(file.path).second) return {};
+    out.push_back(std::move(file));
+  }
+  return out;
+}
+std::string file_sha256(const std::filesystem::path& path, unsigned long long expected_size) {
+  std::error_code ec;
+  if (fs::file_size(path, ec) != expected_size || ec) return {};
+  std::ifstream in(path, std::ios::binary);
+  if (!in) return {};
+  Sha256Stream hash;
+  char buffer[256 * 1024];
+  while (in) {
+    in.read(buffer, sizeof buffer);
+    if (in.gcount()) hash.add(buffer, (size_t)in.gcount());
+  }
+  return in.bad() ? std::string() : hash.hex();
+}
+bool path_within(const std::filesystem::path& path, const std::filesystem::path& root) {
+  auto p = path.begin(), r = root.begin();
+  for (; r != root.end(); ++r, ++p)
+    if (p == path.end() || *p != *r) return false;
+  return true;
+}
+bool user_tree_path(const std::string& path) {
+  std::string first = path.substr(0, path.find('/'));
+  for (char& c : first) c = (char)std::tolower((unsigned char)c);
+  static const std::set<std::string> user_trees = {"user", "replays", "mods", "musicpacks", "borders", "videobackgrounds", "versions"};
+  return user_trees.count(first) != 0;
+}
+// The membership question for "the new release still ships this file" is a filesystem question:
+// on Windows licenses/NOTICE.txt and licenses/notice.txt are the same file, so a case-only rename
+// is not a removal — pruning by the old spelling would delete the file the installer just copied.
+std::string shipped_path_key(const std::string& path) {
+#ifdef _WIN32
+  std::string out = path;
+  for (char& c : out) c = (char)std::tolower((unsigned char)c);
+  return out;
+#else
+  return path;
+#endif
+}
+// Known limitation, accepted deliberately: the hash check here and the deletion in the installer
+// script are minutes apart, and an edit made in that window is deleted with the file it was made
+// to. Revalidating inside the script would mean sha256 tooling in a generated batch file, which
+// Windows does not offer short of PowerShell — a large rewrite for a window in which the game is
+// not running and the files at stake are the previous release's programs, not player data (those
+// are excluded above by the user-tree filter and, for shipped files, by this same hash check).
+std::vector<std::string> obsolete_release_files_in(const std::filesystem::path& install_root, const std::filesystem::path& new_root) {
+  const std::vector<ReleaseManifestFile> old_files = release_manifest_files(install_root);
+  const std::vector<ReleaseManifestFile> new_files = release_manifest_files(new_root);
+  if (old_files.empty() || new_files.empty()) return {};
+  std::set<std::string> shipped_again;
+  for (const auto& file : new_files) shipped_again.insert(shipped_path_key(file.path));
+  std::error_code ec;
+  const fs::path canonical_root = fs::weakly_canonical(install_root, ec);
+  if (ec) return {};
+  std::vector<std::string> out;
+  for (const auto& file : old_files) {
+    if (shipped_again.count(shipped_path_key(file.path)) || user_tree_path(file.path)) continue;
+    const fs::path current = install_root / fs::u8path(file.path);
+    ec.clear();
+    if (fs::is_symlink(current, ec) || ec || !fs::is_regular_file(current, ec) || ec) continue;
+    const fs::path parent = fs::weakly_canonical(current.parent_path(), ec);
+    if (ec || !path_within(parent, canonical_root)) continue;
+    if (file_sha256(current, file.size) == file.sha256) out.push_back(file.path);
+  }
+  return out;
+}
+std::vector<std::string> parent_directories_deepest_first(const std::vector<std::string>& files) {
+  std::set<std::string> directories;
+  for (const std::string& file : files)
+    for (size_t slash = file.rfind('/'); slash != std::string::npos; slash = file.rfind('/', slash - 1)) {
+      directories.insert(file.substr(0, slash));
+      if (slash == 0) break;
+    }
+  std::vector<std::string> out(directories.begin(), directories.end());
+  std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {
+    const size_t depth_a = std::count(a.begin(), a.end(), '/'), depth_b = std::count(b.begin(), b.end(), '/');
+    return depth_a != depth_b ? depth_a > depth_b : a.size() > b.size();
+  });
+  return out;
+}
 }  // namespace
+
+std::vector<std::string> obsolete_release_files(const std::string& install_root_utf8, const std::string& new_root_utf8) {
+  return obsolete_release_files_in(fs::u8path(install_root_utf8), fs::u8path(new_root_utf8));
+}
 
 std::string releases_from_feed_for_test(const std::string& feed) { return releases_from_feed(feed); }
 
@@ -851,7 +985,7 @@ bool install_release(const std::string& version, bool experimental, const std::s
 // argument on each line, which is what stopped the relaunch from working. `batch_dir` and `relaunch`
 // come with their percent signs doubled.
 std::string install_script(const std::string& batch_dir, unsigned long self, const std::vector<unsigned long>& others,
-                           const std::string& relaunch, bool show_failure) {
+                           const std::string& relaunch, bool show_failure, const std::vector<std::string>& prune) {
   // The script runs without a window, so a failure opens one of its own to say so: a `pause` here
   // waited for a key nobody could press, and the player saw an update that never finished.
   const auto failed = [show_failure](const char* what) {
@@ -930,10 +1064,24 @@ std::string install_script(const std::string& batch_dir, unsigned long self, con
     << "if not errorlevel 8 goto copied\r\n"
     << "echo robocopy failed too>> %LOG%\r\n"
     << failed("Could not copy the update into place.")
-    << ":copied\r\n"
-    // 12-15 (two players: "after an update my launcher disappeared"): the copy finished but the launcher was not
-    // there afterwards, which is an antivirus taking the new file. Said in a window, with where to get it back.
-    << "if exist \"%SRC%\\MeleeUnlockedLauncher.exe\" if not exist \"MeleeUnlockedLauncher.exe\" (echo the launcher was missing after the copy, an antivirus removed it>> %LOG% & "
+    << ":copied\r\n";
+  if (!prune.empty()) {
+    b << "echo removing " << prune.size() << " file(s) shipped with the previous release but not this one>> %LOG%\r\n";
+    for (std::string path : prune) {
+      for (size_t i = path.find('%'); i != std::string::npos; i = path.find('%', i + 2)) path.insert(i, 1, '%');
+      for (char& c : path) if (c == '/') c = '\\';
+      b << "if exist \"" << path << "\" if not exist \"" << path << "\\\" echo removing old release file \"" << path << "\">> %LOG%\r\n"
+        << "if exist \"" << path << "\" if not exist \"" << path << "\\\" del /f /q \"" << path << "\" >> %LOG% 2>&1\r\n";
+    }
+    for (std::string dir : parent_directories_deepest_first(prune)) {
+      for (size_t i = dir.find('%'); i != std::string::npos; i = dir.find('%', i + 2)) dir.insert(i, 1, '%');
+      for (char& c : dir) if (c == '/') c = '\\';
+      b << "rd \"" << dir << "\" 2>nul\r\n";
+    }
+  }
+  // 12-15 (two players: "after an update my launcher disappeared"): the copy finished but the launcher was not
+  // there afterwards, which is an antivirus taking the new file. Said in a window, with where to get it back.
+  b << "if exist \"%SRC%\\MeleeUnlockedLauncher.exe\" if not exist \"MeleeUnlockedLauncher.exe\" (echo the launcher was missing after the copy, an antivirus removed it>> %LOG% & "
     << (show_failure ? "start \"Melee Unlocked update\" %SystemRoot%\\System32\\cmd.exe /k \"echo The update was copied, but Windows Security or your antivirus removed MeleeUnlockedLauncher.exe. "
                        "& echo Open Windows Security, Virus and threat protection, Protection history, and restore it with Allow on device. "
                        "& echo Or download the release again from GitHub and add the Melee Unlocked folder as an exclusion.\" & " : "")
@@ -958,7 +1106,7 @@ std::string shell_quote(const std::string& s) {
   return out + "'";
 }
 std::string install_script_sh(const std::string& dir, unsigned long self, const std::vector<unsigned long>& others,
-                              const std::string& relaunch, bool show_failure) {
+                              const std::string& relaunch, bool show_failure, const std::vector<std::string>& prune) {
   std::ostringstream b;
   b << "#!/bin/sh\n"
     << "# Melee Unlocked update: written by the launcher, removes itself when done.\n"
@@ -1019,8 +1167,20 @@ std::string install_script_sh(const std::string& dir, unsigned long self, const 
     << "  [ \"$TRIES\" -lt 5 ] || failed 'Could not copy the update into place.'\n"
     << "  echo \"copy attempt $TRIES failed, retrying\" >> \"$LOG\"\n"
     << "  sleep 2\n"
-    << "done\n"
-    << "rm -rf update_tmp update.tar.gz\n"
+    << "done\n";
+  if (!prune.empty()) {
+    b << "echo 'removing " << prune.size() << " file(s) shipped with the previous release but not this one' >> \"$LOG\"\n";
+    for (const std::string& path : prune) {
+      const std::string quoted = shell_quote(path);
+      b << "if [ -f " << quoted << " ] || [ -L " << quoted << " ]; then\n"
+        << "  printf '%s %s\\n' 'removing old release file' " << quoted << " >> \"$LOG\"\n"
+        << "  rm -f -- " << quoted << " >> \"$LOG\" 2>&1\n"
+        << "fi\n";
+    }
+    for (const std::string& directory : parent_directories_deepest_first(prune))
+      b << "rmdir -- " << shell_quote(directory) << " 2>/dev/null\n";
+  }
+  b << "rm -rf update_tmp update.tar.gz\n"
     << "echo 'restarting application' >> \"$LOG\"\n"
     << "(" << relaunch << ") >/dev/null 2>&1 &\n"
     << "echo done >> \"$LOG\"\n"
@@ -1080,6 +1240,7 @@ void download_and_install() {
       set_message("The update archive has unexpected contents; not installed"); g_state = State::Failed;
       host::log("updater: update.zip rejected, an entry is outside its release folder"); return;
     }
+    std::vector<std::string> prune;
     {
       set_message("Unpacking the update...");
       const auto tmp = directory / "update_tmp";
@@ -1092,6 +1253,13 @@ void download_and_install() {
         host::log("updater: update.zip could not be unpacked"); return;
       }
       std::ofstream(tmp / "unpacked.txt") << "unpacked by the launcher\n";
+      fs::path new_root;
+      for (const char* prefix : {"MeleeUnlocked-", "MeleePort-"})
+        if (fs::is_directory(tmp / (prefix + tag), ec)) { new_root = tmp / (prefix + tag); break; }
+      if (!new_root.empty()) {
+        prune = obsolete_release_files_in(directory, new_root);
+        if (!prune.empty()) host::log("updater: %zu file(s) shipped with the previous release are not in this one", prune.size());
+      }
     }
 #ifndef _WIN32
     // Linux: update.sh (install_script_sh) does what update.bat does, with the files unpacked here.
@@ -1099,7 +1267,7 @@ void download_and_install() {
       const size_t downloaded = body.size();
       std::string().swap(body);
       std::ofstream b(bat, std::ios::binary);
-      b << install_script_sh(dir, GetCurrentProcessId(), install_processes(dir), relaunch_command(), true);
+      b << install_script_sh(dir, GetCurrentProcessId(), install_processes(dir), relaunch_command(), true, prune);
       b.close();
       if (!b) { set_message("Cannot write update installer"); g_state = State::Failed; return; }
       set_message("Update downloaded; restarting to install");
@@ -1124,7 +1292,7 @@ void download_and_install() {
     for (size_t i = batch_dir.find('%'); i != std::string::npos; i = batch_dir.find('%', i + 2)) batch_dir.insert(i, 1, '%');
 
     std::ofstream b(bat, std::ios::binary);
-    b << install_script(batch_dir, GetCurrentProcessId(), install_processes(dir), relaunch, true);
+    b << install_script(batch_dir, GetCurrentProcessId(), install_processes(dir), relaunch, true, prune);
     b.close();
     if (!b) { set_message("Cannot write update installer"); g_state = State::Failed; return; }
     set_message("Update downloaded; restarting to install");

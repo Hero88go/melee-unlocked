@@ -15,7 +15,7 @@ namespace pages {
 
 enum Act {
   G_BROWSE, G_SEGMENT, G_PLAY, G_OWN_CODE, G_WHATS_NEW, G_UPDATE, G_GET_SLIPPI, G_YG_CONNECT, G_YG_OPEN, G_EXTENSION,
-  G_MODS_FOLDER, G_CHOOSE_VERSION, G_SEND_LOGS, G_BETA
+  G_MODS_FOLDER, G_CHOOSE_VERSION, G_SEND_LOGS, G_BETA, G_PREWARM
 };
 
 // What the page shows, gathered from core by the window.
@@ -34,6 +34,7 @@ struct GameState {
   bool extension = false;
   QString mods;                          // "Mods: none active"
   bool playing = false;
+  bool prewarming = false;
   QString status;                        // the line under the buttons
   bool status_bad = false;
   bool beta_switch = false, beta = false;

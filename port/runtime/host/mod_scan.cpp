@@ -921,7 +921,7 @@ Detected identify_disc(const fs::path& file, Detected d, const ScanOptions& opti
       // The Source Port side (Engine::Either) is written but has never been run: it stays off the
       // launcher until it has been played through.
       set_support(d, Engine::Recomp, version == "5.0.2" ? Support::Supported : Support::Untested, false);
-#ifdef MELEE_NO_SLIPPI   // one engine in this build, and it is not the one this disc needs
+#if defined(MELEE_NO_SLIPPI) || !defined(_WIN32)   // one engine in this build, and it is not the one this disc needs
       d.message = "Detected: " + d.name + " " + d.version + ". This build cannot play it.";
 #else
       d.message = "Detected: " + d.name + " " + d.version + ". Plays on the Static Recomp, offline (no online play or replays).";
@@ -935,7 +935,7 @@ Detected identify_disc(const fs::path& file, Detected d, const ScanOptions& opti
       d.kind = Kind::CodeMod; d.name = "Melee 3D"; d.version = "1.0"; d.key = content_key(d.hash); d.catalog_id = "melee3d";
       d.restart = true;
       set_support(d, Engine::Recomp, Support::Supported, false);
-#ifdef MELEE_NO_SLIPPI
+#if defined(MELEE_NO_SLIPPI) || !defined(_WIN32)
       d.message = "Detected: Melee 3D 1.0. This build cannot play it.";
 #else
       d.message = "Detected: Melee 3D 1.0. Plays on the Static Recomp: launcher > Mods > Play.";
@@ -1011,7 +1011,7 @@ Detected identify_disc(const fs::path& file, Detected d, const ScanOptions& opti
       // Terminal v4 is proven on the Static Recomp (offline, Slippi Direct and YouGame Friends, 0 mismatches, 12-05):
       // a supported mod (owner 12-05), so it no longer says "not verified yet".
       set_support(d, Engine::Recomp, terminal ? Support::Supported : Support::Untested, true);
-#ifdef MELEE_NO_SLIPPI
+#if defined(MELEE_NO_SLIPPI) || !defined(_WIN32)
       d.message = "Detected: " + d.name + ". Its fighters need its own code, which this build cannot run.";
 #else
       d.message = "Detected: " + d.name + ". Plays on the Static Recomp (its fighters need its own code): launcher > Mods > Play.";
@@ -1019,7 +1019,7 @@ Detected identify_disc(const fs::path& file, Detected d, const ScanOptions& opti
       return d;
     }
     set_support(d, Engine::Either, native ? Support::Supported : Support::Untested, true);
-#ifdef MELEE_NO_SLIPPI   // one engine in this build: the Source Port
+#if defined(MELEE_NO_SLIPPI) || !defined(_WIN32)   // one engine in this build: the Source Port
     d.message = "Detected: " + d.name + (d.version.empty() ? "" : " " + d.version) +
                 (native ? ". Plays on the Source Port: launcher > Mods > Play."
                         : ". Plays with its files (costumes, stages, sounds, menus); its code does not run.");
@@ -1043,6 +1043,9 @@ Detected identify_disc(const fs::path& file, Detected d, const ScanOptions& opti
       set_support(d, native ? Engine::Either : Engine::Recomp, tested ? Support::Supported : Support::Untested, false);
 #ifdef MELEE_NO_SLIPPI
       d.message = "Detected: Melee Maker " + build + ". This build cannot play it.";
+#elif !defined(_WIN32)
+      d.message = "Detected: Melee Maker " + build + (native ? ". Plays on the Source Port: launcher > Mods > Play."
+                                                              : ". This build cannot play it.");
 #else
       d.message = "Detected: Melee Maker " + build + (native ? ". Plays on either engine: launcher > Mods > Play."
                                                               : ". Plays on the Static Recomp: launcher > Mods > Play.");
@@ -1056,7 +1059,7 @@ Detected identify_disc(const fs::path& file, Detected d, const ScanOptions& opti
     // only when played from the launcher's Mods page (source_port_layers takes no code mod).
     d.kind = Kind::CodeMod; d.name = title;
     set_support(d, Engine::Either, Support::Untested, true);
-#ifdef MELEE_NO_SLIPPI
+#if defined(MELEE_NO_SLIPPI) || !defined(_WIN32)
     d.message = "Detected: " + title + ". Plays with its files; its code does not run.";
 #else
     d.message = "Detected: " + title + ". Plays on either engine: the Static Recomp runs its code, the Source Port loads its files.";
@@ -1141,7 +1144,15 @@ Detected identify(const fs::path& file, const ScanOptions& options, std::string*
 // The scan cache: Mods/.cache/scan.txt, one line per file keyed by path, size and time (and, for
 // discs, the retail disc they were compared with), so a boot never reads an unchanged disc again.
 namespace {
-constexpr const char kCacheHeader[] = "mu-scan 21";   // 21: Terminal v4 supported; 20: Super Smash Bros. Terminal v4 known (Static Recomp); 19: ACE 2.0.1 known; 18: copies of Melee (Detected::copy); 17: Chaos Eternal plays on the Static Recomp; 16: unknown m-ex builds and code mods play on either engine; 15: Training Mode CE v1.4 d2 and v1.4.1 discs play natively; 14: retail content identity independent of disc padding
+#ifdef _WIN32
+constexpr const char kCacheHeader[] = "mu-scan 22-win";
+#else
+constexpr const char kCacheHeader[] = "mu-scan 22-posix";   // the cached player-facing availability lines are platform-specific
+#endif
+// 22: platform-specific mod availability messages; 21: Terminal v4 supported; 20: Super Smash Bros. Terminal v4
+// known (Static Recomp); 19: ACE 2.0.1 known; 18: copies of Melee (Detected::copy); 17: Chaos Eternal plays on
+// the Static Recomp; 16: unknown m-ex builds and code mods play on either engine; 15: Training Mode CE v1.4 d2
+// and v1.4.1 discs play natively; 14: retail content identity independent of disc padding
 struct CacheEntry { std::string key, base; Detected d; };
 
 std::string cache_key(const fs::path& file) {

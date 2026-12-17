@@ -12,8 +12,8 @@
 # (User/, Replays/, port-settings.ini, launcher.ini, Mods/, MusicPacks/ ...) is not in the release and stays.
 #
 #   MeleeUnlocked.AppImage [launcher arguments]   start the launcher (--play, --update ... pass through)
-#   MeleeUnlocked.AppImage --install-udev-rules   GameCube adapter, box and PlayStation/Switch pad access (asks for
-#                                                 the administrator password through pkexec or sudo)
+#   MeleeUnlocked.AppImage --install-udev-rules   GameCube adapter, PlayStation/Switch pad and common box-controller
+#                                                 access (asks for the administrator password through pkexec or sudo)
 #   MeleeUnlocked.AppImage --data-folder          print the folder the game runs from
 set -eu
 
@@ -32,10 +32,22 @@ case "${1:-}" in
     ;;
   --install-udev-rules)
     rules="$PAYLOAD/51-melee-unlocked-gc-adapter.rules"
+    quoted="$(printf '%s' "$rules" | sed "s/'/'\\\\''/g; 1s/^/'/; \$s/\$/'/")"
     if [ "$(id -u)" -eq 0 ]; then run=""
     elif command -v pkexec >/dev/null 2>&1; then run="pkexec"
-    else run="sudo"; fi
-    $run sh -c "install -m 644 '$rules' /etc/udev/rules.d/ && udevadm control --reload-rules && udevadm trigger"
+    elif command -v sudo >/dev/null 2>&1; then run="sudo"
+    else
+      say "controller rules not installed: neither pkexec nor sudo is available"
+      exit 1
+    fi
+    install_cmd="install -m 644 $quoted /etc/udev/rules.d/ && udevadm control --reload-rules"
+    install_cmd="$install_cmd && udevadm trigger --subsystem-match=usb --attr-match=idVendor=057e"
+    install_cmd="$install_cmd && udevadm trigger --subsystem-match=usb --attr-match=idVendor=2e8a"
+    install_cmd="$install_cmd && udevadm trigger --subsystem-match=hidraw"
+    if ! $run sh -c "$install_cmd"; then
+      say "controller rules not installed: administrator authentication failed or was cancelled"
+      exit 1
+    fi
     say "controller rules installed. Unplug and reconnect the adapter or controller."
     exit 0
     ;;

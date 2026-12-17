@@ -40,6 +40,8 @@ inline constexpr Part kParts[] = {
   // Linux: what the game printed to its error output (the Linux launcher sends it here). The C
   // library says why it stopped a program there ("malloc(): corrupted top size") and nowhere else.
   {"melee_port.stderr.log", false, 256 * 1024},
+  {"melee_port_prewarm.log", true, 256 * 1024},
+  {"melee_port_prewarm.stderr.log", true, 128 * 1024},
   {"lobby.log", true, 512 * 1024},
   // The launcher's own lines (launcher.cpp log_line): why a Play started no game, and what the YouGame
   // connection did at start and on Connect, with why it failed.
@@ -170,7 +172,7 @@ inline std::string newest_game_dir(const std::string& first, const std::vector<s
   all.insert(all.end(), others.begin(), others.end());
   for (const auto& dir : all) {
     std::error_code ec;
-    const auto when = std::filesystem::last_write_time(std::filesystem::u8path(dir + "\\melee_port.log"), ec);
+    const auto when = std::filesystem::last_write_time(std::filesystem::u8path(dir + kPathSep + "melee_port.log"), ec);
     if (ec) continue;
     if (!found || when > best_time) { best = dir; best_time = when; found = true; }
   }
@@ -262,8 +264,12 @@ inline std::vector<uint8_t> capped_zip(std::vector<File>& files, size_t max = kM
   std::vector<File> safe;
   for (const auto& f : files)
     if (f.first == "melee_port_crash.txt" || f.first == "melee_port.log" || f.first == "melee_port.prev.log" ||
-        f.first == "lobby.log" || f.first == "session.trace" || f.first == "launcher.log" ||
-        f.first == "launcher-yougame.log" || f.first == "media_window.log" || f.first == "game_session.txt")
+        f.first == "melee_port.prev.2.log" || f.first == "melee_port.prev.3.log" || f.first == "melee_port.prev.4.log" ||
+        f.first == "melee_port.stderr.log" || f.first == "melee_port_prewarm.log" || f.first == "melee_port_prewarm.stderr.log" ||
+        f.first == "lobby.log" || f.first == "session.trace" ||
+        f.first == "launcher-crash.txt" || f.first == "launcher-paint.log" || f.first == "launcher.log" ||
+        f.first == "launcher-yougame.log" || f.first == "update.log" || f.first == "media_window.log" ||
+        f.first == "game_session.txt" || f.first == "note.txt")
       safe.emplace_back(f.first, private_report_text(f.first, f.second));
     // The game's own Send logs: a picture of the frame on screen when it opened (a PNG, never scrubbed as text;
     // the player sees that it is included before sending).

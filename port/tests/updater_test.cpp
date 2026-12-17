@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 #include <windows.h>
 #include <algorithm>
 
@@ -242,10 +243,14 @@ int main(int argc, char** argv) {
       const fs::path& folder = folders[i];
       fs::create_directories(folder, ec);
       { std::ofstream(folder / "melee_port.exe") << "old"; }
+      { std::ofstream(folder / "old-only.txt") << "a file the new release does not have"; }
+      fs::create_directories(folder / "obsolete" / "inner", ec);
+      { std::ofstream(folder / "obsolete" / "inner" / "old.txt") << "old"; }
       fs::copy_file(package, folder / "update.zip", fs::copy_options::overwrite_existing, ec);
       // 999996 is no process: the script's waits fall straight through. The "relaunch" writes a file.
+      const std::vector<std::string> prune = {"obsolete/inner/old.txt", "old-only.txt"};
       const std::string script = host::updater::install_script(folder.u8string(), 999996ul, {999992ul},
-                                                               "/b %ComSpec% /c \"echo started> relaunched.txt\"", false);
+                                                               "/b %ComSpec% /c \"echo started> relaunched.txt\"", false, prune);
       { std::ofstream b(folder / "update.bat", std::ios::binary); b << script; }
       std::wstring cmd = i == 2 ? L"cmd /c \"set PATH=C:\\nowhere&& \"" + (folder / "update.bat").wstring() + L"\"\""
                               : L"cmd /c \"\"" + (folder / "update.bat").wstring() + L"\"\"";
@@ -261,6 +266,8 @@ int main(int argc, char** argv) {
       check(started && exe_text == "new", "install script replaces the program");
       check(present(folder / "Shaders" / long_name), "install script copies the file with the long name");
       check(present(folder / "Shaders" / "zz-after.txt"), "install script copies the files after it");
+      check(!present(folder / "old-only.txt") && !present(folder / "obsolete"),
+            "install script removes old release files and their empty folders");
       check(present(folder / "relaunched.txt"), "install script starts the program again");
       std::string log_text;
       { std::ifstream in(folder / "update.log", std::ios::binary); log_text.assign(std::istreambuf_iterator<char>(in), {}); }

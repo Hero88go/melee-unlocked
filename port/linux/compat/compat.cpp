@@ -915,6 +915,7 @@ static std::vector<std::string> filter_patterns(LPCWSTR filter, std::vector<std:
   return patterns;
 }
 static BOOL file_dialog(OPENFILENAMEW* dialog, bool save) {
+  g_last_error = 0;
   std::vector<std::string> labels;
   const auto patterns = filter_patterns(dialog->lpstrFilter, &labels);
   const bool multi = !save && (dialog->Flags & OFN_ALLOWMULTISELECT);
@@ -1326,7 +1327,7 @@ BOOL WinHttpCrackUrl(LPCWSTR url, DWORD length, DWORD, URL_COMPONENTS* parts) {
   INTERNET_PORT port = https ? 443 : 80;
   const size_t colon = hostport.find(L':');
   if (colon != std::wstring::npos) { port = (INTERNET_PORT)std::wcstoul(hostport.c_str() + colon + 1, nullptr, 10); hostport.resize(colon); }
-  size_t extra_start = u.find(L'?', path_start);
+  size_t extra_start = u.find_first_of(L"?#", path_start);
   if (extra_start == std::wstring::npos) extra_start = u.size();
   parts->nScheme = https ? INTERNET_SCHEME_HTTPS : INTERNET_SCHEME_HTTP;
   parts->nPort = port;
@@ -1338,10 +1339,16 @@ BOOL WinHttpCrackUrl(LPCWSTR url, DWORD length, DWORD, URL_COMPONENTS* parts) {
     if (len <= count) return;
     std::wmemcpy(ptr, u.c_str() + start, count); ptr[count] = 0; len = (DWORD)count;
   };
+  // Documented WinHttpCrackUrl semantics: when the caller does not ask for the extra info (no
+  // buffer and a zero length), the query and fragment stay inside the URL path instead. Callers
+  // that pass only a path buffer — the download and report paths among them — rely on that: a
+  // presigned or token-carrying link silently loses its query if the path stops at '?'.
+  const bool extra_wanted = parts->lpszExtraInfo || parts->dwExtraInfoLength;
+  const size_t path_end = extra_wanted ? extra_start : u.size();
   fill(parts->lpszScheme, parts->dwSchemeLength, 0, scheme_end);
   fill(parts->lpszHostName, parts->dwHostNameLength, host_start, hostport.size());
-  fill(parts->lpszUrlPath, parts->dwUrlPathLength, path_start, extra_start - path_start);
-  fill(parts->lpszExtraInfo, parts->dwExtraInfoLength, extra_start, u.size() - extra_start);
+  fill(parts->lpszUrlPath, parts->dwUrlPathLength, path_start, path_end - path_start);
+  if (extra_wanted) fill(parts->lpszExtraInfo, parts->dwExtraInfoLength, extra_start, u.size() - extra_start);
   return TRUE;
 }
 

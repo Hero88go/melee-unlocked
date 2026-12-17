@@ -219,6 +219,20 @@ std::filesystem::path shader_cache_dir() {
   if (p != made) { std::error_code ec; std::filesystem::create_directories(p, ec); made = p; }
   return p;
 }
+void clear_shader_cache_files() {
+  // Best-effort cleanup: the error_code constructor only covers opening the directory — the
+  // range-for increment is the throwing overload, and a mid-scan failure (the cache dir is
+  // user-writable and raced by the render thread) would escape into the settings frame. Walk
+  // explicitly with error codes instead; one unreadable file must not end the sweep, and a
+  // failed sweep must not end the game.
+  std::error_code ec;
+  std::filesystem::directory_iterator it(shader_cache_dir(), ec), end;
+  while (!ec && it != end) {
+    std::error_code remove_ec;
+    if (it->path().filename() != "prewarm.lock") std::filesystem::remove(it->path(), remove_ec);
+    it.increment(ec);
+  }
+}
 
 std::vector<uint32_t> read_spirv(const std::filesystem::path& path) {
   std::ifstream f(path, std::ios::binary);
@@ -490,6 +504,19 @@ class VulkanBackend final : public Backend {
  public:
   VulkanBackend(const VulkanWindow& window, int client_w, int client_h, const RenderOptions& options)
       : window_(window), opts_(options), client_w_(std::max(client_w, 1)), client_h_(std::max(client_h, 1)) {
+    // A start that died while building pipelines (a 0.9.86 Intel Mesa player segfaulted inside
+    // vkCreateGraphicsPipelines, every start) left this marker behind: the cached pipelines, recipes
+    // and SPIR-V are then cleared and built anew, so a bad cache costs one crash, not every start.
+    // The marker counts the unfinished starts: at the platform's limit, main.cpp starts on its fallback renderer.
+    if (!opts_.prewarm_only) {
+      const auto marker = shader_cache_dir() / "startup.pending";
+      const int failed = vulkan_failed_starts();
+      if (failed > 0) {
+        host::log("vulkan: the last start did not finish; clearing the Vulkan shader cache");
+        clear_shader_cache_files();
+      }
+      std::ofstream(marker, std::ios::binary) << (failed + 1);
+    }
     create_instance();
     create_device();
     heap_.init(device_, physical_);
@@ -1192,21 +1219,6 @@ class VulkanBackend final : public Backend {
               present_wait_on_ && present_wait_wanted() ? "synced presents hold one frame in line for the display (present wait, MELEE_VULKAN_PRESENT_WAIT=1)"
               : present_wait_on_ ? "two frames in flight, the driver's own present queue (present wait available, off)" : "two frames in flight, the driver's own present queue",
               fse_supported_ ? "available" : "not offered", display_timing_on_ ? "available" : "not offered");
-    // A start that died while building pipelines (a 0.9.86 Intel Mesa player segfaulted inside
-    // vkCreateGraphicsPipelines, every start) left this marker behind: the cached pipelines, recipes
-    // and SPIR-V are then cleared and built anew, so a bad cache costs one crash, not every start.
-    // The marker counts the unfinished starts: at two, main.cpp starts on the default renderer.
-    if (!opts_.prewarm_only) {
-      std::error_code ec;
-      const auto marker = shader_cache_dir() / "startup.pending";
-      const int failed = vulkan_failed_starts();
-      if (failed > 0) {
-        host::log("vulkan: the last start did not finish; clearing the Vulkan shader cache");
-        for (const auto& entry : std::filesystem::directory_iterator(shader_cache_dir(), ec))
-          if (entry.path().filename() != "prewarm.lock") std::filesystem::remove(entry.path(), ec);
-      }
-      std::ofstream(marker, std::ios::binary) << (failed + 1);
-    }
     VkPipelineCacheCreateInfo cache{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
     std::ifstream f(shader_cache_dir() / "pipelines.bin", std::ios::binary);
     std::string data((std::istreambuf_iterator<char>(f)), {});
@@ -3907,7 +3919,8 @@ int vulkan_failed_starts() {
 
 void vulkan_forget_failed_starts() {
   std::error_code ec;
-  std::filesystem::remove(shader_cache_dir() / "startup.pending", ec);
+  if (vulkan_failed_starts() > 0) clear_shader_cache_files();
+  else std::filesystem::remove(shader_cache_dir() / "startup.pending", ec);
 }
 
 bool vulkan_available() {

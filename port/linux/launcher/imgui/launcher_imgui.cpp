@@ -427,9 +427,9 @@ void page_help() {
   ImGui::SameLine();
   if (ImGui::Button("GitHub issues")) core::open_path("https://github.com/hero88go/melee-unlocked/issues");
   ImGui::Spacing();
-  ImGui::TextWrapped("GameCube adapter: install the udev rule that comes with the game once "
+  ImGui::TextWrapped("GameCube adapter: install the udev rules that come with the game once "
                      "(sudo install -m 644 51-melee-unlocked-gc-adapter.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules), "
-                     "then replug the adapter. Box controllers and PlayStation or Switch Pro pads use the same rule.");
+                     "then replug it. They also cover PlayStation and Switch-family controllers and common box firmware (HayBox, pico-rectangle/Frame1, GP2040-CE).");
 }
 }  // namespace
 

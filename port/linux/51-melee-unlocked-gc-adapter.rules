@@ -1,4 +1,54 @@
-# Access for the active desktop user; official/compatible Wii U-mode adapters.
+# Melee Unlocked controller access for the active desktop user.
+# TAG+="uaccess" grants the user logged in at the local seat access without making the device world-readable.
+
+# USB devices the game drives directly with libusb: official/compatible Wii U-mode GameCube adapters,
+# the Lossless adapter while its lag test runs, and the Switch 2 controllers whose start-up commands go
+# to a USB bulk interface (port/runtime/host/switch_pro.cpp).
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="057e", ATTRS{idProduct}=="0337", TAG+="uaccess"
-# The Lossless adapter while its lag test runs.
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="102b", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="057e", ATTRS{idProduct}=="2069", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="057e", ATTRS{idProduct}=="2073", TAG+="uaccess"
+
+# HID controllers with a dedicated hidraw reader. The 0003/0005 parent forms cover USB and Bluetooth;
+# ATTRS alone misses Bluetooth pads because they have no USB idVendor/idProduct attributes.
+# Sony DualShock 4 v1/v2/wireless adapter, DualSense and DualSense Edge.
+KERNEL=="hidraw*", KERNELS=="000[35]:054C:05C4.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="000[35]:054C:09CC.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="000[35]:054C:0BA0.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="000[35]:054C:0CE6.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="000[35]:054C:0DF2.*", TAG+="uaccess"
+
+# Nintendo Joy-Con (L/R), Switch Pro Controller, SNES Online pad, Switch 2 Pro Controller,
+# and Switch Online GameCube controller.
+KERNEL=="hidraw*", KERNELS=="000[35]:057E:200[67].*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="000[35]:057E:2009.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="000[35]:057E:2017.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="000[35]:057E:2069.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="000[35]:057E:2073.*", TAG+="uaccess"
+
+# Common box-controller firmware in its high-fidelity DInput mode. These IDs are broader than one
+# vendor's product because the firmware runs on ordinary Arduino/RP2040 boards; uaccess is still limited
+# to the active local user, as with the console pads above.
+# pico-rectangle / Frame1 DInput (121d:1112), and GP2040-CE's default generic-HID ID.
+KERNEL=="hidraw*", KERNELS=="0003:121D:1112.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:10C4:82C0.*", TAG+="uaccess"
+# HayBox and other RP2040 box firmware using the Arduino Pico core's USB and composite-gamepad IDs.
+KERNEL=="hidraw*", KERNELS=="0003:2E8A:000A.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2E8A:010A.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2E8A:400A.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2E8A:410A.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2E8A:800A.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2E8A:810A.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2E8A:C00A.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2E8A:C10A.*", TAG+="uaccess"
+# Arduino Leonardo/Micro/Pro Micro and clones, the usual 32U4 board for HayBox and B0XX firmware.
+KERNEL=="hidraw*", KERNELS=="0003:1B4F:9204.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:1B4F:9206.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2341:0036.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2341:0037.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2341:8036.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2341:8037.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2A03:0036.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2A03:0037.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2A03:8036.*", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0003:2A03:8037.*", TAG+="uaccess"

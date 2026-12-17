@@ -22,6 +22,7 @@ from pathlib import Path
 from verify_generated_gct import verify_generated_gct
 import build_content_release
 from build_content_release import CONTENT_BASE
+from release_manifest import write_release_manifest
 import windows_signing
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -753,6 +754,8 @@ def main():
         "DLSS 5 requires NVIDIA's separate model (nvngx_dlssnr.dll), which is not included.\n"
         "Path tracing (Settings, Video, Ray tracing) is off by default; it needs an RTX GPU and Direct3D 12.\n",
         encoding="utf-8")
+    manifest_count = write_release_manifest(folder)
+    print(f"release manifest: {manifest_count} shipped files")
     zip_folder(args.out / f"{name}-win64.zip")
 
 

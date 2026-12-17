@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -45,6 +46,47 @@ std::string read(const fs::path& p) {
   std::ifstream in(p, std::ios::binary);
   return std::string((std::istreambuf_iterator<char>(in)), {});
 }
+std::string sha256sum(const fs::path& p) {
+  const std::string command = "sha256sum " + quote(p.string()) + " 2>/dev/null";
+  FILE* pipe = popen(command.c_str(), "r");
+  if (!pipe) return {};
+  char digest[65] = {};
+  const int read_count = std::fscanf(pipe, "%64s", digest);
+  const int result = pclose(pipe);
+  return read_count == 1 && result == 0 ? digest : std::string();
+}
+bool user_tree(const std::string& relative) {
+  const std::string first = relative.substr(0, relative.find('/'));
+  return first == "User" || first == "Replays" || first == "Mods" || first == "MusicPacks" || first == "Borders" ||
+         first == "VideoBackgrounds" || first == "Versions";
+}
+// The same shape as tools/release_manifest.py. User trees are filtered out of the scan because release
+// archives create them empty; `extra` can intentionally add one to check the updater's own protection.
+bool write_manifest(const fs::path& root, const std::vector<std::string>& extra = {}) {
+  std::vector<std::string> files;
+  std::error_code ec;
+  for (const auto& entry : fs::recursive_directory_iterator(root, ec)) {
+    if (!entry.is_regular_file(ec) || entry.path().filename() == "release-manifest.json") continue;
+    const std::string relative = fs::relative(entry.path(), root, ec).generic_string();
+    if (!ec && !user_tree(relative)) files.push_back(relative);
+  }
+  files.insert(files.end(), extra.begin(), extra.end());
+  std::sort(files.begin(), files.end());
+  files.erase(std::unique(files.begin(), files.end()), files.end());
+  std::string json = "{\"format\":1,\"files\":[";
+  for (size_t i = 0; i < files.size(); ++i) {
+    const std::string sha = sha256sum(root / files[i]);
+    if (sha.size() != 64) return false;
+    std::error_code size_error;
+    const auto size = fs::file_size(root / files[i], size_error);
+    if (size_error) return false;
+    if (i) json += ',';
+    json += "{\"path\":\"" + files[i] + "\",\"size\":" + std::to_string(size) + ",\"sha256\":\"" + sha + "\"}";
+  }
+  json += "]}\n";
+  write(root / "release-manifest.json", json);
+  return true;
+}
 bool runnable(const fs::path& p) { struct stat st{}; return stat(p.c_str(), &st) == 0 && (st.st_mode & S_IXUSR); }
 pid_t spawn(const std::vector<std::string>& args) {
   std::vector<char*> argv;
@@ -80,11 +122,14 @@ int main() {
   write(folder / "tools" / "7zr", "#!/bin/sh\nexit 0\n", true);
   write(folder / "Sys" / "codehandler.bin", "new codehandler");
   write(folder / "Shaders" / std::string(110, 'd') / long_name, "picture");
+  write(folder / "kept-old.txt", "kept");
+  write(folder / "licenses" / "notice.txt", "the new notice");
   {
     fs::create_directories(folder / "lib");
     std::ofstream big(folder / "lib" / "libbig.so", std::ios::binary);
     for (int i = 0; i < 300000; ++i) big << (char)(i * 7 % 251);
   }
+  check(write_manifest(folder), "the new release fixture has its file manifest");
   write(src / "Other" / "stray.txt", "x");
   write(src / "evil.txt", "x");
   const fs::path good = root / "good.tar.gz", pax = root / "pax.tar.gz", gnu = root / "gnu.tar.gz", stray = root / "stray.tar.gz",
@@ -124,6 +169,19 @@ int main() {
   check(!unpack_download(evil.string(), (root / "out-evil" / "in").string()) && !fs::exists(root / "out-evil" / "evil.txt"),
         "an entry leaving the folder is not unpacked");
   check(!unpack_download(damaged.string(), (root / "out-damaged").string()), "a damaged archive does not unpack");
+  check(obsolete_release_files((root / "no-such-install").string(), folder.string()).empty(),
+        "an install without a previous release manifest is never pruned");
+  {
+    const fs::path old_seed = root / "old-seed", linked = root / "linked install", outside = root / "outside-lib";
+    write(old_seed / "lib" / "libold.so", "an old library the new release does not have");
+    check(write_manifest(old_seed), "the symlink fixture has its file manifest");
+    fs::create_directories(linked);
+    fs::copy_file(old_seed / "release-manifest.json", linked / "release-manifest.json", fs::copy_options::overwrite_existing);
+    write(outside / "libold.so", "an old library the new release does not have");
+    fs::create_symlink(outside, linked / "lib", ec);
+    check(!ec && obsolete_release_files(linked.string(), folder.string()).empty(),
+          "a symlinked folder never makes the updater prune outside the install");
+  }
 
   // update.sh on an installed folder (a space and a quote in its path), as download_and_install leaves it: the
   // archive beside the game, unpacked into update_tmp with unpacked.txt. One install has only the archive (tar
@@ -135,7 +193,15 @@ int main() {
     write(install / "melee_source", "#!/bin/sh\necho 1.0.42\n", true);
     write(install / "Sys" / "codehandler.bin", "old codehandler");
     write(install / "only-old.txt", "a file the new release does not have");
+    write(install / "licenses" / "NOTICE.txt", "the old notice");
+    write(install / "lib" / "libold.so", "an old library the new release does not have");
+    write(install / "obsolete" / "inner" / "old.txt", "an old file in folders of its own");
+    write(install / "changed-old.txt", "the file the old release shipped");
+    write(install / "kept-old.txt", "kept");
+    write(install / "User/Slippi/user.json", "player data: User/Slippi/user.json");
+    check(write_manifest(install, {"User/Slippi/user.json"}), "the installed release fixture has its file manifest");
     for (const char* user : kUserFiles) write(install / user, std::string("player data: ") + user);
+    write(install / "changed-old.txt", "edited by the player");
     fs::copy_file(good, install / "update.tar.gz", fs::copy_options::overwrite_existing);
     if (!pass) {
       check(unpack_download((install / "update.tar.gz").string(), (install / "update_tmp").string()), "launcher unpack into update_tmp");
@@ -145,9 +211,19 @@ int main() {
     fs::copy_file("/bin/sleep", install / "melee_hold", fs::copy_options::overwrite_existing);
     const pid_t hung = spawn({(install / "melee_hold").string(), "120"});
     const pid_t foreign = spawn({"/bin/sleep", "120"});
+    const fs::path new_files = pass ? folder : install / "update_tmp" / release;
+    const std::vector<std::string> prune = obsolete_release_files(install.string(), new_files.string());
+    // licenses/NOTICE.txt is pruned on Linux because the tree is case-sensitive: the new release
+    // ships notice.txt, a different file here. On Windows the two spellings are one file, the
+    // membership check folds case, and the file stays — this test cannot exercise that side.
+    check(prune.size() == 4 && std::find(prune.begin(), prune.end(), "only-old.txt") != prune.end() &&
+          std::find(prune.begin(), prune.end(), "lib/libold.so") != prune.end() &&
+          std::find(prune.begin(), prune.end(), "obsolete/inner/old.txt") != prune.end() &&
+          std::find(prune.begin(), prune.end(), "licenses/NOTICE.txt") != prune.end(),
+          "the update removes exactly the unchanged files the new release no longer ships");
     const std::string relaunch = "echo \"started $*\" > relaunched.txt";
     const std::string script = install_script_sh(install.string(), (unsigned long)launcher, {(unsigned long)hung, (unsigned long)foreign, 999999ul},
-                                                 relaunch, false);
+                                                 relaunch, false, prune);
     write(install / "update.sh", script);
     const auto started = std::chrono::steady_clock::now();
     // The launcher's own wait would be 30 s and a game's 60; the test shortens the game's.
@@ -176,7 +252,15 @@ int main() {
           read(install / "lib" / "libbig.so") == read(folder / "lib" / "libbig.so"), "the release's files are in place" + where);
     check(runnable(install / "melee_source") && runnable(install / "MeleeUnlocked") && runnable(install / "tools" / "7zr"),
           "the updated programs are runnable" + where);
-    bool kept = fs::exists(install / "only-old.txt");
+    check(!fs::exists(install / "only-old.txt") && !fs::exists(install / "lib" / "libold.so") &&
+          !fs::exists(install / "obsolete"),
+          "unchanged files the new release no longer ships are removed, with their empty folders" + where);
+    check(!fs::exists(install / "licenses" / "NOTICE.txt") && read(install / "licenses" / "notice.txt") == "the new notice",
+          "a case-only rename leaves exactly the new spelling in place" + where);
+    check(read(install / "changed-old.txt") == "edited by the player" && read(install / "kept-old.txt") == "kept",
+          "a player-edited shipped file and a file shipped again are kept" + where);
+    check(fs::exists(install / "release-manifest.json"), "the new release manifest is in place" + where);
+    bool kept = true;
     for (const char* user : kUserFiles) kept = kept && read(install / user) == std::string("player data: ") + user;
     check(kept, "settings, saves, replays, mods and other versions are kept" + where);
     check(fs::exists(install / "relaunched.txt"), "update.sh starts the game again" + where);
