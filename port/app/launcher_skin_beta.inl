@@ -375,6 +375,20 @@ bool is_walter_account(const std::wstring& username) {
   for (const wchar_t* w : kWalterUsernames) if (*w && _wcsicmp(w, username.c_str()) == 0) return true;
   return false;
 }
+// YouGame's own helper bot (username ygbot, unique on YouGame; owner 12-16: "rename YG Bot to YouGame Bot, give it the
+// YouGame controller icon, add the Bot tag"). A display name of "YG Bot" alone is never taken for it.
+bool is_yougame_bot(const std::wstring& username) { return !username.empty() && _wcsicmp(username.c_str(), L"ygbot") == 0; }
+// YouGame's icon (yougame.co/icon.svg): a red rounded square, a white controller, a red plus and two red buttons.
+void yougame_icon(HDC dc, double x, double y, double px) {
+  const double k = px / 28.0;
+  const COLORREF red = RGB(0xFF, 0x00, 0x00), white = RGB(0xFF, 0xFF, 0xFF);
+  fill_box(dc, x, y, px, px, 7 * k, red);
+  fill_box(dc, x + 5 * k, y + 9.5 * k, 18 * k, 9 * k, 4.5 * k, white);
+  fill_box(dc, x + 9.25 * k, y + 11.5 * k, 1.5 * k, 5 * k, 0.6 * k, red);
+  fill_box(dc, x + 7.5 * k, y + 13.25 * k, 5 * k, 1.5 * k, 0.6 * k, red);
+  dot(dc, x + 17.4 * k, y + 12.7 * k, 2.2 * k, red);
+  dot(dc, x + 19.8 * k, y + 15.3 * k, 2.2 * k, red);
+}
 struct MsgLine { std::string id; std::wstring body, name, sender; bool mine; long long at; };
 std::vector<MsgLine> g_msg_lines;
 // Translate (owner 12-14, with the Perfect Pivot mod installed): the game's offline translator, Mods/Plugins/PerfectPivot.
@@ -721,8 +735,9 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
           } else tx(dc, L"Original message was not loaded", content_x, y + 3, g_f12, P.dim, content_w);
         }
         // Owner 12-14: Walter in the lobby chat, with his own picture and a BOT tag (as Discord's APP).
-        const bool walter = is_walter_account(it->sender);
+        const bool walter = is_walter_account(it->sender), yg_bot = is_yougame_bot(it->sender);
         if (walter) ctext::draw_emote(dc, 0, (int)X(x), (int)X(y + 7 + ry), (int)X(28));
+        else if (yg_bot) yougame_icon(dc, x, y + 7 + ry, 28);
         else avatar(dc, main, x, y + 7 + ry, 28, sender ? sender->avatar : std::string(), it->name);
         launcher::yglobby::Player who;
         if (sender) who = *sender; else if (it->mine) who = d.me; else { who.code = it->sender; who.name = it->name; }
@@ -733,11 +748,12 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
           for (const auto& st : d.leaders)
             if ((!st.user.empty() && _wcsicmp(st.user.c_str(), it->sender.c_str()) == 0) || _wcsicmp(st.name.c_str(), it->name.c_str()) == 0) { who.rating = st.rating; break; }
         const COLORREF nc = launcher::yglobby::chat_name_colour(who, it->mine ? kOk : name_col(it->name));
-        const double nw = std::min(content_w - 70, text_w(dc, g_chat_name, it->name) * 96.0 / dpi());
-        tx(dc, it->name, content_x, y + 6 + ry, g_chat_name, nc, nw + 2);
+        const std::wstring shown_name = yg_bot ? std::wstring(L"YouGame Bot") : it->name;
+        const double nw = std::min(content_w - 70, text_w(dc, g_chat_name, shown_name) * 96.0 / dpi());
+        tx(dc, shown_name, content_x, y + 6 + ry, g_chat_name, nc, nw + 2);
         // Owner 12-14 ("my DEV tag is not popping up in chat"): the same tag as the player list, after the name.
         double after = content_x + nw + 8;
-        if (walter) {
+        if (walter || yg_bot) {
           const double bw = text_w(dc, g_f11b, L"BOT") * 96.0 / dpi() + 10;
           fill_box(dc, after - 2, y + 9 + ry, bw, 15, 4, RGB(0x58, 0x65, 0xF2));
           tx(dc, L"BOT", after - 2, y + 10 + ry, g_f11b, RGB(255, 255, 255), bw, DT_CENTER);

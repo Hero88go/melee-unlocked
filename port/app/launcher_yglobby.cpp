@@ -524,7 +524,8 @@ bool visit_mains_world(bool staging, const std::string& version) {
           const json want = mine ? json::array({room, unix_s}) : json::array();
           const json have = st.is_object() && st.count(key) ? st[key] : json();
           const bool stale = have.is_array() && have.size() >= 2 && have[1].is_number_integer() && unix_s - have[1].get<long long>() > 60;
-          const bool same = have.is_array() && !have.empty() && have[0] == want[0];
+          // TheOP 12-16 (1.0.91 crash at every start, reading address 0): want is empty when no locked room is hosted.
+          const bool same = have.is_array() && !have.empty() && !want.empty() && have[0] == want[0];
           if (mine ? !same || stale : have.is_array() && !have.empty()) {
             const std::string out = json{{"t", "set"}, {"d", {{key, want}}}, {"id", 7}}.dump();
             if (WinHttpWebSocketSend(ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (PVOID)out.data(), (DWORD)out.size()) == NO_ERROR)
