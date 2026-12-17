@@ -34,3 +34,14 @@ python3 port/mac/benchmark_refresh.py before.log after.log --frames before.ppm a
 ```
 
 A single frame checks only that frame. A hidden window measures renderer throughput and pacing, not scanout or live controller latency. Check a local VS match on the display before release.
+
+## Launching alongside an installed game
+
+The Mac launcher normally checks Applications before its own folder. A copied launcher alone can therefore start the regular game. To create a local entry point with a fixed game path, use the optimized game bundle with its build manifest and an installed Apple Silicon launcher.
+
+```sh
+bash port/mac/package-high-refresh.sh "$GAME" "$PWD/Melee Unlocked High FPS.app"
+"$PWD/Melee Unlocked High FPS.app/Contents/MacOS/HighRefresh" --check-routing
+```
+
+Quit both the game and the launcher before opening High FPS. The entry point passes the embedded game path through MELEE_MAC_APP. Launching another copy of the regular launcher while one is open would hand the request to the older process and lose the selected path. Check the game log for “High refresh: main thread rendering” to confirm selection.
