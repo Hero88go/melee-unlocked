@@ -1,3 +1,5 @@
+[High-refresh branch build and replay checks](HIGH_REFRESH.md)
+
 ## Staging agent-test variant
 
 `python3 -B port/mac/build_full.py --agent-test-hook` enables the staging-only
