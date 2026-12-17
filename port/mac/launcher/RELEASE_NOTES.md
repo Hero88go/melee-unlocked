@@ -5,6 +5,8 @@
 
 The official Melee Unlocked launcher, running natively on Apple Silicon Macs. It's the same launcher as Windows and Linux, built from the Linux version (Qt 6). It has the lobby, Play unranked / ranked / 2v2, public and friends rooms, Spectate, Replays, Mods, chat and the friends list.
 
+If your previous Mac launcher crashes at startup, quit it and replace the launcher app in Applications with the copy in this ZIP. Keep your game and settings.
+
 ### Requirements
 
 - Apple Silicon Mac, macOS 15 or later, with Rosetta installed
@@ -34,7 +36,7 @@ Quit Dolphin and Slippi Dolphin first. With an official-mode adapter (`057e:0337
 
 ### Source
 
-Branch [`mac-launcher-port`](https://github.com/towenaarspace/melee-unlocked/tree/mac-launcher-port) (`{COMMIT}`). Build with `bash port/mac/launcher/package-launcher.sh`, which needs Homebrew `qt`, `sdl2`, `curl`, `openssl@3`, `libusb`, `cmake` and `ninja`. Qt 6 is linked dynamically under the LGPLv3 (source at qt.io). The project's LICENSE and NOTICE are in `Contents/Resources`.
+Branch [`mac-launcher-port`](https://github.com/towenaarspace/melee-unlocked/tree/mac-launcher-port) (`{COMMIT}`). Build with `bash port/mac/launcher/package-launcher.sh`, which needs Homebrew `qt`, `sdl2`, `sdl3` (for sdl2-compat), `curl`, `openssl@3`, `libusb`, `cmake` and `ninja`. Qt 6 is linked dynamically under the LGPLv3 (source at qt.io). The project's LICENSE and NOTICE are in `Contents/Resources`.
 
 **ZIP SHA-256**  
 `{SHA256}`

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the official Melee Unlocked launcher for Apple Silicon (port/mac/launcher) and packages it as a
 # self-contained, ad hoc signed "Melee Unlocked Launcher.app" in build-mac-launcher/, zipped beside it.
-# Needs Homebrew's qt, sdl2, curl, openssl@3, libusb, cmake and ninja. The game itself is not included: the
+# Needs Homebrew's qt, sdl2, sdl3 (for sdl2-compat), curl, openssl@3, libusb, cmake and ninja. The game itself is not included: the
 # launcher starts /Applications/MeleeUnlocked.app (or $MELEE_MAC_APP) through Rosetta.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
@@ -29,6 +29,16 @@ cp LICENSE NOTICE "$app/Contents/Resources/" 2>/dev/null || true
 # Plugins for Qt modules the launcher never uses, whose frameworks macdeployqt does not bundle.
 rm -f "$app/Contents/PlugIns/imageformats/libqpdf.dylib" "$app/Contents/PlugIns/platforminputcontexts/libqtvirtualkeyboardplugin.dylib"
 rmdir "$app/Contents/PlugIns/platforminputcontexts" 2>/dev/null || true
+# sdl2-compat loads SDL3 with dlopen, invisible to macdeployqt and otool -L.
+frameworks="$app/Contents/Frameworks"
+sdl_mode=native
+if LC_ALL=C grep -aFq '@loader_path/libSDL3.dylib' "$frameworks/libSDL2-2.0.0.dylib"; then
+  sdl_mode=compat
+  cp -L "$(brew_prefix sdl3)/lib/libSDL3.dylib" "$frameworks/libSDL3.dylib"
+  chmod u+w "$frameworks/libSDL3.dylib"
+  install_name_tool -id '@loader_path/libSDL3.dylib' "$frameworks/libSDL3.dylib"
+  codesign --force --sign - "$frameworks/libSDL3.dylib"
+fi
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 if otool -L "$app/Contents/MacOS/Melee Unlocked" | grep -q /opt/homebrew; then
@@ -36,5 +46,6 @@ if otool -L "$app/Contents/MacOS/Melee Unlocked" | grep -q /opt/homebrew; then
   otool -L "$app/Contents/MacOS/Melee Unlocked" | grep /opt/homebrew >&2
   exit 1
 fi
+"$app/Contents/MacOS/Melee Unlocked" --check-mac-package "$sdl_mode"
 ditto -c -k --keepParent --norsrc "$app" "$build/Melee-Unlocked-Launcher-macos-arm64-$version.zip"
 echo "Packaged $app"

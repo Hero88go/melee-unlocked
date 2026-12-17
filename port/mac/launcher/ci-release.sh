@@ -50,7 +50,7 @@ if gh release view "$tag" -R "$FORK" >/dev/null 2>&1 && [ "$DRY_RUN" != 1 ]; the
 fi
 
 echo "Building $tag"
-brew install qt sdl2 curl openssl@3 libusb ninja
+brew install qt sdl2 sdl3 curl openssl@3 libusb ninja
 bash port/mac/launcher/package-launcher.sh
 zip="build-mac-launcher/Melee-Unlocked-Launcher-macos-arm64-$version.zip"
 [ "$(plutil -extract CFBundleVersion raw -o - "build-mac-launcher/Melee Unlocked Launcher.app/Contents/Info.plist")" = "$version" ]
