@@ -627,6 +627,16 @@ static int curtain, want_v;
 static const char* mu_lobby_partner_pro_name(void) { return "Falco (Pro AI)"; }
 static int mu_lobby_curtain(void) { return curtain; }
 static int mu_lobby_partner_want(void) { return want_v; }
+/* The lobby menu is never open in these scenarios: the select's own input goes through
+   (production: the open menu's door, negative when shut). */
+static int mu_lobby_menu_door(void) { return -1; }
+/* HSD's pad copy, only the trigger word the select forwards. */
+typedef struct { unsigned trigger; } HarnessPadStatus;
+static HarnessPadStatus HSD_PadCopyStatus[4];
+/* Stage Builder's browse takes the forwarded trigger; the panel scenarios never browse. */
+void sb_online_doubles_input(unsigned int trigger, int idle) { (void) trigger; (void) idle; }
+/* What a player without a custom stage read out on the panel (sb_online.c with no path). */
+const char* sb_online_doubles_line(void) { return "D-Pad: custom stage"; }
 /* The panel names the player's own keys; here no keyboard is bound, so the controller words stay. */
 #ifndef HSD_PAD_B
 #define HSD_PAD_B 0x200
@@ -879,7 +889,8 @@ int main(void)
     assert(!strcmp(sub_words[2], mu_f4_spin_str[0]) && sub_color[2].b == 0xFF && sub_color[2].g == 0xBC);
     assert(!strcmp(sub_words[3], "Press START to search") && !strcmp(sub_words[5], "Partner: find online") && sub_words[6][0] == 0);
     assert(!strcmp(sub_words[MU_F4_ST_GRAY], "A on tab: P2, CPU, Pro AI") && sub_color[MU_F4_ST_GRAY].r == 0x8E);
-    assert(mu_f4.panel_draws == 7);
+    assert(!strcmp(sub_words[MU_F4_ST_GRAY + 1], "D-Pad: custom stage"));   /* the owner's stage browse hint */
+    assert(mu_f4.panel_draws == 8);
     draws = mu_f4.panel_draws;
     for (j = 1; j < MU_F4_SPIN_FRAMES; ++j) mu_f4_panel(&v, 1, MU_LOBBY_HINT_START_PARTNER, 0, "", 0);
     assert(mu_f4.panel_draws == draws);   /* nothing changed: nothing written */

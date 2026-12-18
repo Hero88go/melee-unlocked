@@ -33,6 +33,8 @@ class ConsoleFriendsFlowTest(unittest.TestCase):
 static int checks, reads, native_reads;
 #define CHECK(x) do { ++checks; if (!(x)) { std::fprintf(stderr,"line %d: %s\n",__LINE__,#x); std::abort(); } } while(0)
 SHORT GetAsyncKeyState(int) { ++native_reads; return 0; }
+HWND GetForegroundWindow() { return (HWND)1; }
+uint32_t GetWindowThreadProcessId(HWND, uint32_t* pid) { if (pid) *pid = 0; return 1; }
 namespace yougame { bool embedded() { return true; } }
 namespace host {
 HWND g_hwnd=(HWND)1;
@@ -47,6 +49,16 @@ std::array<PortSource,4> g_port_sources=default_port_sources();
 std::array<PortSource,4> g_port_feeding{};
 std::array<std::string,4> g_port_device_names{};
 box::State g_box_keyboard[2],g_box_keyboard_navigation,g_box_hid[1][4];
+BoxXInputDetect g_box_xinput[4]; std::atomic<int> g_box_xinput_state[4]{};
+std::atomic<uint32_t> g_extra_asked{0};
+PortSource g_extra_feeding[2] = {{DeviceKind::None, -1}, {DeviceKind::None, -1}};
+uint32_t retrace_count() { return 200; }
+uint32_t gcadapter2_poll(PadState*) { return 0; }
+void script_pads(uint32_t, bool, PadState[], int = 0, int = 4) {}
+namespace test_env { const char* getenv(const char* name) { return std::getenv(name); } }
+bool input_script_active() { return false; }
+std::atomic<unsigned long> g_viewer_pid{0};
+bool gcadapter_phob_xinput(int, int16_t, int16_t, int16_t, int16_t, uint8_t, uint8_t, int8_t&, int8_t&, int8_t&, int8_t&) { return false; }
 int g_stick_modifier_percent=50;
 PadState g_ds4_pads[4]{},g_last_pads[4]{};
 uint16_t g_ds4_buttons[4]{}; void* g_ds4_devices[4]{};
@@ -76,7 +88,7 @@ uint32_t relay_switch_poll(PadState out[4],uint16_t buttons[4]) {
 uint32_t relay_hid_poll(PadState out[4],uint32_t buttons[4]) {
 ''' + body(window,'relay_hid_poll') + r'''
 }
-void read_devices(PadState out[4],InputDebugSnapshot& debug,bool side_effects,PadState* keyboard_navigation=nullptr,bool console=false) {
+void read_devices(PadState out[4],InputDebugSnapshot& debug,bool side_effects,PadState* keyboard_navigation=nullptr,bool console=false,PadState* extra=nullptr) {
 ''' + body(window,'read_devices') + r'''
 }
 void input_read_console_devices(PadState out[4]) {

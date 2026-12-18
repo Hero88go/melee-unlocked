@@ -125,6 +125,7 @@ extern "C" int mu_console_rollback_active(void) { return rollback_body; }
 extern "C" int mu_console_rumble_owned(void) { return rollback_body || rollback_setup; }
 extern "C" int mu_online_pad_renew(PADStatus* p) { PADRead(p); return 0; }
 extern "C" void HSD_PadRumbleInterpret(void) { ++rumble_interprets; }
+int GetRumbleSettingOfPort(int) { return 1; }
 extern "C" void HSD_PadRenewRawStatus(BOOL) {
   if (!mu_console_rumble_owned()) HSD_PadRumbleInterpret();
   auto& q = HSD_PadLibData;
