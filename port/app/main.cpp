@@ -1790,6 +1790,10 @@ static int melee_main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i)
     if (std::strcmp(argv[i], "--lobby-beta") == 0) _putenv_s("MELEE_LOBBY_BETA", "1");
     else if (std::strcmp(argv[i], "--sb-downloads") == 0) _putenv_s("MELEE_SB_DOWNLOADS", "1");   // Stage Builder: opponent stages
+  // The run log opens once, on the first logged line, and set_local_build logs before the early
+  // parse below: scan --log-file here or the whole run lands in melee_port.log whatever was given.
+  for (int i = 1; i + 1 < argc; ++i)
+    if (std::strcmp(argv[i], "--log-file") == 0) { host::options.log_file = argv[i + 1]; break; }
   // --prewarm-only must run from the same working directory as a normal launch.
   if (app::prewarm_only::requested(argc, argv)) {
     const int result = run_prewarm_only(argc, argv);
