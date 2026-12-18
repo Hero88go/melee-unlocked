@@ -1692,6 +1692,9 @@ static void *simulate(void *ptr) {
   host::end_process(code);
 }
 int main(int argc, char** argv) {
+  // Export is a four-argument command. Handle it before the Mac wrapper adds
+  // window/profile flags and changes the working directory.
+  if (argc == 4 && std::strcmp(argv[1], "--mux-video") == 0) return guarded_main(argc, argv);
   auto args = mac_host::full_launch_arguments(argc, argv);
   for(size_t i=1;i+1<args.size();++i) if(args[i]=="--settings-path") {
     auto original=std::filesystem::path(args[i+1]);

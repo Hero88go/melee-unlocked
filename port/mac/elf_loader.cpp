@@ -14,6 +14,10 @@
 #include <stdexcept>
 #include <sys/mman.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <ctime>
+#include <cstddef>
 
 namespace mac_elf {
 namespace {
@@ -48,6 +52,35 @@ void map_owned(uintptr_t at, size_t n) {
                MAP_FIXED|MAP_PRIVATE|MAP_ANON,-1,0);
   require(p!=MAP_FAILED && uintptr_t(p)==at,"fixed mapping failed: "+std::string(std::strerror(errno)));
 }
+// The Stage Builder reads glibc dirent fields directly. Darwin places d_name
+// at another offset and allows longer names than the guest can represent.
+struct GuestDirent {
+  uint64_t ino;
+  int64_t off;
+  uint16_t reclen;
+  uint8_t type;
+  char name[256];
+};
+static_assert(offsetof(GuestDirent, name) == 19);
+GuestDirent* guest_readdir(DIR* directory) {
+  thread_local GuestDirent entry;
+  while (auto* file = ::readdir(directory)) {
+    if (file->d_namlen >= sizeof(entry.name)) continue;
+    entry.ino = file->d_ino;
+    entry.off = file->d_seekoff;
+    entry.type = file->d_type;
+    entry.reclen = sizeof(entry);
+    std::memcpy(entry.name, file->d_name, file->d_namlen + 1);
+    return &entry;
+  }
+  return nullptr;
+}
+static_assert(sizeof(time_t) == 8 && sizeof(tm) == 56 && offsetof(tm, tm_gmtoff) == 40);
+int guest_mkdir(const char* path, unsigned mode) { return ::mkdir(path, static_cast<mode_t>(mode)); }
+void guest_sincosf(float angle, float* sine, float* cosine) {
+  *sine = ::sinf(angle);
+  *cosine = ::cosf(angle);
+}
 struct Import { const char* name; uintptr_t address; };
 #define IMPORT(f) {#f,reinterpret_cast<uintptr_t>(&::f)}
 uintptr_t import(const char* name) {
@@ -72,6 +105,12 @@ uintptr_t import(const char* name) {
     IMPORT(sqrtf), IMPORT(fwrite), IMPORT(strcat),
     // Both halves of the heap come from Darwin, so a block the game frees is always one Darwin's
     // malloc gave it. The game library has called them since 0.9.990; without them it never loaded.
+    IMPORT(fread), IMPORT(sscanf), IMPORT(remove), IMPORT(rename),
+    IMPORT(time), IMPORT(localtime_r), IMPORT(getpagesize), IMPORT(mincore),
+    IMPORT(opendir), IMPORT(closedir),
+    {"readdir",reinterpret_cast<uintptr_t>(&guest_readdir)},
+    {"mkdir",reinterpret_cast<uintptr_t>(&guest_mkdir)},
+    {"sincosf",reinterpret_cast<uintptr_t>(&guest_sincosf)},
     IMPORT(malloc), IMPORT(free)
   };
   // The build refuses a game library that imports anything not in this table (port/mac/elf_imports.py).

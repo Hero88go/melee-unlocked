@@ -1,6 +1,6 @@
 # High refresh rendering on macOS
 
-The 1.0.19.4 package uses the tested v1.0.19 host and game library from commit 6594748d, with the self-contained entry point merged into main. The newer main game source retains its own version and needs matching assets. It is independent of the Mac launcher updater. Use a separate game bundle when testing. Do not mix the host and library from different game versions.
+The 1.0.95.1 test build pairs the 1.0.95 Mac host with a Mac-compatible game library built from the same source. Use a separate app for testing. Keep the 1.0.19.4 host and its library together if you need to go back.
 
 ## Design
 
@@ -10,7 +10,7 @@ The first run creates **port-settings-optimized.ini** beside the normal settings
 
 ## Build and verify
 
-Use the Mac full-host prerequisites in README.md, including the matching generated headers, SDL2 and Mac-compatible game library. Run `python3 port/mac/build_full.py --squad-strike --host-only` for the experimental host. Keep all game assets, generated binaries, local profiles, logs and replays outside Git.
+Use the Mac full-host prerequisites in README.md, including the matching generated headers, SDL2 and Mac-compatible game library. With the game library, matching snapshot exclusions and Sys directory in build-mac-input, run `python3 -B port/mac/build_full.py --squad-strike` to compile and package the host. Use the native game build described in M7-0956.md with the current source and Squad Strike enabled. Set GAME to build-mac-full-squad/MeleeUnlocked.app. The launcher packaging script needs Homebrew xdelta and xz. Replay video export uses the local FFmpeg executable at /opt/homebrew/bin/ffmpeg or /usr/local/bin/ffmpeg. Keep all game assets, generated binaries, local profiles, logs and replays outside Git.
 
 For a controlled comparison, use the same local replay, the same display, a warm shader cache and a temporary copy of the same profile for each build. The example below targets a standalone test bundle. Set GAME to the absolute path of MeleeUnlocked.app and ISO and REPLAY to your own files. Use a fresh temporary home per run. Set CACHE to a dedicated, writable shader cache directory.
 
@@ -37,11 +37,11 @@ A single frame checks only that frame. A hidden window measures renderer through
 
 ## Launching alongside an installed game
 
-The High FPS download includes the optimized game host and Mac Launcher 1.0.93.3. For [visual mods](launcher/MODS.md), use Mods in this launcher. To package it locally, set GAME to the optimized game bundle with its build manifest. Build the launcher first, then embed its ZIP. The first launch extracts it to a versioned folder under ~/Library/Application Support/Melee Unlocked High FPS. No launcher installation in Applications is required.
+The High FPS download includes the optimized game host and Mac Launcher 1.0.95.1. For [visual mods](launcher/MODS.md), use Mods in this launcher. To package it locally, set GAME to the optimized game bundle with its build manifest. Build the launcher first, then embed its ZIP. The first launch extracts it to a versioned folder under ~/Library/Application Support/Melee Unlocked High FPS. No launcher installation in Applications is required.
 
 ```sh
 bash port/mac/launcher/package-launcher.sh
-LAUNCHER_ZIP=build-mac-launcher/Melee-Unlocked-Launcher-macos-arm64-1.0.93.3.zip
+LAUNCHER_ZIP=build-mac-launcher/Melee-Unlocked-Launcher-macos-arm64-1.0.95.1.zip
 bash port/mac/package-high-refresh.sh "$GAME" "$PWD/Melee Unlocked High FPS.app" "$LAUNCHER_ZIP" "$(shasum -a 256 "$LAUNCHER_ZIP" | cut -d' ' -f1)"
 "$PWD/Melee Unlocked High FPS.app/Contents/MacOS/HighRefresh" --check-routing
 ```
