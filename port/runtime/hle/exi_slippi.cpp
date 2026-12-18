@@ -182,7 +182,7 @@ void create_file() {
   std::filesystem::create_directories(std::filesystem::u8path(g_replay_dir), ec);
   char stamp[32];
   std::strftime(stamp, sizeof stamp, "%Y%m%dT%H%M%S", std::localtime(&g_start_time));
-  g_replay_path = g_replay_dir + "\\Game_" + stamp + ".slp";
+  g_replay_path = (std::filesystem::u8path(g_replay_dir) / (std::string("Game_") + stamp + ".slp")).u8string();
 #ifdef YOUGAME_AGENT_TEST_HOOK
   if (yougame::agent_paths::replay(g_replay_path))
     g_file = yougame::agent_paths::output(g_replay_path, true, true);
