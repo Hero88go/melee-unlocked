@@ -180,7 +180,7 @@ void Writer::handle(const Command& command) {
         path_ = final_;
       } else {
         // The process id keeps two clients that share a replay folder apart.
-        path_ = command.a + "\\Game_unsaved_" + std::to_string(_getpid()) + ".trace.part";
+        path_ = (std::filesystem::u8path(command.a) / ("Game_unsaved_" + std::to_string(_getpid()) + ".trace.part")).u8string();
       }
 #ifdef YOUGAME_AGENT_TEST_HOOK
       file_ = yougame::agent_paths::output(path_, true);
