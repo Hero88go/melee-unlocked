@@ -140,8 +140,12 @@ configure_file("${MELEE_CHAT_GENERATED}/chat_hidden_words.h.new" "${MELEE_CHAT_G
 add_library(full_runtime STATIC ${FULL_RUNTIME_SOURCES} $<TARGET_OBJECTS:full_dxc> "${PORT}/third_party/slippilib/SlippiGame.cpp"
   "${COMPAT}/compat.cpp" "${COMPAT}/winhttp_ws.cpp" ../xinput_sdl.cpp ../hid_linux.cpp ../renderer_gl.cpp ../renderer_presenter.cpp
   gx_backend_linux.cpp pc_settings_gl.cpp audio_sdl.cpp voice_device_sdl.cpp linux_media.cpp gpu_features_linux.cpp)
+# --extra-gct-base and the list's size when generating port/generated_playback; left at zero, the
+# playback build says it has none, which is the honest answer for a build made without them.
+set(MELEE_PLAYBACK_GCT_BASE "0" CACHE STRING "Guest address of the replay code list this playback build was translated for")
+set(MELEE_PLAYBACK_GCT_SIZE "0" CACHE STRING "Size in bytes of that replay code list")
 target_compile_definitions(full_runtime PUBLIC MELEE_LINUX GX_PC_SETTINGS MELEE_LINUX_X11_EMBED
-  PRIVATE YOUGAME_COMPAT_TAG="${YOUGAME_COMPAT_TAG}" MELEE_PORT_VERSION="${MELEE_PORT_VERSION}" MELEE_PLAYBACK_GCT_BASE=0u MELEE_PLAYBACK_GCT_SIZE=0u
+  PRIVATE YOUGAME_COMPAT_TAG="${YOUGAME_COMPAT_TAG}" MELEE_PORT_VERSION="${MELEE_PORT_VERSION}" MELEE_PLAYBACK_GCT_BASE=${MELEE_PLAYBACK_GCT_BASE}u MELEE_PLAYBACK_GCT_SIZE=${MELEE_PLAYBACK_GCT_SIZE}u
   GX_SHADER_CACHE_VERSION="linux-gl-1")
 # Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
 include("${PORT}/cmake/squad.cmake")
@@ -331,6 +335,49 @@ add_custom_command(TARGET melee_port POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_directory "${PORT}/slippi_sys" "$<TARGET_FILE_DIR:melee_port>/Sys"
   VERBATIM)
 melee_copy_sys_deltas(melee_port)
+
+# The replay playback build: the same application translated against the Slippi Playback code
+# set instead of the always-on one — melee_port_playback.exe on Windows, where replay validation
+# (tools/replay_batch.py --engine static) runs against it. Generate with:
+#   python3 port/recomp/recomp.py --sys-dir port/slippi_sys_playback --out port/generated_playback --gct-base 0x8065CC80
+# (the base is the address the game loads the main GCT at, from a melee_port run's log). Only
+# built when that generation exists; it is gitignored output, not shipped source.
+if(NOT PORT_GEN_PLAYBACK)
+  set(PORT_GEN_PLAYBACK "${PORT}/generated_playback")
+endif()
+if(EXISTS "${PORT_GEN_PLAYBACK}/guest_sources.cmake")
+  include("${PORT_GEN_PLAYBACK}/guest_sources.cmake")
+  # guest_sources.cmake uses CMAKE_CURRENT_LIST_DIR, so GUEST_SOURCES already points into the
+  # playback tree here — the same inclusion trick as the Windows build.
+  add_library(full_guest_playback STATIC ${GUEST_SOURCES} "${PORT_GEN_PLAYBACK}/function_names.cpp" "${PORT_GEN_PLAYBACK}/gecko_data.cpp")
+  target_include_directories(full_guest_playback PUBLIC "${PORT_GEN_PLAYBACK}" "${PORT}/runtime/ppc" PRIVATE "${PORT}/runtime/hle" "${COMPAT}")
+  target_compile_features(full_guest_playback PUBLIC cxx_std_17)
+  target_compile_options(full_guest_playback PRIVATE ${MELEE_HOST_ARCH} -ffp-contract=off -fno-strict-aliasing -Wno-unknown-pragmas -Wno-multichar)
+  set_target_properties(full_guest_playback PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+  add_executable(melee_port_playback ../embed/yougame_embed_x11.c "${PORT}/app/main.cpp" settings_window_linux.cpp
+    "${PORT}/app/source_p2p.cpp" ram_translator_stub.cpp)
+  target_include_directories(melee_port_playback PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${PORT}/runtime/abi" "${PORT}/app")
+  target_compile_definitions(melee_port_playback PRIVATE MELEE_PORT_VERSION="${MELEE_PORT_VERSION}"
+    MELEE_CPU_BASELINE_NAME="${MELEE_CPU_BASELINE}" MELEE_VERSION_COMMAS=${MELEE_VERSION_COMMAS})
+  target_compile_options(melee_port_playback PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${MELEE_LINUX_COMMON_FLAGS}>")
+  target_compile_features(melee_port_playback PRIVATE c_std_99)
+  if(YOUGAME_RANKED_BRANCH)
+    target_compile_definitions(melee_port_playback PRIVATE YOUGAME_RANKED_BRANCH=1)
+  endif()
+  if(YOUGAME_AGENT_TEST_HOOK)
+    target_compile_definitions(melee_port_playback PRIVATE YOUGAME_AGENT_TEST_HOOK)
+  endif()
+  set_target_properties(melee_port_playback PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  target_link_options(melee_port_playback PRIVATE -pie -rdynamic "-Wl,-rpath,\$ORIGIN/lib" -Wl,--enable-new-dtags)
+  target_link_libraries(melee_port_playback PRIVATE "$<LINK_GROUP:RESCAN,full_guest_playback,full_runtime>" full_mu_net port_disc_rvz)
+  # No Sys copy here, deliberately: melee_port copies slippi_sys beside the exe for bare runs,
+  # and both executables share the output directory — a playback copy would overwrite it whenever
+  # this target relinks, handing the netplay engine the playback code set. Playback is a validation
+  # tool that always runs with an explicit --sys-dir (tools/replay_compare.py passes
+  # port/slippi_sys_playback itself, which is complete in-tree); the Windows build copies nothing
+  # for either target and operates the same way.
+endif()
 
 # The shipped Gecko code handler executing in the static engine, against in-memory fixtures —
 # no disc needed. This is the regression net for RAM-code injection on Linux: C0/C2 hooks,
