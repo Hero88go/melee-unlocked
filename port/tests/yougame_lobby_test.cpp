@@ -48,23 +48,7 @@ static Session::Options opts(const std::string& me, bool hello = true, int delay
   o.input_delay = delay;
   return o;
 }
-static void sync_rules_x_for_test(Session& s) {
-  if (!s.is_host() || s.doubles()) return;
-  const auto& state = s.state();
-  const std::string host_id = state.seats[(size_t)state.host].id;
-  s.set_host_connection("test-" + host_id);
-  json participants = json::array();
-  for (const auto& seat : state.seats) if (seat.kind == Kind::Human && !seat.id.empty())
-    participants.push_back({{"id", seat.id}, {"connectionId", "test-" + seat.id}, {"localIndex", 0}});
-  s.set_room_participants(participants);
-  Session::RulesX defaults{{0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0}};
-  CHECK(s.set_rules_x(defaults));
-  for (const auto& seat : state.seats) if (seat.kind == Kind::Human && seat.id != s.state().seats[(size_t)state.host].id) {
-    json ack = {{"t", "msg"}, {"from", "test-" + seat.id},
-                {"d", {{"kind", "mu-rules-x-ack"}, {"v", 1}, {"id", seat.id}, {"rev", 1}}}};
-    s.receive(ack);
-  }
-}
+#include "lobby_rules_sync.h"
 
 int main() {
   uint64_t now = 100000;
@@ -124,6 +108,8 @@ int main() {
   // ---- own picks carry no rev; CPU picks, rules, seats and start carry the rev the host saw ----
   {
     Session s(opts("a", false));
+    s.receive(state(3, 0, {seat_human(0, "a"), seat_open(1), seat_open(2), seat_human(3, "b")}));
+    CHECK(lobby_frames(s.due(now)).empty());
     s.receive(state(4, 0, {seat_human(0, "a"), seat_cpu(1, 5), seat_open(2), seat_human(3, "b")}));
     CHECK(s.pick(Pick{2, 1, 0}));
     CHECK(s.unpick());
@@ -297,6 +283,7 @@ int main() {
   // ---- revision: rules, seat and CPU picks go again on the new rev; start never does ----
   {
     Session s(opts("a", false));
+    s.receive(state(3, 0, {seat_human(0, "a", true), seat_open(1), seat_open(2), seat_open(3)}));
     s.receive(state(4, 0, {seat_human(0, "a", true), seat_cpu(1, 5, true), seat_open(2), seat_open(3)}));
     Rules r; r.stocks = 2;
     CHECK(s.set_rules(r));
@@ -362,6 +349,7 @@ int main() {
   // ---- start's inputDelay: sent when asked, dropped once if Rooms has none yet ----
   {
     Session s(opts("a", false, 2));
+    s.receive(state(3, 0, {seat_human(0, "a", true), seat_open(1), seat_human(2, "c", true), seat_open(3)}));
     s.receive(state(4, 0, {seat_human(0, "a", true), seat_cpu(1, 5, true), seat_human(2, "c", true), seat_open(3)}));
     sync_rules_x_for_test(s);
     CHECK(s.start(0));
@@ -378,6 +366,7 @@ int main() {
   // ---- digest_missing: hello again ----
   {
     Session s(opts("a"));
+    s.receive(state(3, 0, {seat_human(0, "a", true), seat_open(1), seat_human(2, "c", true), seat_open(3)}));
     s.receive(state(4, 0, {seat_human(0, "a", true), seat_cpu(1, 5, true), seat_human(2, "c", true), seat_open(3)}));
     sync_rules_x_for_test(s);
     CHECK(lobby_frames(s.due(now)).size() == 1);   // the first hello
@@ -533,6 +522,7 @@ int main() {
   // ---- the setup: from its broadcast (or a state carrying it); the lobby closes ----
   {
     Session s(opts("a", false));
+    s.receive(state(3, 0, {seat_human(0, "a", true), seat_open(1), seat_open(2), seat_open(3)}));
     s.receive(state(4, 0, {seat_human(0, "a", true), seat_cpu(1, 5, true), seat_open(2), seat_open(3)}));
     json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 99},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
@@ -851,6 +841,7 @@ int main() {
   {
     Session s(opts("a", false));
     Control c;
+    s.receive(state(3, 0, {seat_human(0, "a", true), seat_open(1), seat_human(2, "c", true), seat_open(3)}));
     s.receive(state(4, 0, {seat_human(0, "a", true), seat_cpu(1, 5, true), seat_human(2, "c", true), seat_open(3)}));
     sync_rules_x_for_test(s);
     c.post([](Session& x) { x.start(0); });

@@ -1370,12 +1370,13 @@ static void remember_iso(const std::string& iso) {
 static bool cpu_has_avx2() {
 #ifdef __APPLE__
   return mac_host::cpu_ok();
-#endif
+#else
   int r[4];
   __cpuid(r, 0); if (r[0] < 7) return false;
   __cpuid(r, 1); const bool osxsave = (r[2] >> 27) & 1, avx = (r[2] >> 28) & 1;
   if (!osxsave || !avx || (_xgetbv(0) & 6) != 6) return false;
   __cpuidex(r, 7, 0); return (r[1] >> 5) & 1;
+#endif
 }
 
 // ...and the check in melee_main is too late to catch it. The runtime and guest libraries are built
@@ -1681,12 +1682,41 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 #endif
 #ifdef __APPLE__
 #include "../mac/full_launch.h"
+#include "phillip_ai.h"
+#include "../mac/thread_qos.h"
+#include "main_thread_executor.h"
+#include <pthread.h>
 int main(int argc, char** argv) {
-  auto args = mac_host::full_launch_arguments(argc, argv);
-  std::vector<char*> pointers;
+  // Export video's join step is exactly four arguments; the Mac launch wrapper below adds window and profile
+  // flags, after which guarded_main no longer recognised it and printed the usage. So it goes first, untouched.
+  if (argc == 4 && std::strcmp(argv[1], "--mux-video") == 0) return guarded_main(argc, argv);
+  struct StopInference { ~StopInference() { phillip_ai::shutdown_inference(); } } stop_inference;
+  static auto args = mac_host::full_launch_arguments(argc, argv);
+  static std::vector<char*> pointers;
   for (auto& arg : args) pointers.push_back(arg.data());
   pointers.push_back(nullptr);
-  return guarded_main((int)args.size(), pointers.data());
+  // The threaded renderer (unlocked frame rates, sub-frame rendering) must own the window, and macOS
+  // gives windows to the main thread only: the game runs on a thread of its own and this one serves
+  // the renderer (main_thread_executor.h). The YouGame player box keeps everything on this thread.
+  bool threaded = false;
+  for (const auto& arg : args) threaded = threaded || arg == "--threaded-renderer";
+  if (!threaded || std::getenv("YOUGAME_EMBED")) return guarded_main((int)args.size(), pointers.data());
+  host::main_thread::begin();
+  static int result = 0;
+  pthread_attr_t attributes;
+  pthread_attr_init(&attributes);
+  pthread_attr_setstacksize(&attributes, size_t(512) << 20);   // the main thread's own is 8 MB; new ones get 512 KB
+  pthread_t game;
+  const int started = pthread_create(&game, &attributes, [](void*) -> void* {
+    result = guarded_main((int)args.size(), pointers.data());
+    host::main_thread::finish();
+    return nullptr;
+  }, nullptr);
+  pthread_attr_destroy(&attributes);
+  if (started != 0) return guarded_main((int)args.size(), pointers.data());
+  host::main_thread::serve();
+  pthread_join(game, nullptr);
+  return result;
 }
 #else
 int main(int argc, char** argv) { return guarded_main(argc, argv); }
@@ -1999,10 +2029,25 @@ static int melee_main(int argc, char** argv) {
   linux_install_crash_handlers();
 #endif
   host::set_die_hook(die_report);
+#ifdef __APPLE__
+  // Request the same scheduling class on the game thread and the decoder it
+  // waits for. Logging uses the game's path, parsed above.
+  if (!settings_window_only && !host::test_env::getenv("MELEE_QOS_OFF"))
+    mac_host::interactive_thread_qos_once("simulation");
+  ULONG64 initial_cycles = 0;
+  QueryThreadCycleTime(GetCurrentThread(), &initial_cycles);  // calibrate outside the first frame
+  // Leave presentation unlocked at startup, including hidden performance runs.
+  // Saved preferences and command-line choices below still win. The simulation
+  // clock and the one-picture-per-retrace export path are independent.
+  gfx.fps_cap = 0;
+  gfx.vsync = false;
+  if (automated && !explicit_frame_mode) gfx.subframe = gx::SubFrameMode::Off;
+#else
   // Automated runs: 60 Hz with sub-frame animation off (the defaults in gx/render_options.h are the
   // monitor's rate with Predict ahead, for every launch a person makes). An explicit --fps or
   // --frame-mode below still wins over either.
   if (automated) { gfx.fps_cap = 60; if (!explicit_frame_mode) gfx.subframe = gx::SubFrameMode::Off; }
+#endif
   if (!automated) {
     // A person launching the game wants to hear it. The zero default is there for automated runs,
     // which never reach this branch, and it used to be hidden by the launcher passing --volume 70 on
@@ -2606,6 +2651,19 @@ static int melee_main(int argc, char** argv) {
   host::cosmetics::configure(gfx.settings_path);
   // In the YouGame app nothing is downloaded or run beside a verified build: only the patch tool it ships.
   host::cosmetics::set_tool_recovery(!yougame::active());
+  // Tests: MELEE_INSTALL_LOOK=<which>:<mods folder> installs a look as Settings' Install does (0 Diet Melee, 1 Animelee
+  // CE, 2 Animelee x DBZ) from --iso, with no window, and exits (0 installed, 1 not).
+  if (const char* install = std::getenv("MELEE_INSTALL_LOOK"); install && *install) {
+    const std::string spec = install;
+    const size_t colon = spec.find(':');
+    const int which = std::atoi(spec.c_str());
+    const std::string mods = colon == std::string::npos ? std::string() : spec.substr(colon + 1);
+    host::cosmetics::install_official_look(which, o.iso, std::string(), mods);
+    host::cosmetics::OfficialLookState state;
+    do { std::this_thread::sleep_for(std::chrono::milliseconds(250)); state = host::cosmetics::official_look_state(which, mods); } while (state.busy);
+    std::printf("looks: %s\n", state.message.c_str());
+    return state.installed ? 0 : 1;
+  }
   // Tests: MELEE_BUILD_LOOKS=<patch folder> builds the exact looks' packs from --iso and exits (0 ready, 1 not).
   if (const char* looks = std::getenv("MELEE_BUILD_LOOKS"); looks && *looks) {
     std::string message;
@@ -3001,8 +3059,10 @@ static int melee_main(int argc, char** argv) {
   // Embedded launch belongs to YouGame, including when --fullscreen is also supplied.
   // Decide before hiding a regular fullscreen launch; the panel still needs permission to show.
   if (yougame::embedded()) gfx.fullscreen = false;
-  // Accept --threaded-renderer from the desktop launch spec. AppKit requires the main thread.
-  threaded = false;
+  // The threaded renderer (the frame cap, unlocked rates and sub-frame rendering live there) draws on a
+  // thread of its own while this main thread keeps the window and its events, which is all AppKit needs.
+  // The YouGame player box (embedded) keeps drawing on the main thread with its panel.
+  if (yougame::embedded()) threaded = false;
   if (automated || scripted) {
     gfx.slippi_spectator = false;
     gx::RenderOptions::live_slippi_spectator() = false;
@@ -3111,6 +3171,11 @@ static int melee_main(int argc, char** argv) {
     host::report_sim_work();
     g_profiler.report();   // no-op without --profile
     backend_at_exit->reset();
+#ifdef __APPLE__
+    // A frame limit or an early quit can end playback before its last event.
+    // end_process skips atexit. Finish the AVI after the last GL file closes.
+    render_dump::finish();
+#endif
     { uint64_t silent_ms = 0, underruns = host::audio_underruns(&silent_ms);
       double rate_low = 1.0, rate_high = 1.0; host::audio_rate_range(&rate_low, &rate_high);
       host::log("audio: %llu frames played, %llu blocks dropped, %llu gaps (%llu ms held), clock tracking %+.3f%% to %+.3f%%",

@@ -1,3 +1,9 @@
+# Mac 1.1
+
+For the current release, see [the Windows and Mac release steps](RELEASE.md),
+[launch status](STATUS.md), [control coverage](LAUNCH_CONTROLS.md) and
+[test results](LAUNCH_TESTS.md). The build notes below describe earlier milestones.
+
 ## Staging agent-test variant
 
 `python3 -B port/mac/build_full.py --agent-test-hook` enables the staging-only

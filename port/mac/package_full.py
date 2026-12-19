@@ -1,12 +1,39 @@
-"""Unsigned M3 app; package existing inputs only, never fetch/build game or dependencies."""
+"""Package one Mac slice or a universal app from existing local build inputs."""
 from pathlib import Path
-from build_full import GAME_LIBRARY, build_dir
-import argparse, hashlib, json, os, plistlib, runpy, shutil, subprocess, sys
+import bundle_icon, prepare_content
+from build_full import ARCH, DEPS, GAME_LIBRARY, SDL, TOOLS, SHADER_SEED, build_dir
+import argparse, hashlib, json, os, plistlib, re, runpy, shutil, subprocess, sys
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT/'build-mac-full'
 APP = BUILD/'MeleeUnlocked.app'
 # The ELF, exclusions, and Sys assets must come from the same native build.
 GAME_ASSETS = GAME_LIBRARY.parent
+
+def mac_readme(version, cpu):
+    return f"""Melee Unlocked {version} for macOS ({cpu})
+
+Requires macOS 15 or later. Intel Macs need AVX2 and FMA.
+Move MeleeUnlocked.app to Applications, open the launcher and select your own
+Melee NTSC 1.02 disc image. Use Look to change launcher style.
+
+Updating
+The launcher checks at startup. You decide when to install unless you turn on
+Update automatically. Close the game before installing. To replace the app by
+hand, quit the launcher too. Read RELEASE_NOTES.md for this version's changes.
+
+Data and backups
+In Finder, choose Go to Folder and enter
+~/Library/Application Support/Melee Unlocked
+The launcher keeps your settings, saves and default replay folder there. Back
+up any custom replay or mod folders separately. To uninstall, quit the game
+and launcher, then move the app to the Trash. This leaves your data in place.
+
+Video export
+MP4 export uses a separate FFmpeg executable. The launcher looks in
+/opt/homebrew/bin and /usr/local/bin. If you start it from a shell, you can
+set MELEE_FFMPEG to the full path of your own executable.
+"""
+
 
 def copy(src, dst):
     if not src.exists():
@@ -17,20 +44,79 @@ def copy(src, dst):
     else:
         shutil.copy2(src, dst, follow_symlinks=True)
 
+def universal(output_dir, unsigned=False):
+    """One app for Apple silicon and Intel from the two packaged single-slice apps: both hosts in one
+    binary (lipo), each slice's game beside it (melee_game-<arch>.so, which the host picks), every other
+    resource byte-identical between the two. Native arm64 runs first on Apple silicon."""
+    apps = {arch: build_dir(False, None, arch)/'MeleeUnlocked.app' for arch in ('arm64', 'x86_64')}
+    for arch, app in apps.items():
+        if not (app/'Contents/MacOS/MeleeUnlocked').is_file():
+            raise SystemExit(f'Package the {arch} app first: MELEE_MAC_ARCH={arch} python3 -B port/mac/package_full.py')
+    infos = {arch: plistlib.loads((app/'Contents/Info.plist').read_bytes()) for arch, app in apps.items()}
+    if infos['arm64']['CFBundleShortVersionString'] != infos['x86_64']['CFBundleShortVersionString']:
+        raise SystemExit('The two apps are different versions; rebuild both')
+    games = {'melee_game.so', 'melee_game.snapexcl', 'build-manifest.json', 'README.txt'}
+    def files(app):
+        res = app/'Contents/Resources'
+        return {str(p.relative_to(res)): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in res.rglob('*') if p.is_file() and str(p.relative_to(res)) not in games}
+    shared = files(apps['arm64'])
+    if shared != files(apps['x86_64']):
+        differ = sorted(set(shared.items()) ^ set(files(apps['x86_64']).items()))[:5]
+        raise SystemExit(f'The two apps differ outside their games: {differ}')
+    out = (output_dir.resolve() if output_dir else ROOT/'build-mac-universal')/'MeleeUnlocked.app'
+    if out.exists():
+        shutil.rmtree(out)
+    shutil.copytree(apps['arm64'], out, symlinks=False)
+    exe = out/'Contents/MacOS/MeleeUnlocked'
+    for program in ['MeleeUnlocked', 'MeleeUnlockedLauncher', 'MeleeUnlockedQt']:
+        parts = [str(app/'Contents/MacOS'/program) for app in (apps['arm64'], apps['x86_64'])]
+        if not all(Path(part).is_file() for part in parts):
+            raise SystemExit(f'Both launcher styles and the game are required for release. Missing {program}.')
+        merged = out/'Contents/MacOS'/program
+        subprocess.run(['/usr/bin/lipo', '-create', *parts, '-output', str(merged)], check=True)
+        # Local slices retain their debug info. Remove object paths from the shipping archive.
+        subprocess.run(['/usr/bin/strip', '-S', str(merged)], check=True, capture_output=True)
+    res = out/'Contents/Resources'
+    for name in ['melee_game.so', 'melee_game.snapexcl', 'build-manifest.json']:
+        (res/name).unlink()
+    manifests = {}
+    for arch, app in apps.items():
+        src = app/'Contents/Resources'
+        shutil.copy2(src/'melee_game.so', res/f'melee_game-{arch}.so')
+        shutil.copy2(src/'melee_game.snapexcl', res/f'melee_game-{arch}.snapexcl')
+        manifests[arch] = json.loads((src/'build-manifest.json').read_text())
+        manifests[arch]['game_sha256'] = hashlib.sha256((src/'melee_game.so').read_bytes()).hexdigest()
+    (res/'build-manifest.json').write_text(json.dumps(manifests, indent=2)+'\n')
+    version = infos['arm64']['CFBundleShortVersionString']
+    (res/'README.txt').write_text(mac_readme(version, 'Apple silicon and Intel'), encoding='utf-8')
+    info = infos['arm64']; info['LSArchitecturePriority'] = ['arm64', 'x86_64']
+    (out/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
+    assert not any(p.is_symlink() for p in out.rglob('*')), 'Bundle contains symlinks'
+    # Ad-hoc signature for local runs only; a release needs the Developer ID signature.
+    if not unsigned:
+        subprocess.run(['/usr/bin/codesign', '--force', '--deep', '--sign', '-', str(out)], check=True)
+    subprocess.run(['/usr/bin/lipo', '-info', str(exe)], check=True)
+    print('Universal bundle (unsigned):' if unsigned else 'Universal bundle (ad-hoc signed):', out)
+
 def main():
     global BUILD, APP
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--agent-test-hook', action='store_true', help='Package the STAGING ONLY hook variant')
     parser.add_argument('--output-dir', type=Path, help='Destination containing MeleeUnlocked.app (default: build directory)')
+    parser.add_argument('--unsigned', action='store_true', help='Prepare files only, with no signing commands')
+    parser.add_argument('--universal', action='store_true', help='Merge the packaged arm64 and x86_64 apps into one (build-mac-universal)')
     args = parser.parse_args()
+    if args.universal:
+        return universal(args.output_dir, args.unsigned)
     BUILD = build_dir(args.agent_test_hook)
     APP = (args.output_dir.resolve() if args.output_dir else BUILD)/'MeleeUnlocked.app'
     if not (BUILD/'MeleeUnlocked').is_file():
-        raise SystemExit('Build the full host first: bash port/mac/build-full.sh')
+        raise SystemExit('Build the full host first: python3 -B port/mac/build_full.py')
     version = (ROOT/'VERSION').read_text().strip()
     manifest = BUILD/'build-manifest.json'
     if not manifest.is_file():
-        raise SystemExit('Missing full-host build manifest; rebuild before packaging 0.9.56')
+        raise SystemExit('Missing full-host build manifest. Rebuild before packaging.')
     built = json.loads(manifest.read_text())
     if (built.get('build_script') != 'port/mac/build_full.py' or
         built.get('host_entry') != 'port/app/main.cpp'):
@@ -50,15 +136,88 @@ def main():
         shutil.rmtree(APP)
     contents = APP/'Contents'
     res = contents/'Resources'
+    copy(ROOT/'port/mac/update.sh', res/'update.sh')
+    (res/'Launcher.icns').write_bytes(bundle_icon.icns((ROOT/'port/app/launcher.ico').read_bytes()))
+    notes = ROOT/'release'/f'RELEASE_NOTES_{version}.md'
+    if notes.is_file():
+        copy(notes, res/'RELEASE_NOTES.md')
     copy(BUILD/'MeleeUnlocked', contents/'MacOS/MeleeUnlocked')
-    copy(ROOT.parent/'deps/sdl2/lib/libSDL2-2.0.0.dylib', contents/'Frameworks/libSDL2-2.0.0.dylib')
+    # The launcher is the app's main program; it starts the game (MeleeUnlocked) beside it.
+    launcher = (BUILD/'MeleeUnlockedLauncher').is_file()
+    if launcher:
+        copy(BUILD/'MeleeUnlockedLauncher', contents/'MacOS/MeleeUnlockedLauncher')   # the Mac style (SwiftUI)
+        copy(BUILD/'MeleeUnlockedQt', contents/'MacOS/MeleeUnlockedQt')               # the Windows style (Qt)
+        for icon in sorted((ROOT/'port/app/stock_icons').glob('*.ico')):             # the Mac style's stock icons
+            copy(icon, res/'ui/stock_icons'/icon.name)
+        for emote in sorted((ROOT/'port/app/emotes').glob('*.png')):                 # the chat's :walter: and :bailey:
+            copy(emote, res/'ui/emotes'/emote.name)
+    copy(SDL/'lib/libSDL2-2.0.0.dylib', contents/'Frameworks/libSDL2-2.0.0.dylib')
+    if launcher:
+        # The launcher's Qt 6 (LGPLv3, linked dynamically) as plain libraries in Frameworks (<module>.dylib): a
+        # framework folder without its symlinks is not a bundle codesign accepts, and the bundle keeps no symlinks.
+        # Each load name is rewritten to match; the plugins it loads are found through Resources/qt.conf.
+        qt = Path(os.environ.get('MELEE_MAC_QT', str(DEPS / 'qt/6.8.3/macos'))).resolve()
+        modules = ['QtCore', 'QtGui', 'QtWidgets', 'QtSvg', 'QtNetwork', 'QtDBus']
+        def plain_qt(binary):
+            changes = []
+            for m in modules:
+                changes += ['-change', f'@rpath/{m}.framework/Versions/A/{m}', f'@rpath/{m}.dylib']
+            subprocess.run(['/usr/bin/install_name_tool', *changes, str(binary)], check=True, capture_output=True)
+        def local_rpaths_off(binary):
+            # The build machine's own folders (SDL, Qt) are never a shipped program's search path.
+            text = subprocess.run(['/usr/bin/otool', '-l', str(binary)], check=True, capture_output=True, text=True).stdout
+            for path in sorted(set(re.findall(r'path (/\S+) \(offset', text))):
+                subprocess.run(['/usr/bin/install_name_tool', '-delete_rpath', path, str(binary)], check=True, capture_output=True)
+        changed = []
+        for m in modules:
+            lib = contents/'Frameworks'/(m + '.dylib')
+            copy(qt/'lib'/(m + '.framework')/'Versions/A'/m, lib)
+            subprocess.run(['/usr/bin/install_name_tool', '-id', f'@rpath/{m}.dylib', str(lib)], check=True, capture_output=True)
+            plain_qt(lib); changed.append(lib)
+        for plugin in ['platforms/libqcocoa', 'platforms/libqoffscreen', 'imageformats/libqsvg', 'imageformats/libqjpeg',
+                       'imageformats/libqgif', 'imageformats/libqico', 'iconengines/libqsvgicon', 'styles/libqmacstyle']:
+            dst = contents/'PlugIns'/(plugin + '.dylib')
+            copy(qt/'plugins'/(plugin + '.dylib'), dst)
+            plain_qt(dst); changed.append(dst)
+        plain_qt(contents/'MacOS/MeleeUnlockedQt')
+        for program in ['MeleeUnlockedQt', 'MeleeUnlockedLauncher']:
+            local_rpaths_off(contents/'MacOS'/program)
+            changed.append(contents/'MacOS'/program)
+        # A changed program's own signature no longer matches it: each gets an ad-hoc one again (Apple silicon runs
+        # nothing unsigned). A release signs them all with its Developer ID (sign_notarize.py).
+        for binary in ([] if args.unsigned else changed):
+            subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(binary)], check=True, capture_output=True)
+        (res/'qt.conf').parent.mkdir(parents=True, exist_ok=True)
+        (res/'qt.conf').write_text('[Paths]\nPlugins = PlugIns\n')
+        (res/'licenses').mkdir(parents=True, exist_ok=True)
+        (res/'licenses/Qt.txt').write_text(
+            'The launcher uses Qt 6.8.3 (QtCore, QtGui, QtWidgets, QtSvg, QtNetwork, QtDBus and the plugins in\n'
+            'Contents/PlugIns), unmodified, under the GNU Lesser General Public License version 3. Qt is linked\n'
+            'dynamically: replace the Qt libraries in Contents/Frameworks to use another build. Its source is at\n'
+            'https://download.qt.io/official_releases/qt/6.8/6.8.3/. The GPL version 3 text is COPYING.txt.\n')
+    content = prepare_content.CONTENT
+    prepare_content.validate(content)
+    for name in prepare_content.STAGES:
+        copy(content/'StageBuilder'/name, res/'StageBuilder'/name)
+    for name in (*prepare_content.MODELS, 'catalog.json'):
+        copy(content/'ProAI'/name, res/'ProAI'/name)
+    copy(content/'libonnxruntime.dylib', contents/'Frameworks/libonnxruntime.dylib')
     copy(GAME_LIBRARY,res/'melee_game.so')
-    if (ROOT/'spike/shader-seed').is_dir():
-        copy(ROOT/'spike/shader-seed',res/'shader-seed')
+    if SHADER_SEED.is_dir():
+        copy(SHADER_SEED,res/'shader-seed')
     copy(GAME_LIBRARY.with_suffix('.snapexcl'),res/'melee_game.snapexcl')
     for tool in ['glslangValidator','spirv-cross']:
         # copy2 follows the glslang symlink (equivalent to cp -L).
-        copy(ROOT.parent/'deps/tools/bin'/tool,res/'bin'/tool)
+        copy(TOOLS/tool,res/'bin'/tool)
+    if launcher:
+        # The Mods page's patch tool (port/mac/build_mod_tools.py: universal xdelta3 3.0.11), with its license and
+        # source. .7z mods are unpacked by the system's bsdtar, so no 7-Zip ships.
+        xdelta = TOOLS/'xdelta3'
+        if not xdelta.is_file():
+            raise SystemExit(f'Missing {xdelta}: python3 -B port/mac/build_mod_tools.py')
+        copy(xdelta, res/'tools/xdelta3')
+        copy(ROOT/'port/third_party/mod_tools/xdelta-COPYING.txt', res/'licenses/xdelta3-COPYING.txt')
+        copy(ROOT/'port/third_party/mod_tools/SOURCES.txt', res/'licenses/mod-tools-SOURCES.txt')
     # Linux release's runtime asset list, mapped to Resources. All mutable state lives in --user-dir.
     for src, dst in [('port/slippi_sys','Sys'), ('port/slippi_sys_playback','SysPlayback'),
                      ('port/slippi_sys_general','slippi_sys_general'),('lang','lang')]:
@@ -100,16 +259,21 @@ def main():
                 raise SystemExit('Unsupported source in Linux release license list')
             for pair in node.iter.elts:
                 copy(rooted_path(pair.elts[0]), res/'licenses'/ast.literal_eval(pair.elts[1]))
-    (res/'EXPERIMENTAL.txt').write_text('M7 0.9.56 full macOS host spike; unsigned. See port/mac/README.md for measured limitations.\n')
+    for name in prepare_content.NOTICES.values():
+        copy(content/'licenses'/name, res/'licenses'/name)
     staging = 'STAGING ONLY: STAGING AGENT-TEST BUILD. NOT FOR PRODUCTION\n\n' if artifact_hook else ''
-    (res/'README.txt').write_text(staging + 'Melee Unlocked macOS experimental build; unsigned.\n', encoding='utf-8')
+    (res/'README.txt').write_text(staging + mac_readme(version, ARCH), encoding='utf-8')
     (res/'build-manifest.json').write_text(json.dumps(built, indent=2)+'\n')
     version = (ROOT/'VERSION').read_text().strip()
     info = dict(CFBundleIdentifier='co.yougame.meleeunlocked', CFBundleName='Melee Unlocked',
-                CFBundleDisplayName='Melee Unlocked - Experimental', CFBundleExecutable='MeleeUnlocked',
+                CFBundleDisplayName='Melee Unlocked', CFBundleIconFile='Launcher.icns', CFBundleExecutable='MeleeUnlockedLauncher' if launcher else 'MeleeUnlocked',
                 CFBundlePackageType='APPL',CFBundleShortVersionString=version, CFBundleVersion=version,
-                LSMinimumSystemVersion='15.0',LSArchitecturePriority=['x86_64'],
-                NSHighResolutionCapable=True,NSPrincipalClass='NSApplication')
+                LSMinimumSystemVersion='15.0',LSArchitecturePriority=[ARCH],
+                LSApplicationCategoryType='public.app-category.games',
+                NSHighResolutionCapable=True, NSPrincipalClass='NSApplication',
+                NSMicrophoneUsageDescription='Melee Unlocked uses your microphone for voice chat and microphone testing when you turn them on.',
+                CFBundleURLTypes=[dict(CFBundleURLName='co.yougame.meleeunlocked', CFBundleTypeRole='Viewer',
+                                       CFBundleURLSchemes=['meleeunlocked'])])
     with (contents/'Info.plist').open('wb') as f:
         plistlib.dump(info,f)
     assert not any(p.is_symlink() for p in APP.rglob('*')), 'Bundle contains symlinks'

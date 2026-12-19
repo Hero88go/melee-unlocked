@@ -35,6 +35,9 @@
 #include <chrono>
 #include <mutex>
 #include <thread>
+#ifdef __APPLE__
+#include "../mac/sign_out.h"
+#endif
 #include <nlohmann/json.hpp>
 #pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "crypt32.lib")
@@ -1065,8 +1068,14 @@ void parse_live(const json& live, Data& d) {
 // Your ratings as this launcher saw them (rank-history.txt beside it, one number a line, the last 40 kept): the
 // card's line. YouGame gives the rating now, not its history.
 std::wstring history_path() {
+#ifdef __APPLE__
+  const char* home = std::getenv("HOME");
+  if (!home || !*home) return {};
+  return wide(std::string(home) + "/Library/Application Support/Melee Unlocked/rank-history.txt");
+#else
   wchar_t exe[MAX_PATH] = {}; GetModuleFileNameW(nullptr, exe, MAX_PATH);
   std::wstring p = exe; const size_t slash = p.find_last_of(L"\\/"); return (slash == std::wstring::npos ? L"." : p.substr(0, slash)) + L"\\rank-history.txt";
+#endif
 }
 std::vector<int> rating_history() {
   std::vector<int> v; FILE* f = _wfopen(history_path().c_str(), L"r"); if (!f) return v;
@@ -3469,7 +3478,16 @@ void sign_out_code() {
   ++device::g_attempt;
   std::string refresh; { std::lock_guard<std::mutex> lock(device::g_mx); refresh = device::g_refresh; device::g_refresh.clear(); device::g_access.clear(); device::g_state = CodeSignIn::kOff; }
   device::store(std::string());
-  if (!refresh.empty()) std::thread([refresh] { const std::string id = device::client_id(); if (!id.empty()) device::post(L"/oauth/revoke", "token=" + device::form_part(refresh) + "&client_id=" + device::form_part(id), nullptr); }).detach();
+  if (refresh.empty()) return;
+  auto revoke = [refresh] {
+    const std::string id = device::client_id();
+    if (!id.empty()) device::post(L"/oauth/revoke", "token=" + device::form_part(refresh) + "&client_id=" + device::form_part(id), nullptr);
+  };
+#ifdef __APPLE__
+  mac_sign_out::submit(std::move(revoke));
+#else
+  std::thread(std::move(revoke)).detach();
+#endif
 }
 bool me_pending() { return !g_preview && !data().me_known && launcher::yougame::app::running(launcher::yougame::staging_env()); }
 
