@@ -49,11 +49,20 @@ def records(work, style):
     return captures
 
 
-def capture(app, style):
+def capture(app, style, saved_disc=None):
     label = f'extracted-{style}-{ARCH}' if app else 'qt-offscreen-'+ARCH
+    if saved_disc:
+        saved_disc = saved_disc.resolve(strict=True)
+        if style == 'qt' or not saved_disc.is_file() or {'Desktop', 'Downloads', 'Documents'}.intersection(saved_disc.parts):
+            raise ValueError('Use a native style and a safe local ISO')
+        label += '-saved'
     work, _, _ = check.isolation(label)
     with tempfile.TemporaryDirectory() as temp, fake_site.Server(('127.0.0.1', 0), fake_site.Handler) as server:
         home = Path(temp)
+        if saved_disc:
+            ini = home/'Library/Application Support/Melee Unlocked/launcher.ini'
+            ini.parent.mkdir(parents=True)
+            ini.write_text(f'iso={saved_disc}\n')
         fake_site.STATE = fake_site.State(None)
         fake_site.STATE.log = lambda **fields: None
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -83,6 +92,10 @@ def capture(app, style):
             for path in [work/'launcher.log', *home.rglob('*.log')]:
                 if b'slippi: logged in as' in path.read_bytes():
                     raise RuntimeError('Unexpected login in test profile')
+            if style != 'qt':
+                expected = 'play' if saved_disc else 'game'
+                if f'Initial launcher page: {expected}' not in (work/'launcher.log').read_text(errors='replace').splitlines():
+                    raise RuntimeError(f'Expected native launcher to open on {expected}')
             rendered = records(work, style)
             print(ARCH, 'PASS', style, len(rendered), 'offscreen page captures', flush=True)
             return rendered
@@ -95,14 +108,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--app', type=Path)
     parser.add_argument('--style', choices=['qt', 'mac', 'brawl'])
+    parser.add_argument('--saved-disc', type=Path, help='Check native startup with a valid saved ISO')
     args = parser.parse_args()
+    if args.saved_disc and args.style not in ('mac', 'brawl'):
+        parser.error('--saved-disc requires --style mac or brawl')
     if args.app:
         check.use_universal(args.app, ARCH)
     elif args.style not in (None, 'qt'):
         parser.error('Native styles require --app')
     outputs = {}
     for style in ([args.style] if args.style else (['qt', 'mac', 'brawl'] if args.app else ['qt'])):
-        outputs[style] = capture(args.app.resolve() if args.app else None, style)
+        outputs[style] = capture(args.app.resolve() if args.app else None, style, args.saved_disc)
     if 'mac' in outputs and 'brawl' in outputs and outputs['mac']['play'] == outputs['brawl']['play']:
         raise RuntimeError('The native styles produced identical play pages')
 

@@ -426,6 +426,7 @@ enum Screenshots {
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let store = Store.shared
     store.start()
+    print("Initial launcher page: " + store.page.rawValue)
     for _ in 0..<20 { RunLoop.main.run(until: Date().addingTimeInterval(0.1)); store.tick() }
     let bounds = NSRect(x: 0, y: 0, width: 1180, height: 760)
     for page in Page.allCases {

@@ -209,7 +209,7 @@ final class Store: ObservableObject {
   func start() {
     mu_set_wake(wakeFromCore)
     mu_set_password_prompt(passwordPrompt)
-    refresh()
+    refresh(starting: true)
     SettingsStore.shared.load()
     // Test runs only (as the Windows style's page captures): sign in by code at once. With MELEE_LAUNCHER_TEST_SCRIPT
     // the sign-in link is logged, never opened.
@@ -232,7 +232,7 @@ final class Store: ObservableObject {
     if timer?.timeInterval != want { schedule(want) }
     if Date() > toastUntil && !toast.isEmpty { toast = "" }
   }
-  func refresh() {
+  func refresh(starting: Bool = false) {
     if embedded {
       if let a = take("chat_app", &appText) { app = a }
       // Opening Settings in the first Qt lobby must not start public chat.
@@ -243,6 +243,8 @@ final class Store: ObservableObject {
     // only one when the main window can present it in either native style.
     let canPrompt = !showCrashPrompt && !showUpdatePrompt && !showWhatsNew
     if let a = take(canPrompt ? "app" : "app_snapshot", &appText) { app = a }
+    // Put Browse and Play in front of new players before opening the online lobby.
+    if starting && page == .play && !app["iso_ok"].b { page = .game }
     let lobbyShown = page == .play || page == .spectate || chatWindows > 0
     _ = mu_do("{\"op\":\"lobby_view\",\"b\":\(lobbyShown)}").map { mu_free($0) }
     if lobbyShown, let l = take("lobby", &lobbyText) {
