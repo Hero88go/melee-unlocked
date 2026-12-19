@@ -4,6 +4,7 @@
 // sinc resampler whose ratio follows the ring's fill to track the sound card's clock, with the music
 // pack (jukebox) and the settings menu ticks mixed in after it.
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "render_out.h"
 #include "audio.h"
 #include "voice.h"
 #include "host.h"
@@ -285,7 +286,10 @@ static void push_ordered(const uint8_t* samples, size_t bytes, bool little_endia
       const int16_t l = little_endian ? (int16_t)(src[i * 4 + 2] | (src[i * 4 + 3] << 8)) : (int16_t)((src[i * 4 + 2] << 8) | src[i * 4 + 3]);
       converted[i * 2] = l; converted[i * 2 + 1] = r;
     }
-    if (g_wav) { std::fwrite(converted, 1, BLOCK_BYTES, g_wav); g_wav_bytes += BLOCK_BYTES; }
+    // With a clip (gx/render_out.h) the dump holds the clip's frames only, as the picture file does.
+    if (g_wav && (!gx::render_out::enabled.load(std::memory_order_relaxed) || gx::render_out::emitting.load(std::memory_order_relaxed))) {
+      std::fwrite(converted, 1, BLOCK_BYTES, g_wav); g_wav_bytes += BLOCK_BYTES;
+    }
     constexpr size_t frames = BLOCK_BYTES / 4;
     if (!g_device) { g_frames += frames; continue; }
     const uint64_t write = g_ring_write.load(std::memory_order_relaxed);

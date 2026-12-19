@@ -97,6 +97,7 @@ void vulkan_forget_failed_starts() {}
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "render_out_writer.h"   // --render-out: every replay frame of the clip to a file
 #include <deque>
 #include <filesystem>
 #include <chrono>
@@ -375,6 +376,24 @@ float4 main(V i) : SV_Target {
         acc += src.SampleLevel(samp, i.uv + (float2(x, y) + 0.5) / float2(nx, ny) * foot - 0.5 * foot, 0);
     return float4(acc.rgb / (nx * ny), 1);
   }
+  if (pc.kind.x == 4) {
+    // --render-out: the three planes of yuv420p (BT.601, limited range) laid out in one single-channel
+    // image the size of the file's picture: Y rows, then the U plane and the V plane, two chroma rows
+    // side by side in each image row. pc.box.xy is the picture's size.
+    float x = floor(i.pos.x), g = floor(i.pos.y), w = pc.box.x, h = pc.box.y, value;
+    if (g < h) {
+      float3 c3 = src.SampleLevel(samp, float2((x + 0.5) / w, (g + 0.5) / h), 0).rgb;
+      value = (16.0 + dot(c3, float3(65.481, 128.553, 24.966))) / 255.0;
+    } else {
+      float k = g - h; bool second = k >= h * 0.25;
+      if (second) k -= h * 0.25;
+      float row = 2.0 * k + (x >= w * 0.5 ? 1.0 : 0.0), column = fmod(x, w * 0.5);
+      float3 c3 = src.SampleLevel(samp, float2((2.0 * column + 1.0) / w, (2.0 * row + 1.0) / h), 0).rgb;   // the mean of four pixels
+      value = second ? (128.0 + dot(c3, float3(112.0, -93.786, -18.214))) / 255.0
+                     : (128.0 + dot(c3, float3(-37.797, -74.203, 112.0))) / 255.0;
+    }
+    return float4(value, 0, 0, 1);
+  }
   float4 c = src.SampleLevel(samp, i.uv, 0);
   if (pc.kind.x == 1) c.a = 1;
   if (pc.kind.x == 2) {
@@ -608,6 +627,10 @@ class VulkanBackend final : public Backend {
     release_exclusive();
     destroy_swapchain();
     if (capture_buffer_.buffer) { vkDestroyBuffer(device_, capture_buffer_.buffer, nullptr); vkFreeMemory(device_, capture_buffer_.memory, nullptr); }
+    if (render_instance_ == this) { render_out::drain.store(nullptr); render_instance_ = nullptr; }
+    for (Buffer& b : render_read_) if (b.buffer) { vkDestroyBuffer(device_, b.buffer, nullptr); vkFreeMemory(device_, b.memory, nullptr); }
+    if (render_yuv_pipeline_) vkDestroyPipeline(device_, render_yuv_pipeline_, nullptr);
+    destroy(render_color_); destroy(render_yuv_);
     for (Geometry& g : geometry_) destroy_geometry(g);
     for (auto& f : frames_) {
       vkDestroyFence(device_, f.fence, nullptr);
@@ -1196,7 +1219,7 @@ class VulkanBackend final : public Backend {
     // vkCreateGraphicsPipelines, every start) left this marker behind: the cached pipelines, recipes
     // and SPIR-V are then cleared and built anew, so a bad cache costs one crash, not every start.
     // The marker counts the unfinished starts: at two, main.cpp starts on the default renderer.
-    if (!opts_.prewarm_only) {
+    if (!opts_.prewarm_only && !std::getenv("MELEE_VULKAN_NO_START_GUARD")) {
       std::error_code ec;
       const auto marker = shader_cache_dir() / "startup.pending";
       const int failed = vulkan_failed_starts();
@@ -1409,9 +1432,15 @@ class VulkanBackend final : public Backend {
   // successful vkMapMemory and hand back MAP_FAILED for a large allocation, so the pointer is checked,
   // other host-visible memory types are tried, and the per-frame ring may shrink (to 24 MB) before
   // giving up, which makes the game fall back to another renderer instead of writing through it.
-  Buffer mapped_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool may_shrink) {
+  // read_back: a buffer the processor reads (a picture copied out for --render-out). It takes cached
+  // memory when the driver has it: reading 3 MB a frame out of write-combined memory cost about 5 ms.
+  Buffer mapped_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool may_shrink, bool read_back = false) {
     VkPhysicalDeviceMemoryProperties props; vkGetPhysicalDeviceMemoryProperties(physical_, &props);
-    const VkMemoryPropertyFlags want = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    VkMemoryPropertyFlags want = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    if (read_back) {
+      const VkMemoryPropertyFlags cached = want | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+      for (uint32_t t = 0; t < props.memoryTypeCount; ++t) if ((props.memoryTypes[t].propertyFlags & cached) == cached) { want = cached; break; }
+    }
     for (VkDeviceSize bytes = size; bytes >= (may_shrink ? (24ull << 20) : size); bytes /= 2) {
       Buffer b; b.size = bytes;
       VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO}; bi.size = bytes; bi.usage = usage;
@@ -1723,6 +1752,8 @@ class VulkanBackend final : public Backend {
     for (const auto& other : frames_) if (vkGetFenceStatus && vkGetFenceStatus(device_, other.fence) == VK_NOT_READY) ++queued;
     vkWaitForFences(device_, 1, &f.fence, VK_TRUE, UINT64_MAX);
     slot_submission_[slot_] = ++submissions_;   // this slot's earlier submission has finished
+    render_collect(slot_);                      // --render-out: and so is the picture it copied out
+    render_recording_ = true;
     read_gpu_timers(slot_);
     if (++frame_counter_ % 300 == 0) {
       // As Direct3D 12's line: what a "gets laggier the longer I play" report needs.
@@ -1934,10 +1965,108 @@ class VulkanBackend final : public Backend {
       if (fsr_fg_generated_ && !fg_show_generated_only()) post_rendered_frame();
 #endif
     }
+    else if (presented && render_shown_) {
+      // --render-out: nothing was presented to a display; the frame is shown as far as the game is concerned.
+      ++presented_;
+      yougame::parity::signals.presented(real_frame);
+      if (real_frame) host::startup_first_frame();
+#ifndef _WIN32
+      host::window_presented(presented_);
+#endif
+    }
+    render_shown_ = false;
+    render_recording_ = false;
     acquired_ = false;
 #ifdef _WIN32
     fsr_fg_generated_ = false;
 #endif
+  }
+
+  // ---- --render-out (render_out.h): every replay frame of the clip to a file ----
+  // The targets, the buffers the pictures are copied into (one per frame slot) and the file, made at
+  // the first picture. False without --render-out, or when the file could not be opened.
+  bool render_ready() {
+    if (opts_.render_out.empty() || render_failed_) return false;
+    if (render_color_.image) return true;
+    uint32_t w = opts_.render_w > 0 ? (uint32_t)opts_.render_w : swap_extent_.width, h = opts_.render_h > 0 ? (uint32_t)opts_.render_h : swap_extent_.height;
+    w &= ~1u; h &= ~3u;   // yuv420p as laid out here: an even width, a height in fours
+    render_extent_ = {w, h};
+    const size_t bytes = size_t(w) * h * 3 / 2;
+    if (!render_writer_.open(opts_.render_out, bytes)) {
+      render_failed_ = true;
+      host::log("render: cannot open %s", opts_.render_out.c_str());
+      return false;
+    }
+    render_color_ = make_image(w, h, 1, swap_format_, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    render_yuv_ = make_image(w, h * 3 / 2, 1, VK_FORMAT_R8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    render_yuv_pipeline_ = blit_pipeline(VK_FORMAT_R8_UNORM);
+    for (Buffer& b : render_read_) b = mapped_buffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, true);
+    render_thread_ = std::this_thread::get_id();
+    render_instance_ = this;
+    render_out::drain.store([] { if (render_instance_) render_instance_->render_drain(); });
+    std::fprintf(stderr, "render: %ux%u yuv420p to %s\n", w, h, opts_.render_out.c_str());
+    host::log("render: %ux%u yuv420p to %s (Vulkan)", w, h, opts_.render_out.c_str());
+    return true;
+  }
+  // The window's picture into render_color_, its yuv420p planes into render_yuv_, and those into this
+  // frame slot's buffer; the buffer is read when the slot's frame has run (render_collect).
+  void render_emit(const EfbCopy& c) {
+    Frame_& f = frames_[slot_];
+    const render_out::Plan plan = render_out::plan(render_counted_, render_tail_, render_have_);
+    if (plan.repeats) {
+      // The newest picture again: it may still be on its way out of the graphics card.
+      int newest = -1;
+      for (int i = 0; i < kFrames; ++i) if (render_pending_[i].pending && (newest < 0 || render_pending_[i].order > render_pending_[newest].order)) newest = i;
+      if (newest >= 0) render_pending_[newest].copies += plan.repeats;
+      else render_writer_.repeat(plan.repeats);
+    }
+    if (!plan.copies) return;
+    const uint32_t w = render_extent_.width, h = render_extent_.height;
+    draw_window(c, -1, render_color_.image, render_color_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true, false, false);
+    render_color_.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    raw_barrier(f.cmd, render_yuv_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    color.imageView = render_yuv_.view; color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    const uint32_t tw = w;
+    info.renderArea = {{0, 0}, {tw, h * 3 / 2}}; info.layerCount = 1; info.colorAttachmentCount = 1; info.pColorAttachments = &color;
+    vkCmdBeginRendering(f.cmd, &info);
+    VkViewport viewport{0, 0, float(tw), float(h * 3 / 2), 0, 1};
+    VkRect2D scissor{{0, 0}, {tw, h * 3 / 2}};
+    vkCmdSetViewport(f.cmd, 0, 1, &viewport); vkCmdSetScissor(f.cmd, 0, 1, &scissor);
+    BlitConstants k{};
+    k.rect[0] = 1; k.rect[1] = 1; k.box[0] = float(w); k.box[1] = float(h); k.kind[0] = 4;
+    blit(f.cmd, render_yuv_pipeline_, render_color_, linear_, k);
+    vkCmdEndRendering(f.cmd);
+    raw_barrier(f.cmd, render_yuv_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    VkBufferImageCopy region{}; region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; region.imageExtent = {tw, h * 3 / 2, 1};
+    vkCmdCopyImageToBuffer(f.cmd, render_yuv_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, render_read_[slot_].buffer, 1, &region);
+    render_pending_[slot_] = {true, plan.copies, ++render_order_};
+    render_have_ = true;
+  }
+  // This slot's frame has run on the graphics card: its picture goes to the writer.
+  void render_collect(int slot) {
+    if (!render_pending_[slot].pending) return;
+    uint8_t* into = render_writer_.buffer();
+    std::memcpy(into, render_read_[slot].mapped, size_t(render_extent_.width) * render_extent_.height * 3 / 2);
+    render_writer_.queue(into, render_pending_[slot].copies);
+    render_pending_[slot] = {};
+  }
+  // Every picture so far is in the file (render_out::drain: before the game exits).
+  void render_drain() {
+    if (std::this_thread::get_id() == render_thread_) {
+      // A frame being recorded is not submitted yet: its own picture cannot be waited for (it has none pending).
+      for (int pass = 0; pass < kFrames; ++pass) {
+        int oldest = -1;
+        for (int i = 0; i < kFrames; ++i)
+          if ((i != slot_ || !render_recording_) && render_pending_[i].pending && (oldest < 0 || render_pending_[i].order < render_pending_[oldest].order)) oldest = i;
+        if (oldest < 0) break;
+        vkWaitForFences(device_, 1, &frames_[oldest].fence, VK_TRUE, UINT64_MAX);
+        render_collect(oldest);
+      }
+    }
+    render_writer_.drain();
   }
 
   void begin_efb(bool clear_all = false) {
@@ -2272,6 +2401,7 @@ class VulkanBackend final : public Backend {
   void start_pipeline_worker() {
     const char* skip = host::test_env::getenv("MELEE_TEST_VULKAN_SKIP_COLD_DRAWS");
     if (!host::options.no_gc_adapter || !skip || skip[0] != '1' || skip[1] != '\0') return;
+    if (!opts_.render_out.empty()) return;   // a render to a file is not played live: no draw is left out while its pipeline builds
     worker_ = std::thread([this] { pipeline_worker(); });
     async_pipelines_ = true;
   }
@@ -2690,6 +2820,23 @@ class VulkanBackend final : public Backend {
       create_swapchain();
       if (swapchain_dirty_) return;   // minimized, or exclusive fullscreen refused (made again plain next frame)
     }
+    // --render-out (render_out.h): the window's picture goes into a texture of the asked size and from
+    // there to the file; no swapchain image is taken and nothing is shown.
+    if (test_fill < 0 && render_ready()) {
+      if (opts_.widescreen != widescreen_sent_) { widescreen_sent_ = opts_.widescreen; slippi::request_widescreen(opts_.widescreen); }
+      if (opts_.fod_reflections != fod_sent_) { fod_sent_ = opts_.fod_reflections; slippi::request_fod_reflections(opts_.fod_reflections); }
+      set_true_widescreen(opts_.true_widescreen && !opts_.widescreen, true_widescreen_aspect(opts_, client_w_, client_h_));
+      end_efb();
+      barrier(f.cmd, efb_color_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+      barrier(f.cmd, efb_depth_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
+      upscale(c, test_fill);
+      capture_pending_ = false;
+      render_emit(c);
+      barrier(f.cmd, efb_color_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+      barrier(f.cmd, efb_depth_, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
+      render_shown_ = true;
+      return;
+    }
     // With three swapchain images and one frame in line this never waits on the display; the time
     // is counted all the same (presentation_wait_seconds), so a driver that does queue here shows up.
     const double acquire_start = host::now_seconds();
@@ -2732,14 +2879,15 @@ class VulkanBackend final : public Backend {
   void draw_window(const EfbCopy& c, int test_fill, VkImage target, VkImageView view, VkImageLayout final_layout, bool timers, bool ui, bool capture) {
     Frame_& f = frames_[slot_];
     raw_barrier(f.cmd, target, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    const int w = (int)swap_extent_.width, h = (int)swap_extent_.height;
+    const VkExtent2D extent = target == render_color_.image && render_color_.image ? render_extent_ : swap_extent_;   // --render-out draws at its own size
+    const int w = (int)extent.width, h = (int)extent.height;
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     color.imageView = view; color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     const float fill = test_fill > 0 ? 1.0f : 0.0f;
     color.clearValue.color = {{fill, fill, fill, 1}};
     VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
-    info.renderArea = {{0, 0}, swap_extent_}; info.layerCount = 1; info.colorAttachmentCount = 1; info.pColorAttachments = &color;
+    info.renderArea = {{0, 0}, extent}; info.layerCount = 1; info.colorAttachmentCount = 1; info.pColorAttachments = &color;
     if (timers && f.timers) { vkCmdWriteTimestamp(f.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, f.timers, 1); f.timer_mask |= 2; }
     // A shader preset (user_shader.h): the plain present pass is drawn into a texture the size of the
     // console's picture (640 columns by the lines sent to the display), and the preset's passes draw
@@ -2768,7 +2916,7 @@ class VulkanBackend final : public Backend {
       if (ph > h) { ph = h; pw = (int)std::lround(h * aspect); }
       const float vx = std::floor((w - pw) * 0.5f), vy = std::floor((h - ph) * 0.5f);
       VkViewport viewport{vx, vy, float(pw), float(ph), 0, 1};
-      VkRect2D scissor{{0, 0}, swap_extent_};
+      VkRect2D scissor{{0, 0}, extent};
       vkCmdSetViewport(f.cmd, 0, 1, &viewport); vkCmdSetScissor(f.cmd, 0, 1, &scissor);
       if (shader_on) {}   // drawn by the preset below, outside this rendering
       else if (present_plain_) present_picture(c, w, h);
@@ -3723,6 +3871,16 @@ class VulkanBackend final : public Backend {
   VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
   VkFormat swap_format_ = VK_FORMAT_UNDEFINED;
   VkExtent2D swap_extent_{};
+  // --render-out
+  Image render_color_, render_yuv_; VkExtent2D render_extent_{}; VkPipeline render_yuv_pipeline_ = VK_NULL_HANDLE;
+  std::array<Buffer, kFrames> render_read_{};
+  struct RenderPending { bool pending = false; unsigned copies = 0; uint64_t order = 0; };
+  std::array<RenderPending, kFrames> render_pending_{};
+  render_out::Writer render_writer_;
+  uint64_t render_counted_ = 0, render_order_ = 0; uint32_t render_tail_ = 0;
+  bool render_have_ = false, render_failed_ = false, render_shown_ = false, render_recording_ = false;
+  std::thread::id render_thread_;
+  static inline VulkanBackend* render_instance_ = nullptr;
   VkPresentModeKHR present_mode_ = VK_PRESENT_MODE_FIFO_KHR;
   std::vector<VkImage> swap_images_;
   std::vector<VkImageView> swap_views_;
@@ -3898,7 +4056,13 @@ class VulkanBackend final : public Backend {
 
 }  // namespace
 
+// MELEE_VULKAN_NO_START_GUARD=1: no start marker at all. For a supervisor that starts several games at once on
+// one shader cache folder: each start sees the others' markers as failed starts, clears the cache under them and,
+// on Linux, the next one starts on OpenGL. The supervisor has its own watchdog and fallback.
+static bool start_guard_off() { static const bool off = std::getenv("MELEE_VULKAN_NO_START_GUARD") != nullptr; return off; }
+
 int vulkan_failed_starts() {
+  if (start_guard_off()) return 0;
   std::ifstream f(shader_cache_dir() / "startup.pending", std::ios::binary);
   if (!f) return 0;
   int n = 0;

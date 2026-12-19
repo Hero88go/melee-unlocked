@@ -545,6 +545,9 @@ struct RenderOptions {
   int msaa = 1;               // multisampling: 1 off, 2/4/8 samples (EFB drawn multisampled, resolved before every read)
   int ssaa = 1;               // supersampling factor per side: 1 off, 2/3/4 = 4x/9x/16x SSAA (EFB rendered larger, box filtered)
   std::string capture_path;   // write a PPM of the presented image at capture_frame
+  std::string render_out;     // --render-out: raw yuv420p or BGRA of every replay frame's picture (gx/render_out.h)
+  int render_w = 0, render_h = 0;   // --render-size: that picture's size (default: the window's)
+  bool render_yuv = true;     // --render-format yuv420p (default; the width even, the height a multiple of 4) or bgra
   uint32_t capture_frame = 0;
   uint32_t capture_every = 0;  // if set, capture every N presented frames as <capture_path>_<frame>.ppm
   uint32_t capture_burst = 0;  // if set, capture this many consecutive presented frames from capture_frame
