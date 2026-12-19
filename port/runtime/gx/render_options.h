@@ -157,6 +157,7 @@ struct RenderOptions {
   int input_overlay_ports = 1;    // bitmask of the controller ports it shows (bit 0 = port 1)
   bool input_overlay_values = false;
   int input_overlay_stick = 5;
+  int input_overlay_style = 0;    // what the overlay draws: 0 a GameCube controller, 1 a B0XX box
   // Where each port's controller overlay was last left (x, y, width, height in window pixels); width 0: not
   // moved yet (it starts in the bottom left corner of the picture). Saved, so it comes back where it was.
   float input_overlay_rect[4][6] = {};   // x, y, width, height, screen width, screen height

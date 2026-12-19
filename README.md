@@ -143,6 +143,9 @@ are included with Melee Unlocked.
   한국어): page names, section headers, setting names and their choices. Search finds a setting by either its
   translated or its English name. Tooltips and longer help text are still English. Translations live in
   `lang/pc-settings/<code>.txt` ("English text = translation"); a line that is missing shows in English.
+- Controller overlay for streams (Overlays page): a GameCube controller, or a B0XX box with its twenty buttons (the
+  stick's four directions, the C buttons, Mod X and Mod Y, the shields and the face buttons) each lit while it is down.
+  Pick the look under the overlay's switch ("Overlay look"). It reads what the game gets, so it works with any device.
 - Fountain of Dreams reflections are on by default. The Video page can turn on Lagless FoD;
   changing this only affects the optional visual code, not match rules.
 - Cosmetic DAT/ZIP and Nucleus vault imports for costumes, stage visuals, and move level effects.
