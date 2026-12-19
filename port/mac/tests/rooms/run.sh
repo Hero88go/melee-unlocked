@@ -15,6 +15,12 @@ nice -n 15 clang++ -std=c++17 -O2 -dynamiclib -DMU_SQUAD=1 "${includes[@]}" \
 for arch in x86_64 arm64; do
   dir=build-mac-full
   if [[ $arch == arm64 ]]; then dir=build-mac-full-arm64; fi
+  dir="${BUILD_ROOT:-$PWD}/$dir"
+  case "$dir" in */Desktop/*|*/Downloads/*|*/Documents/*) exit 1;; esac
+  if [[ ! "$dir/launcher-objects/port_app_launcher_room.cpp.o" -nt port/app/launcher_room_state.h ]]; then
+    echo "Rebuild the $arch launcher with the current room state before testing"
+    exit 1
+  fi
   objects=()
   for obj in "$dir"/launcher-objects/*.o; do
     case "$obj" in *launcher_qt_*|*gen_*|*launcher_bridge*) continue;; esac

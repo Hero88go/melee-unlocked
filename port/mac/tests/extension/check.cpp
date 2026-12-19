@@ -41,8 +41,17 @@ int main(int argc, char** argv) {
   REQUIRE(argc == 2 && std::getenv("MELEE_CHECK_DISC"));
   cfg::set_dir(cfg::exe_dir());
   cfg::load_ini();
-  REQUIRE(!cfg::options().yg_extension && !core::yougame::state().signed_in);
-  cfg::set_iso(std::getenv("MELEE_CHECK_DISC"));
+  REQUIRE(!core::yougame::state().signed_in);
+  const auto disc = std::getenv("MELEE_CHECK_DISC");
+  if (!std::getenv("CHECK_REOPEN")) {
+    REQUIRE(!cfg::options().yg_extension && cfg::iso().empty());
+    cfg::choose_disc(disc);
+    REQUIRE(cfg::take_iso_changed() && cfg::iso() == disc && core::game::check_ready());
+    REQUIRE(setenv("CHECK_REOPEN", "1", 1) == 0);
+    execv(argv[0], argv);
+    return 3;
+  }
+  REQUIRE(!cfg::options().yg_extension && cfg::iso() == disc);
   auto options = cfg::options();
   for (bool value : {true, false, enabled}) {
     options.yg_extension = value;
@@ -52,7 +61,7 @@ int main(int argc, char** argv) {
   }
   REQUIRE(core::game::check_ready());
   std::vector<std::string> extra{"--headless", "--volume", "0", "--no-music", "--frames", "180", "--fast",
-    "--vanilla-game", "--vanilla-only", "--state-digest", cfg::dir()+"/digest.csv", "--log-file", cfg::dir()+"/game.log"};
+    "--state-digest", cfg::dir()+"/digest.csv", "--log-file", cfg::dir()+"/game.log"};
   if (std::string(argv[1]) == "cli") {
     extra.insert(extra.begin(), {argv[0], "--play"});
     std::vector<char*> command;

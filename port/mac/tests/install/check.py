@@ -80,7 +80,7 @@ def launch(app, home, arch, step, disc):
     host = (dest/'host.log').read_text(errors='replace')
     decisions = re.findall(r'memory-card boot auto-confirm decision (5|7)', host)
     require(decisions == (['5', '7'] if step == 'fresh' else []), f'{step} unexpected card prompts {decisions}')
-    saves = [p for p in (support/'User/GC/CardA').rglob('*') if p.is_file() and 'GALE01' in p.name]
+    saves = [p for p in (support/'User/GC/CardA/VanillaOnly').glob('*.gci') if p.is_file() and p.name.startswith('GALE01')]
     require(saves and all(p.stat().st_size for p in saves), 'No card save')
     require(len((dest/'state.csv').read_bytes().splitlines()) >= 1800, 'Game exited before the test finished')
     return dict(phase=step, pages=len(pages), confirmations=decisions, save_files=len(saves),
@@ -108,7 +108,12 @@ def run(arch, old, new, disc):
             subprocess.run(['/usr/bin/codesign','--verify','--deep','--strict',app], check=True)
             baseline = contents(app)
             for phase in phases:
+                old_saves = {support/name: digest(support/name) for name in history[0]['save_names']} if history else {}
                 result = launch(app, home, arch, phase, disc)
+                for path, old_digest in old_saves.items():
+                    require(path.exists() and (digest(path) == old_digest or any(
+                        digest(backup) == old_digest for backup in (path.parent/'Backups').glob(path.stem+'.*.gci'))),
+                        'Previous save data missing from active card and backups')
                 if not history:
                     marker = support/'Replays'/'Keep my replays.txt'
                     marker.write_text('fixture')
@@ -117,7 +122,7 @@ def run(arch, old, new, disc):
                         f.write('\nmacstyle=1\n')
                 require('macstyle=1' in preference.read_text().splitlines(), 'Launcher preference lost')
                 require(marker.read_text() == 'fixture', 'Replay folder lost')
-                require(result['save_names'] == (history[0] if history else result)['save_names'], 'Memory card changed')
+                require(result['save_names'] == (history[0] if history else result)['save_names'], f'Memory card changed {result}')
                 result['version'] = info['CFBundleShortVersionString']
                 history.append(result)
                 print(arch, json.dumps(result), flush=True)

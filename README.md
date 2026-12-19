@@ -179,6 +179,11 @@ Apple silicon and Intel processors with AVX2 and FMA. Unzip it, move MeleeUnlock
 Applications, and select your own NTSC 1.02 disc image in the launcher. The Look menu switches
 between the standard Mac, native Brawl Online and Windows-style launchers.
 
+You can play offline without a YouGame account or the desktop app. To sign in
+without the app, choose **YouGame → Connect with a code** in the Mac launcher
+or select **YouGame** in the Windows-style launcher. Approve in your browser. **Launch with YouGame extension** is optional. Leave it off
+for a standard launch.
+
 The launcher checks for updates at startup. You can also use **Check for updates**.
 By default, you decide whether to install each release. Turn on **Update automatically**
 to install verified updates after the game closes. Settings, saves, mods and replays

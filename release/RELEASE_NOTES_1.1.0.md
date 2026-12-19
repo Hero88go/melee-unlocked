@@ -2,8 +2,9 @@
 
 ## Melee Unlocked comes to Mac
 
-Download `MeleeUnlocked-1.1.0-macos-universal.zip` for macOS 15 or later. It runs on Apple silicon and Intel Macs with AVX2 and FMA. Move the app to Applications and choose your own Melee NTSC 1.02 disc image.
+**[Download for Mac](https://github.com/Hero88go/melee-unlocked/releases/download/v1.1.0/MeleeUnlocked-1.1.0-macos-universal.zip)** (macOS 15 or later). It runs on Apple silicon and Intel Macs with AVX2 and FMA. Unzip the download, move MeleeUnlocked.app to Applications and open it. Choose your own Melee NTSC 1.02 ISO with **Browse**, then select **Play**. The launcher remembers your selection.
 
+- Offline play needs no account or YouGame app. To sign in from the Mac launcher without the app, choose **YouGame → Connect with a code** and approve in your browser. The YouGame extension is optional.
 - Switch between the standard Mac, Brawl Online and Windows-style launchers. All three share your settings.
 - Play with unlocked rendering and 60 Hz game logic. Shader caches are included for 2×, 3× and 4×.
 - Manage mods and watch replays. Video export requires a separate FFmpeg installation.

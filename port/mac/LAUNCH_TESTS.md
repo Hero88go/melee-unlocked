@@ -1,4 +1,16 @@
-# Mac 1.0.98 launch verification
+# Mac 1.1.0 validation
+
+See [PR #176](https://github.com/Hero88go/melee-unlocked/pull/176) for the latest run against main. The following results use isolated profiles and hidden windows. Intel ran through Rosetta. Evidence paths are relative to `build-mac-logs/v3/` on the build Mac.
+
+| Check | Scope and evidence |
+| --- | --- |
+| ISO and launch | Earlier 1.1 game, both CPUs. Eight passes through the Browse handler, process restart, Play or CLI and extension off or on. Each ran the default game for 180 frames. See `first-run.log`. |
+| Sign-in without desktop app | Native bridge and shared Qt handler with local HTTP approval, refusal, retry and persisted login. See `appfree-final.log`. No live identity was used. |
+| Desktop app protocol | 13 groups per CPU against a local socket fixture. See `pr-channel.log`. |
+| Installation | Earlier 1.0.98 to local 1.1, both CPUs. Seven native pages and 1,800 game frames per phase, fresh install, upgrade and reopen. App removal preserved the profile. See `install-arm64.log` and `install-x86_64.log`. The older app failed in a separate Unicode home. The new path helper passed eight paths per CPU, and the full Unicode upgrade remains open. |
+| Presentation | Earlier 1.1 at 4×, exact game state with visible timing risk. See `clean4quiet.log` and [status](STATUS.md). |
+
+# Historical verification for 1.0.98
 
 **Public launch is blocked.** Live accounts and distribution signing remain unverified. No production matchmaking, release upload or push took place.
 

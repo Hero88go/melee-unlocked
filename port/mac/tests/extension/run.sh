@@ -21,6 +21,10 @@ sdl="$app/Contents/Frameworks"
 for arch in ${ARCHES:-x86_64 arm64}; do
   dir="$build/build-mac-full"
   if [[ $arch == arm64 ]]; then dir="$build/build-mac-full-arm64"; fi
+  if [[ ! "$dir/launcher-objects/port_app_launcher_room.cpp.o" -nt port/app/launcher_room_state.h ]]; then
+    echo "Rebuild the $arch launcher with the current room state before testing"
+    exit 1
+  fi
   objects=()
   for obj in "$dir"/launcher-objects/*.o; do
     case "$obj" in *launcher_qt_*|*gen_*|*launcher_bridge*) continue;; esac

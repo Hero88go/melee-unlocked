@@ -1,4 +1,14 @@
-# Mac launch decision for 1.0.98
+# Mac 1.1.0 release decision
+
+[PR #176](https://github.com/Hero88go/melee-unlocked/pull/176) carries the Windows handoff and the Mac launcher. See the PR for the latest build results and [release instructions](RELEASE.md) for the hosted job. The evidence below the historical heading covers an older version.
+
+**Hold public distribution.** No usable Developer ID Application identity was available for this review. Direct download still requires Developer ID signing, notarization, stapling and fresh-machine verification. Configure the protected build inputs and signing environment before dispatching from Windows. A local review archive cannot be used in place of the release download.
+
+- Offline launch needs only a valid NTSC 1.02 disc image. Browser approval needs a YouGame account. Local fixtures exercise missing-app, approval and session restoration paths. Real users, live approval, installed-app integration, private online play and a physical Intel Mac remain unverified.
+- A 1.1 candidate matched 7,200 reference frames at 4×, but recorded 29 in-match presentation intervals over 33 ms. The longest was 90.048 ms. Smooth presentation at 4× remains open.
+- The earlier 1.0.98 and 1.1 local candidates passed a manual ZIP replacement rehearsal on both CPU targets. Signed automatic updates still need an end-to-end test.
+
+# Historical results for 1.0.98
 
 **Hold public release.** Two real YouGame accounts have not been created or tested. This Mac has zero valid Developer ID Application identities. The local ZIP is ad hoc signed. Signing, notarization and an accepted update still require the owner’s Apple setup. No release, push, relay deployment or public matchmaking took place.
 

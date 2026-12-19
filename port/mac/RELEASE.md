@@ -2,20 +2,19 @@
 
 For 1.1.0, plan a **GitHub draft first**. This lets you review all three downloads together before the public announcement. Routine releases can use a hosted Mac while your own Mac is off. The hosted job still needs the one-time setup below. [Launch status](STATUS.md) lists what has actually run.
 
-## Bring the review branch to Windows
+## Review on Windows
 
-1. Transfer only `mac-native.bundle` to your Windows checkout. Keep the private build inputs, disc images, user profiles and signing files out of the checkout and out of the transfer.
-2. Open PowerShell in a clean clone of this repository with current `main` history. Run these commands from the repository root. Adjust the bundle path if you put it elsewhere.
+1. Open [draft PR #176](https://github.com/Hero88go/melee-unlocked/pull/176). Review the checks, the Mac workflow, the launcher update behavior and the [1.1.0 release notes](../../release/RELEASE_NOTES_1.1.0.md).
+2. For local review, open PowerShell in a clean checkout with GitHub CLI available. These commands fetch the PR without merging or publishing.
 
    ```powershell
-   git bundle verify .\mac-native.bundle
-   git fetch .\mac-native.bundle refs/heads/port/mac-launch:refs/heads/review/mac-1.1
-   git switch review/mac-1.1
+   git fetch origin main
+   gh pr checkout 176 --detach
    git diff --stat origin/main...HEAD
    git -c core.whitespace=cr-at-eol diff --check origin/main...HEAD -- .github/ port/ release/ README.md VERSION
    ```
 
-3. Review the changes, including the Mac workflow, release notes and launcher update behavior. No command above pushes or publishes. When ready, use your normal review and merge process. The hosted workflow runs reviewed commits on `main`.
+3. Resolve the open gates in [launch status](STATUS.md) before shipping. Once the changes are approved, merge through GitHub. Use the reviewed commit on main for the hosted workflow. Keep private build inputs, disc images, user profiles and signing files out of the checkout.
 
 ## One-time setup before a public release
 
@@ -25,15 +24,20 @@ For 1.1.0, plan a **GitHub draft first**. This lets you review all three downloa
 4. The signing job requires a separately authorized signing and notarization setup. Its protected environment inputs are named in [the workflow](../../.github/workflows/mac-release.yml). Keep all private keys out of chat, Git, bundles, shared drives and release assets. An unsigned local archive cannot pass the install checks.
 5. Rebuild the private inputs when the pinned source revision, toolchains, generated headers or bundled dependencies change. Game source and launcher changes are built from the release commit. Test new hardware or graphics features on a Mac before shipping them.
 
-## Prepare and verify 1.1.0
+## Windows agent handoff for 1.1.0 and later versions
+
+After setup, the personal Mac can stay off for routine builds. Use the same version for all platforms. For a new release, commit the version in `VERSION` and add `release/RELEASE_NOTES_X.Y.Z.md`. Update the direct download link to `https://github.com/Hero88go/melee-unlocked/releases/download/vX.Y.Z/MeleeUnlocked-X.Y.Z-macos-universal.zip`. The link works only after the matching release and asset are public.
+
+Use Git, Python 3 and an authenticated GitHub CLI on Windows with access to releases and Actions. Stop if a package is missing, a check fails or the draft targets a different commit. Never substitute a local review ZIP. Merging this PR alone does not build or publish a Mac download.
 
 1. Check out the merged `main` and confirm it matches GitHub. Use your usual Windows and Linux builds for the same revision. The version in `VERSION`, the heading in [the notes](../../release/RELEASE_NOTES_1.1.0.md), the asset filenames and `v1.1.0` must agree. Keep any optional Windows component downloads on the separate `parts-1.1.0` release.
 2. In PowerShell, validate the local packages. This step needs Python 3 and reads local files only.
 
    ```powershell
+   $v = (Get-Content -Raw VERSION).Trim()
    $packages = @(
-     '--windows', 'release/MeleeUnlocked-1.1.0-win64.zip',
-     '--linux', 'release/MeleeUnlocked-1.1.0-linux-x86_64.tar.gz'
+     '--windows', "release/MeleeUnlocked-$v-win64.zip",
+     '--linux', "release/MeleeUnlocked-$v-linux-x86_64.tar.gz"
    )
    py -3 port/mac/stage_release.py @packages
    ```
@@ -51,7 +55,7 @@ For 1.1.0, plan a **GitHub draft first**. This lets you review all three downloa
    py -3 port/mac/stage_release.py @packages --review
    ```
 
-6. Compare the printed Mac SHA-256 with the successful job summary. Check that the draft has the reviewed notes and `MeleeUnlocked-1.1.0-macos-universal.zip`. Test that exact download on a clean Mac, including first open, upgrade, private play and quit. Check [remaining launch tests](LAUNCH_TESTS.md). Publish manually only after those checks pass. Publishing can trigger the announcement workflow.
+6. Compare the printed Mac SHA-256 with the successful job summary. Check that the draft has the reviewed notes and `MeleeUnlocked-1.1.0-macos-universal.zip`. For the first release, test that exact download on a clean Mac, including first open, upgrade, private play and quit. Verify that a new profile can browse to an ISO and play without a YouGame account or desktop app. Repeat with the extension enabled and complete a private match between approved test accounts. Repeat on Mac for changes to packaging, permissions, rendering or platform features. Check [remaining launch tests](LAUNCH_TESTS.md). Publish manually only after those checks pass. Publishing can trigger the announcement workflow.
 
 ## Future releases
 

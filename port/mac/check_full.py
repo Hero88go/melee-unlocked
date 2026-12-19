@@ -1,6 +1,6 @@
 """Isolated, muted, bounded Mac checks. Never uses the caller's account environment."""
 from pathlib import Path
-import argparse, csv, hashlib, json, os, plistlib, re, resource, socket, subprocess, sys, time
+import argparse, csv, hashlib, json, os, plistlib, re, resource, socket, subprocess, sys, tempfile, time
 sys.dont_write_bytecode = True
 from build_full import ROOT, BUILD, ARCH, memory_gate, GAME_LIBRARY, SDL, SHADER_SEED, build_dir
 from compare_digest import compare, load
@@ -207,6 +207,21 @@ def seed_build():
                         str(EXE.parent.parent/'Resources/bin')],work,env,timeout=120)
 
 
+def channel_unit(command, unit, env, output):
+    # The shared test exits successfully after only seven groups if its
+    # scratch path exceeds 60 bytes. Give the fake app its own short path.
+    with tempfile.TemporaryDirectory(prefix='mu-app-', dir='/private/tmp') as folder:
+        code = checked_run([*command[:-1], folder], unit, env, output=output)
+    if code:
+        return code
+    report = (unit/output).read_text(errors='replace')
+    groups = re.search(r'^yougame_channel: ([0-9]+) groups passed$', report, re.MULTILINE)
+    if 'skipped' in report.lower() or not groups or int(groups[1]) < 13:
+        print(f'FAIL: {output} did not run the full socket suite', flush=True)
+        return 1
+    return 0
+
+
 def units():
     work, _, _ = isolation('unit')
     unit = BUILD/'unit'
@@ -246,7 +261,11 @@ def units():
         # Keep builds in the background. The real-time link check needs the
         # same scheduling priority as a game. Its clock assertions stay intact.
         prefix = [] if spec['name'] == 'port_yougame_console_latency' else low_priority
-        code = checked_run([*prefix, *spec['command']],unit,case_env,output=spec['name']+'.log',timeout=limit)
+        command = [*prefix, *spec['command']]
+        if spec['name'] == 'port_yougame_channel':
+            code = channel_unit(command, unit, case_env, spec['name']+'.log')
+        else:
+            code = checked_run(command, unit, case_env, output=spec['name']+'.log', timeout=limit)
         properties = {p['name']: p['value'] for p in spec.get('properties', [])}
         skipped = code == properties.get('SKIP_RETURN_CODE')
         results.append({'test':spec['name'],'exit':code,'skipped':skipped})
