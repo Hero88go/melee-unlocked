@@ -42,7 +42,8 @@ USHORT RtlCaptureStackBackTrace(ULONG skip, ULONG count, void** frames, ULONG* h
 // Cycles this thread has run, in TSC units like Windows (CPU time scaled by the measured TSC rate).
 BOOL QueryThreadCycleTime(HANDLE thread, ULONG64* cycles);
 
-// MSVC's CPU feature intrinsics.
+// MSVC's CPU feature intrinsics (x86 only: the Apple Silicon launcher has none).
+#if defined(__x86_64__) || defined(__i386__)
 #include <cpuid.h>
 #undef __cpuid
 inline void __cpuid(int r[4], int leaf) { __cpuid_count((unsigned)leaf, 0u, r[0], r[1], r[2], r[3]); }
@@ -57,6 +58,7 @@ inline unsigned long long linux_xgetbv(unsigned index) {
 #endif
 #endif
 #define _xgetbv linux_xgetbv
+#endif
 #ifdef __APPLE__
 inline int _putenv_s(const char* name, const char* value) {
   if (!name || !value) return EINVAL;

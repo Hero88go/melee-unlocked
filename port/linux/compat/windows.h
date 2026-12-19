@@ -18,7 +18,9 @@
 #include <cerrno>
 #include <climits>
 #include <unistd.h>
+#if defined(__x86_64__) || defined(__i386__)
 #include <x86intrin.h>
+#endif
 
 #define WINAPI
 #define CALLBACK
@@ -220,7 +222,11 @@ inline LONG InterlockedDecrement(volatile LONG* v) { return __atomic_sub_fetch(v
 inline LONG InterlockedExchange(volatile LONG* v, LONG x) { return __atomic_exchange_n(v, x, __ATOMIC_SEQ_CST); }
 inline LONG InterlockedCompareExchange(volatile LONG* v, LONG x, LONG cmp) {
   __atomic_compare_exchange_n(v, &cmp, x, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); return cmp; }
+#if defined(__x86_64__) || defined(__i386__)
 inline void YieldProcessor() { _mm_pause(); }
+#else
+inline void YieldProcessor() { __builtin_arm_yield(); }   // the Apple Silicon launcher (port/mac/launcher)
+#endif
 inline void MemoryBarrier() { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
 
 // ---- modules ----

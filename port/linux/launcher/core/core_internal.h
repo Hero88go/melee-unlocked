@@ -17,6 +17,9 @@ void open_settings(const std::string& tab = std::string());
 void set_game_disc(const std::string& iso);   // a 1.02 disc unpacked from an image becomes the game disc (saved)
 void wake();
 // mods_core.cpp
+#ifdef __APPLE__
+void append_mac_look(std::vector<std::string>& args);
+#endif
 void mods_init();
 void mods_tick();          // the UI thread: applies a game disc an install unpacked          // the windowed start: the catalog fetch and the first scan
 std::string mods_summary();

@@ -192,6 +192,37 @@ static MuSkinFighter* skin_fighter_of(const Fighter* fp)
     return NULL;
 }
 
+/* The sub-frame pose capture (pobj.c, PObjNativeFillJoint): the costume bone a skin's bone is posed
+ * from, NULL for a joint of no skin model. The skin bone takes the costume bone's values and tracks
+ * (skin_pose), so it takes the costume bone's capture boundary too: a bone the costume places by a
+ * constraint or as an effector stays out of the capture, as it does when the costume itself is drawn.
+ * While a skin draws, fp->parts is the skin's (mu_skin_draw_begin) and the costume's are saved. */
+const HSD_JObj* mu_skin_costume_joint(const HSD_JObj* joint)
+{
+    int f;
+    u32 i;
+    if (joint == NULL) {
+        return NULL;
+    }
+    for (f = 0; f < MU_SKIN_FIGHTERS; f++) {
+        const MuSkinFighter* s = &skin_fighters[f];
+        const FighterBone* costume;
+        if (s->root == NULL || s->fp == NULL) {
+            continue;
+        }
+        costume = s->drawing ? s->saved_parts : s->fp->parts;
+        if (costume == NULL) {
+            continue;
+        }
+        for (i = 0; i < s->parts_num; i++) {
+            if (s->model[i].joint == joint) {
+                return costume[i].joint;
+            }
+        }
+    }
+    return NULL;
+}
+
 static void skin_rest_of(const HSD_JObj* j, MuSkinRest* out)
 {
     out->v[0] = j->rotate.x; out->v[1] = j->rotate.y; out->v[2] = j->rotate.z;
@@ -561,6 +592,15 @@ static void skin_pose(Fighter* fp, MuSkinFighter* s, int borrow)
         v->scale.x = out.v[3]; v->scale.y = out.v[4]; v->scale.z = out.v[5];
         v->translate.x = out.v[6]; v->translate.y = out.v[7]; v->translate.z = out.v[8];
         v->flags = (v->flags & ~JOBJ_HIDDEN) | (g->flags & JOBJ_HIDDEN);
+        /* The game turns some bones to a quaternion rotation (grabs, throws, some specials): then
+         * rotate is x, y, z, w of a quaternion, not three angles, and the skin bone takes all four
+         * and the flag. Read as angles, they turned the body around for the frames that used it. */
+        if (g->flags & JOBJ_USE_QUATERNION) {
+            v->rotate = g->rotate;
+            v->flags |= JOBJ_USE_QUATERNION;
+        } else {
+            v->flags &= ~JOBJ_USE_QUATERNION;
+        }
         if (g->flags & JOBJ_USER_DEF_MTX) {
             v->flags |= JOBJ_USER_DEF_MTX;
             PSMTXCopy(g->mtx, v->mtx);

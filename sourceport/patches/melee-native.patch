@@ -226024,7 +226024,7 @@ diff --git a/src/sysdolphin/baselib/pobj.c b/src/sysdolphin/baselib/pobj.c
 index 8b16a28c8..d743b916d 100644
 --- a/src/sysdolphin/baselib/pobj.c
 +++ b/src/sysdolphin/baselib/pobj.c
-@@ -19,11 +19,437 @@
+@@ -19,11 +19,459 @@
  #include <dolphin/gx.h>
  #include <dolphin/mtx.h>
  #include <dolphin/os.h>
@@ -226145,12 +226145,16 @@ index 8b16a28c8..d743b916d 100644
 +    return (u32) (address ^ (address >> 32));
 +}
 +
++/* shim/mu_skin_visual.c: the costume bone a skin's bone is posed from, NULL for any other joint. */
++const HSD_JObj* mu_skin_costume_joint(const HSD_JObj* joint);
++
 +/* Copies one joint (local SRT, world matrix, authored tracks) into a POD record. Returns a
 + * MU_NATIVE_POSE_REJECT_* reason, NONE when the joint is inside the supported feature boundary. */
 +static u32 PObjNativeFillJoint(HSD_JObj* source, MuNativePoseJoint* target, u32 generation,
 +                               u32* track_count, u32* track_byte_count)
 +{
 +    HSD_FObj* fobj;
++    HSD_AObj* aobj = source->aobj;
 +    u32 flags = source->flags & ~0x40u;
 +
 +    /* Match the already measured translated capture's supported feature boundary. */
@@ -226158,6 +226162,24 @@ index 8b16a28c8..d743b916d 100644
 +        return MU_NATIVE_POSE_REJECT_JOINT_FLAGS;
 +    if (source->robj != NULL)
 +        return MU_NATIVE_POSE_REJECT_CONSTRAINTS;
++    {
++        /* A skin drawn over the costume (shim/mu_skin_visual.c) takes the costume bone's values and
++         * tracks but not its constraints or effector flags: a bone the game places by IK or an aim
++         * constraint has neither on the skin, so it would be captured and placed between game frames
++         * by tracks the game never plays for it (limbs jumping at high refresh rates). The costume
++         * bone's boundary is the skin bone's, as when the costume itself is drawn. */
++        const HSD_JObj* costume = mu_skin_costume_joint(source);
++        if (costume != NULL) {
++            if ((costume->flags & ~0x40u) & (0x2E00u | 0x1000u | 0x600000u | 0x3800000u))
++                return MU_NATIVE_POSE_REJECT_JOINT_FLAGS;
++            if (costume->robj != NULL)
++                return MU_NATIVE_POSE_REJECT_CONSTRAINTS;
++            /* Its tracks are the costume bone's in every pass: the main draw lends them to the skin
++             * bone, but the shadow pass poses the skin without the loan, and one joint captured twice
++             * a frame with two animations made the sampler predict past the pose and snap back. */
++            aobj = costume->aobj;
++        }
++    }
 +
 +    __builtin_memset(target, 0, sizeof(*target));
 +    target->generation = generation;
@@ -226178,22 +226200,22 @@ index 8b16a28c8..d743b916d 100644
 +    __builtin_memcpy(target->world, source->mtx, sizeof(target->world));
 +    target->first_track = *track_count;
 +
-+    if (source->aobj == NULL)
++    if (aobj == NULL)
 +        return MU_NATIVE_POSE_REJECT_NONE;
 +    /* The translated capture (render_observer.cpp) refuses an animation bound to another object
 +     * and reports no rate while the animation is stopped (AOBJ_NO_ANIM or AOBJ_NO_UPDATE): the
 +     * sampler must hold those joints, not play them. Menu panels loop an animation of this kind,
 +     * and playing it between frames drew the panels' fly-in pose once per loop. */
-+    if (source->aobj->hsd_obj != NULL)
++    if (aobj->hsd_obj != NULL)
 +        return MU_NATIVE_POSE_REJECT_BOUND_ANIMATION;
-+    target->anim_flags = source->aobj->flags;
-+    target->frame = source->aobj->curr_frame;
-+    target->rewind = source->aobj->rewind_frame;
-+    target->end = source->aobj->end_frame;
-+    if (source->aobj->flags & 0x50000000u)
++    target->anim_flags = aobj->flags;
++    target->frame = aobj->curr_frame;
++    target->rewind = aobj->rewind_frame;
++    target->end = aobj->end_frame;
++    if (aobj->flags & 0x50000000u)
 +        return MU_NATIVE_POSE_REJECT_NONE;
-+    target->rate = source->aobj->framerate;
-+    for (fobj = source->aobj->fobj; fobj != NULL; fobj = fobj->next) {
++    target->rate = aobj->framerate;
++    for (fobj = aobj->fobj; fobj != NULL; fobj = fobj->next) {
 +        MuNativePoseTrack* track;
 +        if (target->track_count >= 32 || *track_count >= MU_NATIVE_POSE_MAX_TRACKS)
 +            return MU_NATIVE_POSE_REJECT_TRACK_LIMIT;
@@ -226462,7 +226484,7 @@ index 8b16a28c8..d743b916d 100644
  static HSD_PObjInfo* default_class = NULL;
  
  static f32 (*vertex_buffer)[3] = NULL;
-@@ -88,7 +514,7 @@ void HSD_PObjAddAnim(HSD_PObj* pobj, HSD_ShapeAnim* shapeanim)
+@@ -88,7 +536,7 @@ void HSD_PObjAddAnim(HSD_PObj* pobj, HSD_ShapeAnim* shapeanim)
      if (st->aobj) {
          HSD_AObjRemove(st->aobj);
      }
@@ -226471,7 +226493,7 @@ index 8b16a28c8..d743b916d 100644
  }
  
  void HSD_PObjAddAnimAll(HSD_PObj* pobj, HSD_ShapeAnim* shapeanim)
-@@ -100,7 +526,7 @@ void HSD_PObjAddAnimAll(HSD_PObj* pobj, HSD_ShapeAnim* shapeanim)
+@@ -100,7 +548,7 @@ void HSD_PObjAddAnimAll(HSD_PObj* pobj, HSD_ShapeAnim* shapeanim)
          return;
      }
  
@@ -226480,7 +226502,7 @@ index 8b16a28c8..d743b916d 100644
      {
          HSD_PObjAddAnim(po, sa);
      }
-@@ -170,6 +596,8 @@ void HSD_PObjAnimAll(HSD_PObj* pobj)
+@@ -170,6 +618,8 @@ void HSD_PObjAnimAll(HSD_PObj* pobj)
      }
  }
  
@@ -226489,7 +226511,7 @@ index 8b16a28c8..d743b916d 100644
  static HSD_Envelope* HSD_EnvelopeAlloc(void)
  {
      HSD_Envelope* envelope = hsdAllocMemPiece(sizeof(HSD_Envelope));
-@@ -199,7 +627,7 @@ static void HSD_EnvelopeListFree(HSD_SList* list)
+@@ -199,7 +649,7 @@ static void HSD_EnvelopeListFree(HSD_SList* list)
      }
  }
  
@@ -226498,7 +226520,7 @@ index 8b16a28c8..d743b916d 100644
  {
      HSD_SList* list = NULL;
      HSD_SList** list_p = &list;
-@@ -208,21 +636,21 @@ static HSD_SList* loadEnvelopeDesc(HSD_EnvelopeDesc** edesc_p)
+@@ -208,21 +658,21 @@ static HSD_SList* loadEnvelopeDesc(HSD_EnvelopeDesc** edesc_p)
          return NULL;
      }
  
@@ -226525,7 +226547,7 @@ index 8b16a28c8..d743b916d 100644
          edesc_p++;
      }
      return list;
-@@ -260,14 +688,13 @@ static HSD_ShapeSet* loadShapeSetDesc(HSD_ShapeSetDesc* sdesc)
+@@ -260,14 +710,13 @@ static HSD_ShapeSet* loadShapeSetDesc(HSD_ShapeSetDesc* sdesc)
      shape_set->flags = sdesc->flags;
      shape_set->nb_shape = sdesc->nb_shape;
      shape_set->nb_vertex_index = sdesc->nb_vertex_index;
@@ -226545,7 +226567,7 @@ index 8b16a28c8..d743b916d 100644
          for (i = 0; i < shape_set->nb_shape; i++) {
              shape_set->blend.bp[i] = 0.0f;
          }
-@@ -280,18 +707,19 @@ static HSD_ShapeSet* loadShapeSetDesc(HSD_ShapeSetDesc* sdesc)
+@@ -280,18 +729,19 @@ static HSD_ShapeSet* loadShapeSetDesc(HSD_ShapeSetDesc* sdesc)
  
  static s32 PObjLoad(HSD_PObj* pobj, HSD_PObjDesc* desc)
  {
@@ -226570,7 +226592,7 @@ index 8b16a28c8..d743b916d 100644
          break;
  
      case POBJ_SKIN:
-@@ -313,8 +741,8 @@ HSD_PObj* HSD_PObjLoadDesc(HSD_PObjDesc* pobjdesc)
+@@ -313,8 +763,8 @@ HSD_PObj* HSD_PObjLoadDesc(HSD_PObjDesc* pobjdesc)
          HSD_PObj* pobj;
          HSD_ClassInfo* info;
  
@@ -226581,7 +226603,7 @@ index 8b16a28c8..d743b916d 100644
          {
              pobj = HSD_PObjAlloc();
          } else {
-@@ -359,7 +787,7 @@ void HSD_PObjSetDefaultClass(HSD_PObjInfo* info)
+@@ -359,7 +809,7 @@ void HSD_PObjSetDefaultClass(HSD_PObjInfo* info)
  
  HSD_PObj* HSD_PObjAlloc(void)
  {
@@ -226590,7 +226612,7 @@ index 8b16a28c8..d743b916d 100644
      HSD_ASSERT(703, pobj);
      return pobj;
  }
-@@ -371,19 +799,19 @@ void HSD_PObjFree(HSD_PObj* pobj)
+@@ -371,19 +821,19 @@ void HSD_PObjFree(HSD_PObj* pobj)
      }
  }
  
@@ -226615,7 +226637,7 @@ index 8b16a28c8..d743b916d 100644
              HSD_ASSERT(736, env->jobj);
              HSD_JObjRefThis(env->jobj);
              env = env->next;
-@@ -400,14 +828,15 @@ void HSD_PObjResolveRefs(HSD_PObj* pobj, HSD_PObjDesc* pdesc)
+@@ -400,14 +850,15 @@ void HSD_PObjResolveRefs(HSD_PObj* pobj, HSD_PObjDesc* pdesc)
  
      switch (pobj_type(pobj)) {
      case POBJ_ENVELOPE:
@@ -226634,7 +226656,7 @@ index 8b16a28c8..d743b916d 100644
              HSD_ASSERT(0x2FB, pobj->u.jobj);
              HSD_JObjRefThis(pobj->u.jobj);
          }
-@@ -421,7 +850,7 @@ void HSD_PObjResolveRefs(HSD_PObj* pobj, HSD_PObjDesc* pdesc)
+@@ -421,7 +872,7 @@ void HSD_PObjResolveRefs(HSD_PObj* pobj, HSD_PObjDesc* pdesc)
  void HSD_PObjResolveRefsAll(HSD_PObj* pobj, HSD_PObjDesc* pdesc)
  {
      for (; pobj != NULL && pdesc != NULL;
@@ -226643,7 +226665,7 @@ index 8b16a28c8..d743b916d 100644
      {
          HSD_PObjResolveRefs(pobj, pdesc);
      }
-@@ -441,7 +870,7 @@ static void setupArrayDesc(HSD_VtxDescList* desc_list)
+@@ -441,7 +892,7 @@ static void setupArrayDesc(HSD_VtxDescList* desc_list)
      if (prev_vtxdesclist_array != desc_list) {
          for (desc = desc_list; desc->attr != GX_VA_NULL; desc++) {
              if (desc->attr_type != GX_DIRECT) {
@@ -226652,7 +226674,7 @@ index 8b16a28c8..d743b916d 100644
              }
          }
          prev_vtxdesclist_array = desc_list;
-@@ -488,7 +917,7 @@ static void setupShapeAnimArrayDesc(HSD_VtxDescList* desc_list)
+@@ -488,7 +939,7 @@ static void setupShapeAnimArrayDesc(HSD_VtxDescList* desc_list)
              case GX_VA_NBT:
                  break;
              default:
@@ -226661,7 +226683,7 @@ index 8b16a28c8..d743b916d 100644
              }
          }
      }
-@@ -530,6 +959,20 @@ static void setupShapeAnimVtxDesc(HSD_PObj* pobj)
+@@ -530,6 +981,20 @@ static void setupShapeAnimVtxDesc(HSD_PObj* pobj)
      prev_vtxdesc = NULL;
  }
  
@@ -226682,7 +226704,7 @@ index 8b16a28c8..d743b916d 100644
  static inline void decode_u8_xyz(void* src_base, f32 dst[3], int scale)
  {
      u8* src = src_base;
-@@ -548,24 +991,24 @@ static inline void decode_s8_xyz(void* src_base, f32 dst[3], int scale)
+@@ -548,24 +1013,24 @@ static inline void decode_s8_xyz(void* src_base, f32 dst[3], int scale)
  
  static inline void decode_u16_xyz(void* src_base, f32 dst[3], int scale)
  {
@@ -226716,7 +226738,7 @@ index 8b16a28c8..d743b916d 100644
      int idx;
      void* src_base;
  
-@@ -577,11 +1020,11 @@ static void get_shape_vertex_xyz(HSD_ShapeSet* shape_set, int shape_id,
+@@ -577,11 +1042,11 @@ static void get_shape_vertex_xyz(HSD_ShapeSet* shape_set, int shape_id,
      }
  
      HSD_ASSERT(1102, shape_set->vertex_desc->comp_cnt == GX_POS_XYZ);
@@ -226730,7 +226752,7 @@ index 8b16a28c8..d743b916d 100644
      } else {
          int decimal_point = 1 << shape_set->vertex_desc->frac;
          switch (shape_set->vertex_desc->comp_type) {
-@@ -610,7 +1053,7 @@ static void get_shape_vertex_xyz(HSD_ShapeSet* shape_set, int shape_id,
+@@ -610,7 +1075,7 @@ static void get_shape_vertex_xyz(HSD_ShapeSet* shape_set, int shape_id,
  static void get_shape_normal_xyz(HSD_ShapeSet* shape_set, int shape_id,
                                   int arrayidx, float dst[3])
  {
@@ -226739,7 +226761,7 @@ index 8b16a28c8..d743b916d 100644
      int idx;
      void* src_base;
  
-@@ -622,11 +1065,11 @@ static void get_shape_normal_xyz(HSD_ShapeSet* shape_set, int shape_id,
+@@ -622,11 +1087,11 @@ static void get_shape_normal_xyz(HSD_ShapeSet* shape_set, int shape_id,
      }
  
      HSD_ASSERT(1165, shape_set->normal_desc->comp_cnt == GX_NRM_XYZ);
@@ -226753,7 +226775,7 @@ index 8b16a28c8..d743b916d 100644
      } else {
          int decimal_point = 1 << shape_set->normal_desc->frac;
          switch (shape_set->normal_desc->comp_type) {
-@@ -652,7 +1095,7 @@ static void get_shape_normal_xyz(HSD_ShapeSet* shape_set, int shape_id,
+@@ -652,7 +1117,7 @@ static void get_shape_normal_xyz(HSD_ShapeSet* shape_set, int shape_id,
  static void get_shape_nbt_xyz(HSD_ShapeSet* shape_set, int shape_id,
                                int arrayidx, float* dst)
  {
@@ -226762,7 +226784,7 @@ index 8b16a28c8..d743b916d 100644
      int i, idx;
      void* src_base;
  
-@@ -667,11 +1110,11 @@ static void get_shape_nbt_xyz(HSD_ShapeSet* shape_set, int shape_id,
+@@ -667,11 +1132,11 @@ static void get_shape_nbt_xyz(HSD_ShapeSet* shape_set, int shape_id,
  
      HSD_ASSERT(1230, shape_set->normal_desc->comp_cnt == GX_NRM_XYZ);
  
@@ -226776,7 +226798,7 @@ index 8b16a28c8..d743b916d 100644
      } else {
          int decimal_point = 1 << shape_set->normal_desc->frac;
          switch (shape_set->normal_desc->comp_type) {
-@@ -687,12 +1130,12 @@ static void get_shape_nbt_xyz(HSD_ShapeSet* shape_set, int shape_id,
+@@ -687,12 +1152,12 @@ static void get_shape_nbt_xyz(HSD_ShapeSet* shape_set, int shape_id,
              break;
          case GX_U16:
              for (i = 0; i < 9; i++) {
@@ -226791,7 +226813,7 @@ index 8b16a28c8..d743b916d 100644
              }
              break;
          default:
-@@ -1234,8 +1677,56 @@ static void PObjDispShapeAnim(HSD_PObj* pobj, u32 rendermode)
+@@ -1234,8 +1699,56 @@ static void PObjDispShapeAnim(HSD_PObj* pobj, u32 rendermode)
      drawShapeAnim(pobj);
  }
  
@@ -226849,7 +226871,7 @@ index 8b16a28c8..d743b916d 100644
      switch (pobj->flags & (POBJ_CULLFRONT | POBJ_CULLBACK)) {
      case 0x0:
          HSD_StateSetCullMode(GX_CULL_NONE);
-@@ -1250,12 +1741,47 @@ void HSD_PObjDisp(HSD_PObj* pobj, Mtx vmtx, Mtx pmtx, u32 rendermode)
+@@ -1250,12 +1763,47 @@ void HSD_PObjDisp(HSD_PObj* pobj, Mtx vmtx, Mtx pmtx, u32 rendermode)
          return;
      }
  
@@ -226897,7 +226919,7 @@ index 8b16a28c8..d743b916d 100644
  }
  
  static void PObjRelease(HSD_Class* o)
-@@ -1305,3 +1831,26 @@ static void PObjInfoInit(void)
+@@ -1305,3 +1853,26 @@ static void PObjInfoInit(void)
      HSD_POBJ_INFO(&hsdPObj)->setup_mtx = PObjSetupMtx;
      HSD_POBJ_INFO(&hsdPObj)->load = PObjLoad;
  }

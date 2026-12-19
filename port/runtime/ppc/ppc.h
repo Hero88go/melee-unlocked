@@ -7,11 +7,21 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#if defined(__aarch64__) && !defined(_MSC_VER)
+// The Apple Silicon launcher (port/mac/launcher) compiles host headers for arm64; the game itself is x86_64.
+#ifndef MU_ARM64_RDTSC_DEFINED
+#define MU_ARM64_RDTSC_DEFINED
+inline uint64_t __rdtsc() { uint64_t v; __asm__ volatile("mrs %0, cntvct_el0" : "=r"(v)); return v; }
+#endif
+#else
 #include <immintrin.h>
+#endif
 #ifdef _MSC_VER
 #include <intrin.h>
 #else
+#if !defined(__aarch64__)
 #include <x86intrin.h>
+#endif
 #ifndef MU_BYTESWAP_DEFINED
 #define MU_BYTESWAP_DEFINED
 inline uint16_t _byteswap_ushort(uint16_t v) { return __builtin_bswap16(v); }

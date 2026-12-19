@@ -41,6 +41,11 @@ class MacElfImportsTest(unittest.TestCase):
         for name in ['malloc', 'free', 'strcat', 'strchr', 'fwrite', 'memchr']:
             self.assertIn(name, table)
 
+    def test_095_stage_builder_and_memory_imports(self):
+        required = {"closedir", "fread", "getpagesize", "localtime_r", "mincore", "mkdir",
+                    "opendir", "readdir", "remove", "rename", "sincosf", "sscanf", "time"}
+        self.assertEqual(required - elf_imports.loader_table(), set())
+
     def test_strong_imports_skip_weak_and_defined(self):
         data = tiny_elf([('free', 1, False), ('__cxa_finalize', 2, False), ('game_entry', 1, True)])
         self.assertEqual(elf_imports.strong_imports(data), {'free'})

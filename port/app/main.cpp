@@ -1681,12 +1681,59 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 #endif
 #ifdef __APPLE__
 #include "../mac/full_launch.h"
+#include <future>
+#include <pthread.h>
+#include <CoreFoundation/CoreFoundation.h>
+std::promise<std::packaged_task<void()>> mac_render_task;
+struct SimulationArgs {int count; char **args;};
+static void *simulate(void *ptr) {
+  auto &a=*static_cast<SimulationArgs*>(ptr);
+  int code=guarded_main(a.count,a.args);
+  host::end_process(code);
+}
 int main(int argc, char** argv) {
+  // Export is a four-argument command. Handle it before the Mac wrapper adds
+  // window/profile flags and changes the working directory.
+  if (argc == 4 && std::strcmp(argv[1], "--mux-video") == 0) return guarded_main(argc, argv);
   auto args = mac_host::full_launch_arguments(argc, argv);
+  for(size_t i=1;i+1<args.size();++i) if(args[i]=="--settings-path") {
+    auto original=std::filesystem::path(args[i+1]);
+    auto previous=original.parent_path()/"port-settings-high-refresh.ini";
+    if(std::filesystem::is_regular_file(previous)) original=previous;
+    auto profile=original.parent_path()/"port-settings-optimized.ini";
+    if(!std::filesystem::exists(profile)){
+      std::ifstream src(original);
+      std::ofstream out(profile);
+      if(!out) return 3;
+      std::string line;
+      while(std::getline(src,line)){
+        auto key=line.substr(0,line.find(' '));
+        if(key!="scale" && key!="ssaa" && key!="vsync" && key!="vsyncchoice" && key!="fps" &&
+           key!="showfps" && key!="showfps_yougame2") out<<line<<std::endl;
+      }
+      out<<"scale 2"<<std::endl<<"ssaa 1"<<std::endl<<"vsync 0"<<std::endl<<"vsyncchoice 1"<<std::endl
+         <<"fps -1"<<std::endl<<"showfps 1"<<std::endl<<"showfps_yougame2 1"<<std::endl;
+    }
+    args[i+1]=profile.string();
+    break;
+  }
   std::vector<char*> pointers;
   for (auto& arg : args) pointers.push_back(arg.data());
   pointers.push_back(nullptr);
-  return guarded_main((int)args.size(), pointers.data());
+  for(auto &arg:args) if(arg=="--headless" || arg=="--help" || arg=="--settings-window" || arg=="--output-directory") return guarded_main((int)args.size(), pointers.data());
+  auto render = mac_render_task.get_future();
+  SimulationArgs sim{(int)args.size(),pointers.data()};
+  pthread_t t;
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setstacksize(&attr,16*1024*1024);
+  int error=pthread_create(&t,&attr,simulate,&sim);
+  pthread_attr_destroy(&attr);
+  if(error) return 3;
+  while (render.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready)
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode,0.001,true);
+  render.get()();
+  for(;;) {CFRunLoopRunInMode(kCFRunLoopDefaultMode,0.01,true);std::this_thread::sleep_for(std::chrono::milliseconds(1));}
 }
 #else
 int main(int argc, char** argv) { return guarded_main(argc, argv); }
@@ -3002,7 +3049,7 @@ static int melee_main(int argc, char** argv) {
   // Decide before hiding a regular fullscreen launch; the panel still needs permission to show.
   if (yougame::embedded()) gfx.fullscreen = false;
   // Accept --threaded-renderer from the desktop launch spec. AppKit requires the main thread.
-  threaded = false;
+  threaded = !headless && render_dump_dir.empty();
   if (automated || scripted) {
     gfx.slippi_spectator = false;
     gx::RenderOptions::live_slippi_spectator() = false;

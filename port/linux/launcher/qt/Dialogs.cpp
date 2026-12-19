@@ -100,7 +100,7 @@ void prompts(QWidget* parent) {
     // The Windows launcher's words. Nothing installs without a Yes.
     QMessageBox box(QMessageBox::Question, L10(QStringLiteral("Update available")),
                     L10a(QStringLiteral("Melee Unlocked %1 is available (you have %2)."))
-                        .arg(QString::fromStdString(core::updates::latest_version()), QString::fromUtf8(core::version())),
+                        .arg(QString::fromStdString(core::updates::latest_version()), QString::fromStdString(core::updates::current_version())),
                     QMessageBox::Yes | QMessageBox::No, parent);
     box.setInformativeText(QStringLiteral("Update now? The game folder is updated in place; settings, saves and replays are kept.\n\n"
                                           "No keeps this version; the Update button stays on the Play page."));

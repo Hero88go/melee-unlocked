@@ -56,6 +56,7 @@ Answer read_hello(const json& answer, bool* pending) {
 #else
 #include <spawn.h>
 #include <sys/socket.h>
+#include <fcntl.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -170,7 +171,12 @@ bool running(bool staging) {
   channel::Candidate c;
   if (!find(staging, &c, nullptr)) return false;
   // Only whether the app listens there: connect and close at once (the app sees a client that left).
+#ifdef __APPLE__
+  const int fd = socket(AF_UNIX, SOCK_STREAM, 0);   // macOS has no SOCK_CLOEXEC
+  if (fd >= 0) fcntl(fd, F_SETFD, FD_CLOEXEC);
+#else
   const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+#endif
   if (fd < 0) return false;
   sockaddr_un address{};
   address.sun_family = AF_UNIX;

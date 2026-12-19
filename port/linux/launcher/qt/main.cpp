@@ -16,6 +16,9 @@
 #include <QLocalSocket>
 #include <QTimer>
 
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -56,6 +59,18 @@ QByteArray link_arg(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef __APPLE__
+  // Run after dylib initializers but before opening a window, reading settings or checking for updates.
+  if (argc == 3 && std::strcmp(argv[1], "--check-mac-package") == 0) {
+    if (std::strcmp(argv[2], "native") == 0) return 0;
+    for (uint32_t i = 0; i < _dyld_image_count(); ++i) {
+      const char* path = _dyld_get_image_name(i);
+      if (path && std::strstr(path, "/Contents/Frameworks/libSDL3.dylib")) return 0;
+    }
+    std::fprintf(stderr, "sdl2-compat did not load the bundled SDL3 library\n");
+    return 1;
+  }
+#endif
   // --update, --play: before QApplication, so they never need a display.
   if (const auto code = core::run_cli(argc, argv)) return *code;
 

@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse, concurrent.futures, hashlib, json, os, shlex, shutil, subprocess, sys, time
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build-mac-full'
+RANKED_BRANCH = True  # Match port/CMakeLists.txt and the native game.
 DEFAULT_GAME_LIBRARY = ROOT / 'build-mac-input' / 'melee_game.so'
 GAME_LIBRARY = Path(os.environ.get('MELEE_GAME_LIBRARY', str(DEFAULT_GAME_LIBRARY))).resolve()
 SDL = ROOT.parent / 'deps/sdl2'
@@ -79,6 +80,12 @@ def main():
                      'add them to its table, or the game stops at start on every Mac')
     generate(['python3', 'tools/generate_fobj_host.py'], BUILD/'gen/FObjHost.cpp')
     generate(['python3', 'tools/native_recording_codes.py'], BUILD/'gen/native_recording_codes.h')
+    # Mirror the full Linux host's generated chat filter.
+    words = Path('port/runtime/hle/chat_hidden_words.txt').read_text()
+    header = BUILD/'gen/chat_hidden_words.h'
+    content = '#pragma once\nnamespace chat {\ninline constexpr const char* kHiddenWords = R"WORDS(' + words + ')WORDS";\n}\n'
+    if not header.exists() or header.read_text() != content:
+        header.write_text(content)
     sources = []
     for directory in ['ppc', 'hle', 'host', 'gx']:
         sources += sorted(Path('port/runtime', directory).glob('*.cpp'))
@@ -91,7 +98,8 @@ def main():
         'port/linux/compat/winhttp_ws.cpp', 'port/linux/xinput_sdl.cpp', 'port/linux/hid_linux.cpp', 'port/linux/renderer_gl.cpp',
         'port/linux/renderer_presenter.cpp', 'port/mac/mac_gl.mm', 'port/mac/elf_loader.cpp', str(BUILD.relative_to(ROOT)/'gen/FObjHost.cpp'),
         'port/app/main.cpp', 'port/app/source_host.cpp', 'port/app/source_guest_boundary.cpp', 'port/app/source_p2p.cpp']]
-    sources += sorted(Path('port/linux/full').glob('*.cpp'))
+    sources += sorted(p for p in Path('port/linux/full').glob('*.cpp') if p.name != 'video_export_ffmpeg.cpp')
+    sources.append(Path('port/mac/video_export_mac.cpp'))
     sources += [Path('port/mac/embed_mac.mm')]
     sources += sorted(Path('port/third_party/enet').glob('*.c'))
     sources += sorted(Path('port/third_party/monocypher').glob('*.c'))
@@ -145,6 +153,8 @@ def main():
         # Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
         if args.squad_strike and source.suffix == '.mm':
             opts += ['-DMU_SQUAD=1']  # AppKit units also see guarded host header layouts.
+        if RANKED_BRANCH and str(source).startswith(('port/runtime/', 'port/app/', 'port/linux/', 'port/mac/')):
+            opts += ['-DYOUGAME_RANKED_BRANCH=1']
         if args.agent_test_hook and (str(source).startswith(('port/runtime/', 'port/app/',
                                                             'port/linux/', 'port/mac/')) or
                                     source == Path('port/third_party/slippilib/SlippiGame.cpp')):
