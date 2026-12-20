@@ -2,15 +2,21 @@
 
 [PR #176](https://github.com/Hero88go/melee-unlocked/pull/176) carries the Windows handoff and one native Swift launcher. The Mac bundle excludes the former Qt launcher and alternate layouts. See the PR for the latest build results and [release instructions](RELEASE.md) for the hosted job. The evidence below the historical heading covers an older version.
 
-**Hold public distribution.** No usable Developer ID Application identity was available for this review. Direct download still requires Developer ID signing, notarization, stapling and fresh-machine verification. Configure the protected build inputs and signing environment before dispatching from Windows. A local review archive cannot be used in place of the release download.
+**Code review can proceed.** The local ZIP from `d09a0b2e329a2a4ff0d97287c0efdcef1a598a6c` is signed with Developer ID Application through Xcode cloud signing. Apple notarization, stapling, Gatekeeper and distribution checks passed after extraction. All seven binaries passed both slice checks. The only file added to the submitted app was the notarization ticket. The local ZIP SHA-256 is `3dffbb59cfb0e16ebdcb6783e1b386826daa19b6ea140b25e09aae4e334ddee4`. A hosted rebuild will have a different checksum.
 
-- Offline launch needs only a valid NTSC 1.02 disc image. Browser approval needs a YouGame account. Local fixtures exercise missing-app, approval and session restoration paths. Real users, live approval, installed-app integration, private online play and a physical Intel Mac remain unverified.
-- The first unlocked 4× run with work sharing matched 7,200 frames. Two in-match display intervals exceeded 33 ms, down from 19 in the preceding isolated run. The maximum fell from 63.835 ms to 37.341 ms. These are individual hidden-window measurements, and smooth presentation remains open.
-- The earlier 1.0.98 and 1.1 local candidates passed a manual ZIP replacement rehearsal on both CPU targets. Signed automatic updates still need an end-to-end test.
+## Current validation
+
+- Offline play requires a valid NTSC 1.02 ISO. Two dedicated test accounts used browser code approval without the desktop companion. YouGame refused native friend request and acceptance with HTTP 403. Completing these actions on the YouGame website worked. The launcher offers the intended profile when this happens. Private messages in Japanese and Arabic survived reconnection.
+- Each account hosted a private production party, match and rematch. The sender waited for delivery confirmation and the guest checked the Join card before joining. Party chat, return and departure passed in both directions. Guest removal can take over a minute. The two clients used one Mac with an Apple silicon host and a Rosetta guest, then reversed roles. They used production YouGame services and direct LAN gameplay. The four games matched across 4,601 replay frames with 9,220 checksum comparisons, 15 network stalls across the peers and zero desyncs.
+- At 4× with unlocked rendering, the signed submission matched all 7,200 reference frames across 76 fields. No presentation interval exceeded 33 ms in that run. The longest interval during gameplay was 29.991 ms. Earlier runs had intermittent stalls. Hidden tests cannot establish how a physical display feels under load.
+
+## Before publication
+
+Check an actual download on clean hardware, physical Intel, Mac-to-Windows play on separate networks, the YouGame release listing, and the signed update, restart and rollback path. For future releases from Windows, configure the protected build inputs and separate signing credentials in the [hosted release instructions](RELEASE.md). Local Xcode access alone does not configure GitHub Actions. The PR does not publish the ZIP.
 
 # Historical results for 1.0.98
 
-**Hold public release.** Two real YouGame accounts have not been created or tested. This Mac has zero valid Developer ID Application identities. The local ZIP is ad hoc signed. Signing, notarization and an accepted update still require the owner’s Apple setup. No release, push, relay deployment or public matchmaking took place.
+The older 1.0.98 ZIP was ad hoc signed. At that time the live accounts and cloud signing access were unavailable. No release, push, relay deployment or public matchmaking took place.
 
 ## Results on this Mac
 
@@ -43,13 +49,13 @@ The original air dodge hitch did not reproduce in the paced baseline. The observ
 
 The 3x and 4x runs previously recorded 31 and 38 slow samples. All four new 3x stalls and 17 of the 18 at 4x were before the match, mostly waiting on the render queue. The 4x in-match spike was 39.584 ms at frame 120 with 38.853 ms in graphics decoding. Host load varied and the tests used hidden windows.
 
-## Release blockers and open checks
+## Historical 1.0.98 open checks
 
 1. Live account creation requires owner-controlled sign-in and verification. Live friends, party handoff to gameplay, return, reconnect, rematches and Mac against Windows are still untested.
 2. Apple certificate access, the local signing identity, notarization and clean-user installation remain open. A signed update, restart, rollback and uninstall need release testing. Older side-by-side version installation remains unavailable.
 3. Qt rendered six pages at three scales per slice offscreen. Both native styles produced seven captures per slice. Hidden native controls can draw incompletely. The offscreen Qt backend excludes native embedded chat. Interactive controls, translated layouts, hardware, sleep and wake, extended play, physical Intel and the Windows replay drift comparison remain open.
 
-## Local artifacts
+## Historical 1.0.98 artifacts
 
 Work is on `port/mac-launch`. Merge commits `09f30ef9` and `29fe2930` include the launcher work and main at `e1adc391`. Application source ends at `a0ebccdc` and the test additions at `c24b9bd5`. The incremental bundle requires the shared history through `c2c3ab14` and `e1adc391`.
 
