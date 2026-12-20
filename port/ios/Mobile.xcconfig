@@ -1,0 +1,34 @@
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+TARGETED_DEVICE_FAMILY = 1
+SUPPORTS_MACCATALYST = NO
+IPHONEOS_DEPLOYMENT_TARGET = 16.0
+PRODUCT_NAME = MeleeUnlocked
+PRODUCT_BUNDLE_IDENTIFIER = org.meleeunlocked.mobile
+MARKETING_VERSION = 1.0.98
+CURRENT_PROJECT_VERSION = 7
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_KEY_CFBundleDisplayName = MU for iPhone
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+INFOPLIST_KEY_UIUserInterfaceStyle = Dark
+INFOPLIST_FILE = Info.plist
+INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.games
+CODE_SIGN_STYLE = Automatic
+CLANG_CXX_LANGUAGE_STANDARD = c++17
+CLANG_ENABLE_MODULES = YES
+GCC_PREPROCESSOR_DEFINITIONS = $(inherited) MU_IOS=1
+SWIFT_OBJC_BRIDGING_HEADER = App/MobileHost.h
+SWIFT_VERSION = 5.0
+ARCHS = arm64
+OTHER_CPLUSPLUSFLAGS = $(inherited) -ffp-contract=off -DMELEE_NO_SLIPPI -DMU_SQUAD=1 -DMELEE_DOUBLES=1 -DYOUGAME_RANKED_BRANCH=1 -DMELEE_LINUX_GRAPHICS -O2
+HEADER_SEARCH_PATHS = $(inherited) "$(SRCROOT)/Engine" "$(SRCROOT)/../../build-ios/native" "$(SRCROOT)/../linux" "$(SRCROOT)/../../native" "$(SRCROOT)/../third_party" "$(SRCROOT)/../runtime/abi" "$(SRCROOT)/../runtime/host" "$(SRCROOT)/../runtime/hle" "$(SRCROOT)/../runtime/ppc" "$(SRCROOT)/../runtime/gx"
+OTHER_LDFLAGS[sdk=iphoneos*] = $(inherited) -framework Network "$(SRCROOT)/../../build-ios/native/game-ios.o"
+OTHER_LDFLAGS[sdk=iphonesimulator*] = $(inherited) -framework Network "$(SRCROOT)/../../build-ios/native/game-simulator.o"
+CLANG_ENABLE_OBJC_ARC = YES
+ENABLE_DEBUG_DYLIB = NO
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+GCC_PREPROCESSOR_DEFINITIONS[sdk=iphonesimulator*][config=Debug] = $(inherited) MU_IOS=1 MU_SIM_TESTS=1
+
+DEAD_CODE_STRIPPING = YES

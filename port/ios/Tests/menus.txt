@@ -1,0 +1,29 @@
+# Direct, port 1. Pick a fighter, confirm and move to a stage.
+190 sy=127
+203
+220 A
+230
+280 START
+290
+480 sy=100
+520
+540 A
+550
+# Exercise movement, attacks and jumping during the match.
+865 sx=80
+895 X
+903
+920 sx=-80
+953 A
+960
+985 sy=-100
+997
+1010 B
+1020
+1070 sx=110
+1090 X
+1100
+1120 A
+1127
+1160 sx=-110
+1185

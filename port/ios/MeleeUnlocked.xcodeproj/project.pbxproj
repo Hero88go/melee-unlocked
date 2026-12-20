@@ -1,0 +1,393 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 71;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		100000000000000000000017 /* ../runtime/host/disc_fst_paths.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000009 /* ../runtime/host/disc_fst_paths.cpp */; };
+		100000000000000000000020 /* ../runtime/gx/gx_texture.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000019 /* ../runtime/gx/gx_texture.cpp */; };
+		300000000000000000000001 /* ../linux/host_services.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000000 /* ../linux/host_services.cpp */; };
+		300000000000000000000003 /* ../linux/input_script.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000002 /* ../linux/input_script.cpp */; };
+		300000000000000000000005 /* ../linux/gx_host_compat.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000004 /* ../linux/gx_host_compat.cpp */; };
+		300000000000000000000007 /* ../mac/linux_abi_arm64.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000006 /* ../mac/linux_abi_arm64.cpp */; };
+		300000000000000000000009 /* ../runtime/hle/ax_ucode.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000008 /* ../runtime/hle/ax_ucode.cpp */; };
+		300000000000000000000011 /* Engine/static_game.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000010 /* Engine/static_game.cpp */; };
+		300000000000000000000013 /* ../runtime/gx/gx_core.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000012 /* ../runtime/gx/gx_core.cpp */; };
+		300000000000000000000015 /* ../runtime/gx/gx_shader.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000014 /* ../runtime/gx/gx_shader.cpp */; };
+		300000000000000000000017 /* ../runtime/gx/native_draw_audit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000016 /* ../runtime/gx/native_draw_audit.cpp */; };
+		300000000000000000000019 /* ../runtime/gx/native_pose_bridge.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000018 /* ../runtime/gx/native_pose_bridge.cpp */; };
+		300000000000000000000021 /* ../runtime/gx/rtx_semantics.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000020 /* ../runtime/gx/rtx_semantics.cpp */; };
+		400000000000000000000001 /* Engine/Recording.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000000 /* Engine/Recording.cpp */; };
+		400000000000000000000003 /* ../runtime/hle/native_replay_stream.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000002 /* ../runtime/hle/native_replay_stream.cpp */; };
+		400000000000000000000005 /* ../third_party/slippilib/SlippiGame.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000004 /* ../third_party/slippilib/SlippiGame.cpp */; };
+		500000000000000000000001 /* Engine/Rollback.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 500000000000000000000000 /* Engine/Rollback.cpp */; };
+		600000000000000000000001 /* ../runtime/hle/native_savestate.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 600000000000000000000000 /* ../runtime/hle/native_savestate.cpp */; };
+		700000000000000000000001 /* ../runtime/hle/slippi_mm_service.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 700000000000000000000000 /* ../runtime/hle/slippi_mm_service.cpp */; };
+		710000000000000000000001 /* ../runtime/hle/slippi_net.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 710000000000000000000000 /* ../runtime/hle/slippi_net.cpp */; settings = {COMPILER_FLAGS = "-DMELEE_LINUX -DMELEE_SOURCE_PORT -include ../linux/compat/windows.h -I../linux/compat -I../app -I../runtime/mu_net -I../third_party/enet/include -I../third_party/imgui -I../third_party/monocypher"; }; };
+		720000000000000000000091 /* Engine/PrivateMatch.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 720000000000000000000090 /* Engine/PrivateMatch.cpp */; settings = {COMPILER_FLAGS = "-DMELEE_LINUX -DMELEE_SOURCE_PORT -include ../linux/compat/windows.h -I../linux/compat -I../app -I../runtime/mu_net -I../third_party/enet/include -I../third_party/imgui -I../third_party/monocypher"; }; };
+		720000000000000000000081 /* ../third_party/enet/yg_enet_socket.c in Sources */ = {isa = PBXBuildFile; fileRef = 720000000000000000000080 /* ../third_party/enet/yg_enet_socket.c */; settings = {COMPILER_FLAGS = "-I../third_party/enet/include -DHAS_FCNTL=1 -DHAS_POLL=1 -DHAS_INET_PTON=1 -DHAS_INET_NTOP=1 -DHAS_SOCKLEN_T=1"; }; };
+		720000000000000000000071 /* ../third_party/enet/unix.c in Sources */ = {isa = PBXBuildFile; fileRef = 720000000000000000000070 /* ../third_party/enet/unix.c */; settings = {COMPILER_FLAGS = "-I../third_party/enet/include -DHAS_FCNTL=1 -DHAS_POLL=1 -DHAS_INET_PTON=1 -DHAS_INET_NTOP=1 -DHAS_SOCKLEN_T=1"; }; };
+		720000000000000000000061 /* ../third_party/enet/protocol.c in Sources */ = {isa = PBXBuildFile; fileRef = 720000000000000000000060 /* ../third_party/enet/protocol.c */; settings = {COMPILER_FLAGS = "-I../third_party/enet/include -DHAS_FCNTL=1 -DHAS_POLL=1 -DHAS_INET_PTON=1 -DHAS_INET_NTOP=1 -DHAS_SOCKLEN_T=1"; }; };
+		720000000000000000000051 /* ../third_party/enet/peer.c in Sources */ = {isa = PBXBuildFile; fileRef = 720000000000000000000050 /* ../third_party/enet/peer.c */; settings = {COMPILER_FLAGS = "-I../third_party/enet/include -DHAS_FCNTL=1 -DHAS_POLL=1 -DHAS_INET_PTON=1 -DHAS_INET_NTOP=1 -DHAS_SOCKLEN_T=1"; }; };
+		720000000000000000000041 /* ../third_party/enet/packet.c in Sources */ = {isa = PBXBuildFile; fileRef = 720000000000000000000040 /* ../third_party/enet/packet.c */; settings = {COMPILER_FLAGS = "-I../third_party/enet/include -DHAS_FCNTL=1 -DHAS_POLL=1 -DHAS_INET_PTON=1 -DHAS_INET_NTOP=1 -DHAS_SOCKLEN_T=1"; }; };
+		720000000000000000000031 /* ../third_party/enet/list.c in Sources */ = {isa = PBXBuildFile; fileRef = 720000000000000000000030 /* ../third_party/enet/list.c */; settings = {COMPILER_FLAGS = "-I../third_party/enet/include -DHAS_FCNTL=1 -DHAS_POLL=1 -DHAS_INET_PTON=1 -DHAS_INET_NTOP=1 -DHAS_SOCKLEN_T=1"; }; };
+		720000000000000000000021 /* ../third_party/enet/host.c in Sources */ = {isa = PBXBuildFile; fileRef = 720000000000000000000020 /* ../third_party/enet/host.c */; settings = {COMPILER_FLAGS = "-I../third_party/enet/include -DHAS_FCNTL=1 -DHAS_POLL=1 -DHAS_INET_PTON=1 -DHAS_INET_NTOP=1 -DHAS_SOCKLEN_T=1"; }; };
+		720000000000000000000011 /* ../third_party/enet/compress.c in Sources */ = {isa = PBXBuildFile; fileRef = 720000000000000000000010 /* ../third_party/enet/compress.c */; settings = {COMPILER_FLAGS = "-I../third_party/enet/include -DHAS_FCNTL=1 -DHAS_POLL=1 -DHAS_INET_PTON=1 -DHAS_INET_NTOP=1 -DHAS_SOCKLEN_T=1"; }; };
+		720000000000000000000001 /* ../third_party/enet/callbacks.c in Sources */ = {isa = PBXBuildFile; fileRef = 720000000000000000000000 /* ../third_party/enet/callbacks.c */; settings = {COMPILER_FLAGS = "-I../third_party/enet/include -DHAS_FCNTL=1 -DHAS_POLL=1 -DHAS_INET_PTON=1 -DHAS_INET_NTOP=1 -DHAS_SOCKLEN_T=1"; }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		200000000000000000000008 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 100000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 100000000000000000000005;
+			remoteInfo = MeleeUnlocked;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		100000000000000000000009 /* ../runtime/host/disc_fst_paths.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../runtime/host/disc_fst_paths.cpp; sourceTree = "<group>"; };
+		100000000000000000000010 /* MeleeUnlocked.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MeleeUnlocked.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		100000000000000000000018 /* Mobile.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Mobile.xcconfig; sourceTree = SOURCE_ROOT; };
+		100000000000000000000019 /* ../runtime/gx/gx_texture.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../runtime/gx/gx_texture.cpp; sourceTree = "<group>"; };
+		200000000000000000000003 /* MUUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MUUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		300000000000000000000000 /* ../linux/host_services.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../linux/host_services.cpp; sourceTree = "<group>"; };
+		300000000000000000000002 /* ../linux/input_script.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../linux/input_script.cpp; sourceTree = "<group>"; };
+		300000000000000000000004 /* ../linux/gx_host_compat.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../linux/gx_host_compat.cpp; sourceTree = "<group>"; };
+		300000000000000000000006 /* ../mac/linux_abi_arm64.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../mac/linux_abi_arm64.cpp; sourceTree = "<group>"; };
+		300000000000000000000008 /* ../runtime/hle/ax_ucode.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../runtime/hle/ax_ucode.cpp; sourceTree = "<group>"; };
+		300000000000000000000010 /* Engine/static_game.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Engine/static_game.cpp; sourceTree = "<group>"; };
+		300000000000000000000012 /* ../runtime/gx/gx_core.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../runtime/gx/gx_core.cpp; sourceTree = "<group>"; };
+		300000000000000000000014 /* ../runtime/gx/gx_shader.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../runtime/gx/gx_shader.cpp; sourceTree = "<group>"; };
+		300000000000000000000016 /* ../runtime/gx/native_draw_audit.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../runtime/gx/native_draw_audit.cpp; sourceTree = "<group>"; };
+		300000000000000000000018 /* ../runtime/gx/native_pose_bridge.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../runtime/gx/native_pose_bridge.cpp; sourceTree = "<group>"; };
+		300000000000000000000020 /* ../runtime/gx/rtx_semantics.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../runtime/gx/rtx_semantics.cpp; sourceTree = "<group>"; };
+		400000000000000000000000 /* Engine/Recording.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Engine/Recording.cpp; sourceTree = "<group>"; };
+		400000000000000000000002 /* ../runtime/hle/native_replay_stream.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../runtime/hle/native_replay_stream.cpp; sourceTree = "<group>"; };
+		400000000000000000000004 /* ../third_party/slippilib/SlippiGame.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../third_party/slippilib/SlippiGame.cpp; sourceTree = "<group>"; };
+		500000000000000000000000 /* Engine/Rollback.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Engine/Rollback.cpp; sourceTree = "<group>"; };
+		600000000000000000000000 /* ../runtime/hle/native_savestate.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../runtime/hle/native_savestate.cpp; sourceTree = "<group>"; };
+		700000000000000000000000 /* ../runtime/hle/slippi_mm_service.cpp */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.objcpp; path = ../runtime/hle/slippi_mm_service.cpp; sourceTree = "<group>"; };
+		710000000000000000000000 /* ../runtime/hle/slippi_net.cpp */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.cpp; path = ../runtime/hle/slippi_net.cpp; sourceTree = "<group>"; };
+		720000000000000000000090 /* Engine/PrivateMatch.cpp */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.cpp; path = Engine/PrivateMatch.cpp; sourceTree = "<group>"; };
+		720000000000000000000080 /* ../third_party/enet/yg_enet_socket.c */ = {isa = PBXFileReference; explicitFileType = sourcecode.c.c; path = ../third_party/enet/yg_enet_socket.c; sourceTree = "<group>"; };
+		720000000000000000000070 /* ../third_party/enet/unix.c */ = {isa = PBXFileReference; explicitFileType = sourcecode.c.c; path = ../third_party/enet/unix.c; sourceTree = "<group>"; };
+		720000000000000000000060 /* ../third_party/enet/protocol.c */ = {isa = PBXFileReference; explicitFileType = sourcecode.c.c; path = ../third_party/enet/protocol.c; sourceTree = "<group>"; };
+		720000000000000000000050 /* ../third_party/enet/peer.c */ = {isa = PBXFileReference; explicitFileType = sourcecode.c.c; path = ../third_party/enet/peer.c; sourceTree = "<group>"; };
+		720000000000000000000040 /* ../third_party/enet/packet.c */ = {isa = PBXFileReference; explicitFileType = sourcecode.c.c; path = ../third_party/enet/packet.c; sourceTree = "<group>"; };
+		720000000000000000000030 /* ../third_party/enet/list.c */ = {isa = PBXFileReference; explicitFileType = sourcecode.c.c; path = ../third_party/enet/list.c; sourceTree = "<group>"; };
+		720000000000000000000020 /* ../third_party/enet/host.c */ = {isa = PBXFileReference; explicitFileType = sourcecode.c.c; path = ../third_party/enet/host.c; sourceTree = "<group>"; };
+		720000000000000000000010 /* ../third_party/enet/compress.c */ = {isa = PBXFileReference; explicitFileType = sourcecode.c.c; path = ../third_party/enet/compress.c; sourceTree = "<group>"; };
+		720000000000000000000000 /* ../third_party/enet/callbacks.c */ = {isa = PBXFileReference; explicitFileType = sourcecode.c.c; path = ../third_party/enet/callbacks.c; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		100000000000000000000008 /* App */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = App; sourceTree = "<group>"; };
+		200000000000000000000002 /* UITests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = UITests; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		100000000000000000000013 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		200000000000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		100000000000000000000003 = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000008 /* App */,
+				300000000000000000000000 /* ../linux/host_services.cpp */,
+				300000000000000000000002 /* ../linux/input_script.cpp */,
+				300000000000000000000004 /* ../linux/gx_host_compat.cpp */,
+				300000000000000000000006 /* ../mac/linux_abi_arm64.cpp */,
+				300000000000000000000008 /* ../runtime/hle/ax_ucode.cpp */,
+				300000000000000000000010 /* Engine/static_game.cpp */,
+				400000000000000000000000 /* Engine/Recording.cpp */,
+				500000000000000000000000 /* Engine/Rollback.cpp */,
+				600000000000000000000000 /* ../runtime/hle/native_savestate.cpp */,
+				700000000000000000000000 /* ../runtime/hle/slippi_mm_service.cpp */,
+				710000000000000000000000 /* ../runtime/hle/slippi_net.cpp */,
+				720000000000000000000090 /* Engine/PrivateMatch.cpp */,
+				720000000000000000000080 /* ../third_party/enet/yg_enet_socket.c */,
+				720000000000000000000070 /* ../third_party/enet/unix.c */,
+				720000000000000000000060 /* ../third_party/enet/protocol.c */,
+				720000000000000000000050 /* ../third_party/enet/peer.c */,
+				720000000000000000000040 /* ../third_party/enet/packet.c */,
+				720000000000000000000030 /* ../third_party/enet/list.c */,
+				720000000000000000000020 /* ../third_party/enet/host.c */,
+				720000000000000000000010 /* ../third_party/enet/compress.c */,
+				720000000000000000000000 /* ../third_party/enet/callbacks.c */,
+				400000000000000000000002 /* ../runtime/hle/native_replay_stream.cpp */,
+				400000000000000000000004 /* ../third_party/slippilib/SlippiGame.cpp */,
+				300000000000000000000012 /* ../runtime/gx/gx_core.cpp */,
+				300000000000000000000014 /* ../runtime/gx/gx_shader.cpp */,
+				300000000000000000000016 /* ../runtime/gx/native_draw_audit.cpp */,
+				300000000000000000000018 /* ../runtime/gx/native_pose_bridge.cpp */,
+				300000000000000000000020 /* ../runtime/gx/rtx_semantics.cpp */,
+				100000000000000000000018 /* Mobile.xcconfig */,
+				200000000000000000000002 /* UITests */,
+				100000000000000000000009 /* ../runtime/host/disc_fst_paths.cpp */,
+				100000000000000000000019 /* ../runtime/gx/gx_texture.cpp */,
+				100000000000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		100000000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000010 /* MeleeUnlocked.app */,
+				200000000000000000000003 /* MUUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		100000000000000000000005 /* MeleeUnlocked */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 100000000000000000000011 /* Build configuration list for PBXNativeTarget "MeleeUnlocked" */;
+			buildPhases = (
+				100000000000000000000012 /* Sources */,
+				100000000000000000000013 /* Frameworks */,
+				100000000000000000000014 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				100000000000000000000008 /* App */,
+			);
+			name = MeleeUnlocked;
+			productName = MeleeUnlocked;
+			productReference = 100000000000000000000010 /* MeleeUnlocked.app */;
+			productType = "com.apple.product-type.application";
+		};
+		200000000000000000000001 /* MUUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 200000000000000000000004 /* Build configuration list for PBXNativeTarget "MUUITests" */;
+			buildPhases = (
+				200000000000000000000005 /* Sources */,
+				200000000000000000000006 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				200000000000000000000007 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				200000000000000000000002 /* UITests */,
+			);
+			name = MUUITests;
+			productName = MUUITests;
+			productReference = 200000000000000000000003 /* MUUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		100000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+			};
+			buildConfigurationList = 100000000000000000000002 /* Build configuration list for PBXProject "MeleeUnlocked" */;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 100000000000000000000003;
+			productRefGroup = 100000000000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				100000000000000000000005 /* MeleeUnlocked */,
+				200000000000000000000001 /* MUUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		100000000000000000000014 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		100000000000000000000012 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000017 /* ../runtime/host/disc_fst_paths.cpp in Sources */,
+				300000000000000000000001 /* ../linux/host_services.cpp in Sources */,
+				300000000000000000000003 /* ../linux/input_script.cpp in Sources */,
+				300000000000000000000005 /* ../linux/gx_host_compat.cpp in Sources */,
+				300000000000000000000007 /* ../mac/linux_abi_arm64.cpp in Sources */,
+				300000000000000000000009 /* ../runtime/hle/ax_ucode.cpp in Sources */,
+				300000000000000000000011 /* Engine/static_game.cpp in Sources */,
+				400000000000000000000001 /* Engine/Recording.cpp in Sources */,
+				500000000000000000000001 /* Engine/Rollback.cpp in Sources */,
+				600000000000000000000001 /* ../runtime/hle/native_savestate.cpp in Sources */,
+				700000000000000000000001 /* ../runtime/hle/slippi_mm_service.cpp in Sources */,
+				710000000000000000000001 /* ../runtime/hle/slippi_net.cpp in Sources */,
+				720000000000000000000091 /* Engine/PrivateMatch.cpp in Sources */,
+				720000000000000000000081 /* ../third_party/enet/yg_enet_socket.c in Sources */,
+				720000000000000000000071 /* ../third_party/enet/unix.c in Sources */,
+				720000000000000000000061 /* ../third_party/enet/protocol.c in Sources */,
+				720000000000000000000051 /* ../third_party/enet/peer.c in Sources */,
+				720000000000000000000041 /* ../third_party/enet/packet.c in Sources */,
+				720000000000000000000031 /* ../third_party/enet/list.c in Sources */,
+				720000000000000000000021 /* ../third_party/enet/host.c in Sources */,
+				720000000000000000000011 /* ../third_party/enet/compress.c in Sources */,
+				720000000000000000000001 /* ../third_party/enet/callbacks.c in Sources */,
+				400000000000000000000003 /* ../runtime/hle/native_replay_stream.cpp in Sources */,
+				400000000000000000000005 /* ../third_party/slippilib/SlippiGame.cpp in Sources */,
+				300000000000000000000013 /* ../runtime/gx/gx_core.cpp in Sources */,
+				300000000000000000000015 /* ../runtime/gx/gx_shader.cpp in Sources */,
+				300000000000000000000017 /* ../runtime/gx/native_draw_audit.cpp in Sources */,
+				300000000000000000000019 /* ../runtime/gx/native_pose_bridge.cpp in Sources */,
+				300000000000000000000021 /* ../runtime/gx/rtx_semantics.cpp in Sources */,
+				100000000000000000000020 /* ../runtime/gx/gx_texture.cpp in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		200000000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		200000000000000000000007 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 100000000000000000000005 /* MeleeUnlocked */;
+			targetProxy = 200000000000000000000008 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		100000000000000000000006 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		100000000000000000000007 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		100000000000000000000015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000018 /* Mobile.xcconfig */;
+			buildSettings = {
+				DEVELOPMENT_TEAM = "";
+			};
+			name = Debug;
+		};
+		100000000000000000000016 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000018 /* Mobile.xcconfig */;
+			buildSettings = {
+				DEVELOPMENT_TEAM = "";
+			};
+			name = Release;
+		};
+		200000000000000000000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.meleeunlocked.mobile.UITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = MeleeUnlocked;
+			};
+			name = Debug;
+		};
+		200000000000000000000010 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.meleeunlocked.mobile.UITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = MeleeUnlocked;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		100000000000000000000002 /* Build configuration list for PBXProject "MeleeUnlocked" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				100000000000000000000006 /* Debug */,
+				100000000000000000000007 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		100000000000000000000011 /* Build configuration list for PBXNativeTarget "MeleeUnlocked" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				100000000000000000000015 /* Debug */,
+				100000000000000000000016 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		200000000000000000000004 /* Build configuration list for PBXNativeTarget "MUUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				200000000000000000000009 /* Debug */,
+				200000000000000000000010 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 100000000000000000000001 /* Project object */;
+}

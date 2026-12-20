@@ -1,0 +1,40 @@
+# Two human ports. After character and stage select, P1 moves, jumps and attacks.
+360 A
+368
+420 A
+428
+480 A
+488
+540 A
+548
+560 START
+570
+660 sy=-127
+666
+720 A
+728
+790 A
+798
+800 p=2
+960 sx=127
+970 sy=127
+970 p=2 sy=127
+983
+983 p=2
+1000 A
+1000 p=2 A
+1010
+1010 p=2
+1060 START
+1070
+1260 sy=100
+1300
+1320 A
+1330
+1860 sx=80
+1920 X
+1925
+1960 sx=-80
+2020 A
+2025
+2060
