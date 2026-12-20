@@ -327,6 +327,11 @@ list(APPEND SDK_SOURCES "${SDK}/os/OSAlloc.c" "${SDK}/os/OSArena.c" "${SDK}/pad/
 # Written for the hardware itself, or in its assembly; the native build has its own versions of these.
 list(REMOVE_ITEM SDK_SOURCES "${SDK}/gx/GXFifo.c" "${SDK}/mtx/psmtx.c")
 file(GLOB_RECURSE SHIM_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shim/*.c")
+# The Mac port cross-compiles this ELF library with a Linux compiler, so
+# __APPLE__ is unavailable inside the game shim.
+if(CMAKE_HOST_APPLE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set_property(SOURCE shim/mu_online.c APPEND PROPERTY COMPILE_DEFINITIONS MU_MAC_HOST)
+endif()
 if(NOT MELEE_DOUBLES)
   list(REMOVE_ITEM SHIM_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/shim/mu_doubles.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/shim/mu_doubles_bootstrap.c")
