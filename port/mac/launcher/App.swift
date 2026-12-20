@@ -144,6 +144,12 @@ struct StyleRoot: View {
       Button(L("Send")) { Core.act("report", ["s": ""]); Core.act("crash_clear"); store.showCrashPrompt = false }
       Button(L("Not now"), role: .cancel) { Core.act("crash_clear") }
     }
+    .alert(L("Finish on YouGame"), isPresented: $store.showFriendPrompt) {
+      Button(L("View profile")) { Core.open("https://yougame.co/u/" + store.friendProfile) }
+      Button(L("Cancel"), role: .cancel) {}
+    } message: {
+      Text(L("YouGame declined this request in the launcher. Open @{} in your browser and choose Add friend or Accept friend.", replacing: store.friendProfile))
+    }
     .alert(L("Update available"), isPresented: $store.showUpdatePrompt) {
       Button(L("Update and restart")) { Core.act("update_install") }
       Button(L("Install updates automatically from now on")) {

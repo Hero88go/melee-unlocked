@@ -3432,9 +3432,29 @@ void start_code_sign_in() {
   std::thread([attempt] { device::run(attempt); }).detach();
 }
 void open_code_link() { device::open_link(); }
+#ifdef __APPLE__
+// A player token can read friends and send DMs while the service requires
+// approval on the website for a friend request. Keep the target with its reply.
+static std::mutex friend_prompt_mutex;
+static std::string friend_prompt;
+std::string take_friend_prompt() {
+  std::lock_guard<std::mutex> lock(friend_prompt_mutex);
+  std::string user;
+  user.swap(friend_prompt);
+  return user;
+}
+#endif
 void friend_action(const std::string& username, bool accept, std::function<void(const std::wstring&)> done) {
   std::thread([username, accept, done] {
     const auto finish = [&](int status, const std::string& body) {
+#ifdef __APPLE__
+      if (status == 403 && !username.empty() && username != "." && username != ".." &&
+          username.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") == std::string::npos) {
+        std::lock_guard<std::mutex> lock(friend_prompt_mutex);
+        friend_prompt = username;
+        return;
+      }
+#endif
       const auto result = friend_reply::interpret(status, body, accept);
       if (result.ok) g_reopened.store(true);
       done(wide(result.message));

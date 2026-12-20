@@ -14,7 +14,7 @@
 using nlohmann::json;
 namespace yg = core::yglobby;
 // The shared declaration lives in a Windows UI header.
-namespace launcher::yglobby { int main_of_user(const std::wstring& username); }
+namespace launcher::yglobby { std::string take_friend_prompt(); int main_of_user(const std::wstring& username); }
 
 namespace {
 char* out(const json& j) {
@@ -56,7 +56,9 @@ json app(bool prompts) {
   const auto up = core::updates::row();
   const auto crash = core::crash::offer();
   const bool can_prompt = prompts && crash.empty() && !core::crash::sending() && !core::game::playing() && up.button_enabled;
-  const bool update = can_prompt && core::updates::take_prompt();
+  const auto profile = prompts && crash.empty() && !core::game::playing()
+      ? launcher::yglobby::take_friend_prompt() : std::string();
+  const bool update = can_prompt && profile.empty() && core::updates::take_prompt();
   const auto ch = core::game::choices();
   std::string why; const std::string iso = core::settings::iso();
   const bool iso_ok = !iso.empty() && core::settings::verify_iso(iso, &why);
@@ -85,7 +87,8 @@ json app(bool prompts) {
     {"mods_summary", core::mods::summary()},
     {"language", core::lang::current()}, {"languages", langs},
     {"preview", yg::preview()}, {"elo", yg::elo()}, {"mains", yg::my_mains()},
-    {"update_prompt", update}, {"notes_prompt", can_prompt && !update && core::updates::take_notes_prompt()},
+    {"friend_profile", profile},
+    {"update_prompt", update}, {"notes_prompt", can_prompt && profile.empty() && !update && core::updates::take_notes_prompt()},
     {"exit", core::exit_requested()}, {"restart", core::restart_requested()},
     {"mac_style", core::settings::ini_value("macstyle") != "0"},
     {"skin_color", core::look::skin_color()}, {"skin_color_set", core::look::has_skin_color()},

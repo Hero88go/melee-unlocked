@@ -190,6 +190,8 @@ final class Store: ObservableObject {
   @Published var toast = ""
   @Published var showCrashPrompt = false
   @Published var showUpdatePrompt = false
+  @Published var showFriendPrompt = false
+  var friendProfile = ""
   @Published var showWhatsNew = false
   @Published var railVersion = 0   // the sidebar picture changed
   // The chat (ChatViews.swift): the line being answered or edited, text to add to the typing box, where each docked
@@ -271,7 +273,7 @@ final class Store: ObservableObject {
     }
     // Update and release-note prompts are consumed once. Let the bridge offer
     // only one when the main window can present it in either native style.
-    let canPrompt = !showCrashPrompt && !showUpdatePrompt && !showWhatsNew
+    let canPrompt = !showCrashPrompt && !showUpdatePrompt && !showWhatsNew && !showFriendPrompt
     if let a = take(canPrompt ? "app" : "app_snapshot", &appText) { app = a }
     // Put Browse and Play in front of new players before opening the online lobby.
     if starting && page == .play && !app["iso_ok"].b { page = .game }
@@ -291,6 +293,9 @@ final class Store: ObservableObject {
     guard canPrompt else { return }
     if !app["crash_offer"].s.isEmpty {
       showCrashPrompt = true
+    } else if !app["friend_profile"].s.isEmpty {
+      friendProfile = app["friend_profile"].s
+      showFriendPrompt = true
     } else if app["update_prompt"].b {
       if app["versions"]["auto_update"].b { Core.act("update_install") }
       else { showUpdatePrompt = true }

@@ -25,6 +25,22 @@ func testSidebar() {
   }
   precondition(store.page == .game && store.sidebarAccount.signedIn && !store.lobby["me_known"].b)
   print("PASS approved on Game without loading the lobby")
+  // The production player authorization can refuse a friend write
+  // even when sign-in, the friend list, and direct messages all work.
+  for accept in [false, true] {
+    let user = accept ? "guest.two" : "host-one"
+    Core.act("friend", ["s": user, "b": accept])
+    for _ in 0..<100 {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      store.tick()
+      if store.showFriendPrompt { break }
+    }
+    precondition(store.showFriendPrompt && store.friendProfile == user)
+    store.showFriendPrompt = false
+    store.tick()
+    precondition(!store.showFriendPrompt)
+  }
+  print("PASS refused friend request and acceptance offer the intended profile once")
   let stale = J(["me_known":true, "me":["name":"Previous", "code":"OLD#1", "main":2]])
   precondition(!SidebarAccount(app: store.app, lobby: stale).hasProfile)
   precondition(!SidebarAccount(app: J(nil), lobby: stale).signedIn)

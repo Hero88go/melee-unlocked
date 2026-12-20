@@ -15,6 +15,10 @@ import json
 
 class ChatFixture(fake_site.Handler):
     def route(self, method, path, query, headers, body):
+        if method == 'POST' and path == '/api/friends':
+            assert fake_site.STATE.user_for(headers)
+            assert json.loads(body)['action'] in ('request', 'accept')
+            return 403, dict(error='The player didn’t approve this.')
         if path == '/api/games/melee-unlocked/chat':
             if method == 'POST':
                 assert fake_site.STATE.user_for(headers)
