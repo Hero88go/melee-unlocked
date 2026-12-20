@@ -1,5 +1,8 @@
 // YouGame online (see yougame_link.h).
 // SPDX-License-Identifier: GPL-2.0-or-later
+#ifdef __APPLE__
+#include "../../mac/mac_desktop.h"
+#endif
 #include "host.h"
 #include "slippi_agent_lock.h"
 #include "test_env.h"
@@ -3603,7 +3606,7 @@ bool open_outside(const char* target) {
   return ok;
 #else
 #ifdef __APPLE__
-  const char* tool = "open";
+  const char* tool = "/usr/bin/open";
 #else
   const char* tool = "xdg-open";
 #endif
@@ -3636,8 +3639,7 @@ bool app_registered(bool staging) {
   }
   return false;
 #elif defined(__APPLE__)
-  (void)scheme;
-  return false;   // Mac: the Get YouGame row until the LaunchServices lookup lands
+  return mac_desktop::handles_scheme(scheme);   // LaunchServices: the app's Info.plist declares its link type
 #else
   bool yes = false;
   if (FILE* f = popen(("xdg-mime query default x-scheme-handler/" + scheme + " 2>/dev/null").c_str(), "r")) {

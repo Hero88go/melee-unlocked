@@ -7,11 +7,15 @@
 #include "yougame_agent_paths.h"
 #endif
 #include "threaded_backend.h"
+#include "main_thread_executor.h"
 #include "frame_queue.h"
 #include "gx_backend.h"
 #include "gx_vulkan.h"
 #include "render_options.h"
 #include "host.h"
+#ifdef __APPLE__
+#include "../../mac/thread_qos.h"
+#endif
 #include "rollback_perf.h"
 #include "subframe.h"
 #include "authored_pose.h"
@@ -43,6 +47,12 @@ constexpr double SIM_PERIOD = 1.0 / 60.0;
 class ThreadedBackend final : public Backend {
   FrameQueue queue;
   std::thread worker;
+  // macOS: the loop runs on the main thread instead (main_thread_executor.h), which this waits on.
+  std::future<void> main_thread_loop_;
+  void join_worker() {
+    if (worker.joinable()) worker.join();
+    if (main_thread_loop_.valid()) main_thread_loop_.wait();
+  }
   RenderOptions options_;
   std::mutex reset_mutex_;
   std::shared_ptr<std::promise<void>> reset_;
@@ -573,6 +583,21 @@ class ThreadedBackend final : public Backend {
       // (ssbmNucleus/melee-unlocked, GPL-3.0).
       const double display_period = cap_period > 0.0 ? cap_period : 1.0 / std::max(last_refresh, 1.0);
       const bool shown_recently = last_submission > 0.0 && host::now_seconds() - last_submission < display_period;
+#ifdef __APPLE__
+      // Decide which path applies before taking the queue mutex for size().
+      if (!shown_recently) {
+        if (frames[cur].sequence != rendered_sequence && frames[cur].sequence != stale_counted && queue.size() > 0) {
+          stale_counted = frames[cur].sequence;
+          ++backlog_shown;
+          if (backlog_shown == 1 || backlog_shown % 300 == 0)
+            host::log("renderer: behind the game, showing a queued frame because the screen had not changed for %.1f ms (%llu so far)",
+                      (host::now_seconds() - last_submission) * 1000.0, (unsigned long long)backlog_shown);
+        }
+      } else if (frames[cur].sequence != rendered_sequence &&
+                 // Show the requested simulation even if a newer one is queued.
+                 (options_.capture_path.empty() || frames[cur].sequence != options_.capture_sim_frame) &&
+                 queue.size() > 0) {
+#else
       if (frames[cur].sequence != rendered_sequence && queue.size() > 0 && !shown_recently && frames[cur].sequence != stale_counted) {
         stale_counted = frames[cur].sequence;
         ++backlog_shown;
@@ -581,6 +606,7 @@ class ThreadedBackend final : public Backend {
                     (host::now_seconds() - last_submission) * 1000.0, (unsigned long long)backlog_shown);
       }
       if (frames[cur].sequence != rendered_sequence && queue.size() > 0 && shown_recently) {
+#endif
         pair_now(true);
         renderer->set_skip_present(true);
         slow_gpu(), renderer->submit_frame(frames[cur]);
@@ -758,7 +784,25 @@ class ThreadedBackend final : public Backend {
         // A repeated present's re-pose stops the moment a newer game frame is pushed (polled by the
         // solver's workers), and is dropped: the newer frame takes this slot.
         const uint64_t pushed_at_start = queue.pushed();
+#ifdef __APPLE__
+        bool repeat = current.sequence == rendered_sequence && options_.pin_phase < 0 && stale_discard;
+        // Preserve each requested presentation during captures, including F2.
+        static const bool test_shots = host::test_env::getenv("MELEE_TEST_SHOT") != nullptr;
+        if (test_shots || !options_.capture_path.empty() || !live_options.capture_path.empty() ||
+            live_options.flicker_scan) repeat = false;
+#ifdef GX_PC_SETTINGS
+        if (repeat && gx_capture_request()) repeat = false;
+#endif
+        // A push after the empty try_pop but before this snapshot is already
+        // in pushed_at_start, so the later change detector cannot see it.
+        // Only the render thread pops frames and it resets both counts together.
+        if (repeat && pushed_at_start != popped_total) {
+          ++stale_discards;
+          goto take_frame;
+        }
+#else
         const bool repeat = current.sequence == rendered_sequence && options_.pin_phase < 0 && stale_discard;
+#endif
         const std::function<bool()> newer = [&] { return queue.pushed() != pushed_at_start; };
         const bool built = solver.build(t, interpolate, overrides, authored, repeat ? &newer : nullptr);
         double t1 = host::now_seconds();
@@ -1063,10 +1107,15 @@ class ThreadedBackend final : public Backend {
   ThreadedBackend(RenderOptions requested, bool visible) : options_(without_exclusive_under_overlay(requested)) {
     std::promise<void> initialized;
     auto ready = initialized.get_future();
-    worker = std::thread([this, options = options_, visible, init = std::move(initialized)]() mutable {
+    auto loop = [this, options = options_, visible, init = std::move(initialized)]() mutable {
       // Above normal so other programs cannot delay presentation; below the simulation thread
       // (main.cpp), which an unlocked renderer would otherwise starve.
+#ifdef __APPLE__
+      if (!host::test_env::getenv("MELEE_QOS_OFF"))
+        mac_host::interactive_thread_qos_once("render/submit");
+#else
       SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+#endif
       bool started = false;
       try {
         if (options.api == RenderApi::Vulkan && !vulkan_available()) {
@@ -1118,9 +1167,18 @@ class ThreadedBackend final : public Backend {
         else host::request_exit(3);
         queue.finish(true);
       }
-    });
+    };
+#ifdef __APPLE__
+    // Windows and their events belong to the main thread on macOS: the loop runs there while this
+    // (game) thread simulates. main() arranged for the main thread to be free.
+    if (host::main_thread::active()) {
+      auto shared = std::make_shared<decltype(loop)>(std::move(loop));   // std::function needs a copyable job
+      main_thread_loop_ = host::main_thread::post([shared] { (*shared)(); });
+    } else
+#endif
+    worker = std::thread(std::move(loop));
     try { ready.get(); }
-    catch (...) { queue.finish(true); worker.join(); throw; }
+    catch (...) { queue.finish(true); join_worker(); throw; }
   }
   bool supports_game_reset() const override { return reset_supported_; }
   void reset_game_state() override {
@@ -1136,7 +1194,7 @@ class ThreadedBackend final : public Backend {
     }
     done.get();
   }
-  ~ThreadedBackend() override { queue.finish(); worker.join(); }
+  ~ThreadedBackend() override { queue.finish(); join_worker(); }
   void submit_frame(const Frame& frame) override {
     host::SimCostScope cost(host::SIM_QUEUE);
     if (!queue.push(frame)) throw ExitRequested{host::exit_code()};

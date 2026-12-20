@@ -3198,6 +3198,9 @@ bool settings_fills_window() { return g_fill_window.load(std::memory_order_relax
 // its own out from its height (game_ui_scale). g_frame_ui_scale is whichever the last frame used.
 std::atomic<float> g_window_scale{1.0f};
 std::atomic<float> g_frame_ui_scale{1.0f};
+// What a pointer position is divided by to reach layout units. The pointer arrives in pixels, so this is
+// g_frame_ui_scale, except on a Retina Mac, where SDL reports it in points (half the pixels at 2x).
+std::atomic<float> g_frame_pointer_scale{1.0f};
 ImVec2 g_frame_pixel_size(0, 0);   // the window's client area in pixels, before the division
 void settings_set_window_scale(float scale) {
   g_window_scale.store(std::clamp(scale, 1.0f, 4.0f), std::memory_order_relaxed);
@@ -4089,8 +4092,8 @@ void settings_context_create(void* window, bool open_at_startup) {
   host::window_set_message_callback([](void* w, uint32_t m, uintptr_t, intptr_t) {
     if (m != host::kSdlEventMessage) return false;
     SDL_Event e = *static_cast<SDL_Event*>(w);
-    // The pointer arrives in pixels and a scaled frame is laid out in smaller units.
-    if (const float scale = g_frame_ui_scale.load(std::memory_order_relaxed); scale != 1.0f) {
+    // The pointer arrives in pixels (in points on a Retina Mac) and a scaled frame is laid out in smaller units.
+    if (const float scale = g_frame_pointer_scale.load(std::memory_order_relaxed); scale != 1.0f) {
       if (e.type == SDL_MOUSEMOTION) { e.motion.x = (int)std::lround(e.motion.x / scale); e.motion.y = (int)std::lround(e.motion.y / scale); }
       if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) { e.button.x = (int)std::lround(e.button.x / scale); e.button.y = (int)std::lround(e.button.y / scale); }
     }
@@ -6776,6 +6779,14 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
   // is left alone.
   {
     auto& io = ImGui::GetIO();
+#ifdef __APPLE__
+    // SDL's backend gives a Retina window's size in points, with the pixels per point as the framebuffer
+    // scale. Work in pixels from here, as on Windows and Linux; the pointer stays in points (below).
+    const float retina = io.DisplayFramebufferScale.x > 0.0f ? io.DisplayFramebufferScale.x : 1.0f;
+    io.DisplaySize = ImVec2(io.DisplaySize.x * retina, io.DisplaySize.y * retina);
+#else
+    const float retina = 1.0f;
+#endif
     g_frame_pixel_size = io.DisplaySize;
     const float ui_scale = g_fill_window.load(std::memory_order_relaxed) ?
         g_window_scale.load(std::memory_order_relaxed) : game_ui_scale(io.DisplaySize.y);
@@ -6785,6 +6796,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                               std::ceil(io.DisplaySize.y / ui_scale - 0.001f));
     io.DisplayFramebufferScale = ImVec2(ui_scale, ui_scale);
     g_frame_ui_scale.store(ui_scale, std::memory_order_relaxed);
+    g_frame_pointer_scale.store(ui_scale / retina, std::memory_order_relaxed);
   }
 #ifdef YOUGAME_AGENT_TEST_HOOK
   if (const int frame = yougame::agent_test::ui_click_frame.load(std::memory_order_acquire);
@@ -8679,7 +8691,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           }
           // Linux too (owner 11-24: the settings look the same as on Windows): the compat ShellExecuteA opens
           // the page with xdg-open.
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
           if (settings_widgets::SmallButton("Authors' page")) ShellExecuteA(nullptr, "open", card.page, nullptr, nullptr, SW_SHOWNORMAL);
 #endif
           ImGui::PopID();

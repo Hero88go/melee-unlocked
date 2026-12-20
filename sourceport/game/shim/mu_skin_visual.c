@@ -155,7 +155,7 @@ static void skin_costume_load(int kind, int costume, const char* dat_name, const
     if (at == 0 || size < 0x20) {
         return;
     }
-    if (HSD_ArchiveParse(&c->archive, (u8*) (mu_uptr) at, size) != 0) {
+    if (HSD_ArchiveParse(&c->archive, (u8*) MU_Z(at), size) != 0) {
         memset(c, 0, sizeof(*c));
         return;
     }

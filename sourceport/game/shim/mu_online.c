@@ -1304,6 +1304,17 @@ int mu_online_engine_gate(int* count)
         }
         return *count != 0;
     }
+#ifdef MU_MAC_HOST
+    /* The first body precedes network frame 1. A local menu sample left
+     * here would put different sticks/buttons in the two -123 replay events.
+     * No network sample can have been queued before loop_entered. Use the
+     * same neutral renewal as a direct boot, once per match. */
+    if (!mu_online.loop_entered && *count > 0) {
+        HSD_PadFlushQueue(HSD_PAD_FLUSH_QUEUE_THROWAWAY);
+        *count = 0;
+        mu_online.force_pad_renew = 1;
+    }
+#endif
     mu_online.loop_entered = 1;
     if (*count <= 0 && !mu_online.rollback_active) {
         if (mu_online.force_pad_renew) {
