@@ -55,13 +55,8 @@ def generate(command, path):
     else:
         pending.unlink()
 
-# Qt 6 for macOS (universal: arm64 and x86_64), as aqtinstall lays it out: <QT>/lib/*.framework, <QT>/libexec/moc, rcc.
-QT = Path(os.environ.get('MELEE_MAC_QT', str(DEPS / 'qt/6.8.3/macos'))).resolve()
-QT_MODULES = ['QtCore', 'QtGui', 'QtWidgets', 'QtSvg', 'QtNetwork']
-
 def build_launcher(flags, version):
-    """The launcher, the app's main program: the Linux launcher's core (port/linux/launcher/core, over the Windows
-    launcher's logic files) and its Qt 6 front end (port/linux/launcher/qt), built as its CMakeLists.txt builds them."""
+    """Link the shared launcher core to the native SwiftUI front end."""
     objects = BUILD/'launcher-objects'
     objects.mkdir(exist_ok=True)
     gen = objects/'gen'
@@ -75,7 +70,7 @@ def build_launcher(flags, version):
               'port/linux/compat/compat.cpp', 'port/linux/compat/winhttp_ws.cpp', 'port/app/launcher_mod_catalog.cpp',
               'port/runtime/host/mod_scan.cpp', 'port/runtime/host/mod_profile.cpp', 'port/app/launcher_room.cpp']
     # The YouGame lobby's data lives beside its GDI page in launcher_yglobby.cpp: compiled unchanged over win_ui's
-    # no-op window and drawing calls (the Qt front end draws the page).
+    # no-op window and drawing calls.
     win_ui = ['port/app/launcher_yglobby.cpp', f'{L}/core/yglobby_core.cpp', f'{L}/core/win_ui/lobby_linux.cpp']
     core_plain = ['port/app/launcher_trace_view.cpp', 'port/runtime/host/net_trace_read.cpp', 'port/app/launcher_yougame_app.cpp',
                   'port/runtime/hle/yougame_channel.cpp', f'{L}/core/pad_core.cpp', 'port/app/disc_rvz.cpp', 'port/app/replay_slpz.cpp']
@@ -98,23 +93,6 @@ def build_launcher(flags, version):
         jobs.append((src, [*cxx, *includes]))
     for src in c:
         jobs.append((src, ['/usr/bin/clang', *flags, '-w', *defines, *includes]))
-    # The Qt front end: only launcher_core.h and Qt (never compat/windows.h, whose Win32 names collide with Qt's).
-    qt_flags = ['-F'+str(QT/'lib')] + ['-I'+str(QT/'lib'/(m+'.framework')/'Headers') for m in QT_MODULES]
-    qt_cxx = ['/usr/bin/clang++', *flags, '-std=c++17', f'-DMELEE_PORT_VERSION="{version}"', '-DQT_NO_DEBUG',
-              f'-I{L}/core', '-Iport/app', '-Iport/runtime/host', f'-I{L}/qt', *qt_flags]
-    if ARCH == 'arm64':   # Qt 6.8's qyieldcpu.h calls __yield() without its header under this clang
-        qt_cxx += ['-include', 'arm_acle.h']
-    qt_sources = sorted(str(p) for p in Path(L, 'qt').glob('*.cpp')) + sorted(str(p) for p in Path(L, 'qt/pages').glob('*.cpp'))
-    for header in sorted(Path(L, 'qt').rglob('*.h')):
-        if 'Q_OBJECT' in header.read_text(errors='ignore'):
-            moc = gen/('moc_' + header.stem + '.cpp')
-            generate([str(QT/'libexec/moc'), *qt_flags, f'-I{L}/qt', str(header), '-o'], moc)
-            qt_sources.append(str(moc))
-    rcc = gen/'qrc_resources.cpp'
-    generate([str(QT/'libexec/rcc'), '--name', 'resources', f'{L}/qt/resources.qrc', '-o'], rcc)
-    qt_sources.append(str(rcc))
-    for src in qt_sources:
-        jobs.append((src, qt_cxx))
     jobs.append(('port/mac/mac_dialogs.mm', ['/usr/bin/clang++', *flags, '-std=c++17', '-fobjc-arc']))
     jobs.append(('port/mac/mac_desktop.mm', ['/usr/bin/clang++', *flags, '-std=c++17', '-fobjc-arc']))
     def compile_job(job):
@@ -138,33 +116,17 @@ def build_launcher(flags, version):
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         for i in range(0, len(jobs), 2):
             paths += list(pool.map(compile_job, jobs[i:i+2]))
-    qt_objects = {str(objects/(src.replace('/','_')+'.o')) for src in qt_sources}
-    bridge = str(objects/'port_mac_launcher_bridge.cpp.o')
-    core_objects = [p for p in paths if p not in qt_objects and p != bridge]
     swift = sorted(str(p) for p in Path('port/mac/launcher').glob('*.swift'))
     target = ('arm64' if ARCH == 'arm64' else 'x86_64') + '-apple-macos15.0'
-    # The Windows style: the Qt launcher (the Brawl Online look), beside the Mac style in Contents/MacOS. Linked by
-    # swiftc with the Mac style's Swift (all but its main.swift): its chat is the SwiftUI one (port/mac/launcher/embed.h).
-    memory_gate()
-    print('Windows style with the SwiftUI chat', flush=True)
-    subprocess.run(['/usr/bin/xcrun', 'swiftc', '-O', '-g', '-swift-version', '5', '-target', target, '-module-name', 'MeleeUnlockedChat',
-                    '-parse-as-library', '-import-objc-header', 'port/mac/launcher/bridge.h',
-                    *[x for x in swift if not x.endswith('/main.swift')], bridge, *core_objects, *sorted(qt_objects), '-lc++',
-                    '-F'+str(QT/'lib'), *[x for m in QT_MODULES for x in ('-framework', m)],
-                    '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks', '-Xlinker', '-rpath', '-Xlinker', str(SDL/'lib'),
-                    '-Xlinker', '-rpath', '-Xlinker', str(QT/'lib'),
-                    '-L'+str(SDL/'lib'), '-lSDL2-2.0.0', '-lcurl', '-liconv', '-framework', 'OpenGL', '-framework', 'AppKit',
-                    '-framework', 'Security', '-framework', 'CoreServices', '-framework', 'CoreFoundation', '-framework', 'IOKit',
-                    '-framework', 'UniformTypeIdentifiers', '-o', str(BUILD/'MeleeUnlockedQt')], check=True)
     memory_gate()
     print('Swift', ' '.join(Path(s).name for s in swift), flush=True)
     subprocess.run(['/usr/bin/xcrun', 'swiftc', '-O', '-g', '-swift-version', '5', '-target', target, '-module-name', 'MeleeUnlockedLauncher',
-                    '-import-objc-header', 'port/mac/launcher/bridge.h', *swift, bridge, *core_objects, '-lc++',
+                    '-import-objc-header', 'port/mac/launcher/bridge.h', *swift, *paths, '-lc++',
                     '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks', '-Xlinker', '-rpath', '-Xlinker', str(SDL/'lib'),
                     '-L'+str(SDL/'lib'), '-lSDL2-2.0.0', '-lcurl', '-liconv', '-framework', 'OpenGL', '-framework', 'AppKit',
                     '-framework', 'Security', '-framework', 'CoreServices', '-framework', 'IOKit', '-framework', 'UniformTypeIdentifiers',
                     '-o', str(BUILD/'MeleeUnlockedLauncher')], check=True)
-    print('Launcher:', BUILD/'MeleeUnlockedLauncher', '(Mac style) and', BUILD/'MeleeUnlockedQt', '(Windows style)', flush=True)
+    print('Launcher:', BUILD/'MeleeUnlockedLauncher', flush=True)
 
 def main():
     global BUILD, ARCH
@@ -288,6 +250,7 @@ def main():
     cflags = ['-DHAS_SOCKLEN_T=1','-DHAS_POLL=1','-DHAS_FCNTL=1','-DHAS_MSGHDR_FLAGS=1',
               '-DHAS_GETADDRINFO=1','-DHAS_GETNAMEINFO=1','-DHAS_INET_PTON=1','-DHAS_INET_NTOP=1',
               '-Iport/third_party/enet/include']
+    """Link the shared launcher core to the native SwiftUI front end."""
     objects = BUILD/'objects'
     objects.mkdir(exist_ok=True)
     def compile_one(source):

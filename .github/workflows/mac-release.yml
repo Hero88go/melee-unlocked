@@ -77,7 +77,7 @@ jobs:
           gh release download "$INPUT_TAG" --repo "$INPUT_REPO" --pattern mac-build-inputs.tar.gz --dir "$RUNNER_TEMP"
           unset GH_TOKEN
           nice -n 15 python3 -B port/mac/release_inputs.py --restore "$RUNNER_TEMP/mac-build-inputs.tar.gz" --sha256 "$INPUT_SHA"
-      - name: Rebuild both games, both launchers and the universal app
+      - name: Rebuild both games, the Swift launcher and the universal app
         if: steps.asset.outputs.state == 'needed'
         shell: bash
         run: |

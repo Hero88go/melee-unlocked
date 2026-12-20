@@ -1,11 +1,11 @@
 # Mac 1.1.0 release decision
 
-[PR #176](https://github.com/Hero88go/melee-unlocked/pull/176) carries the Windows handoff and the Mac launcher. See the PR for the latest build results and [release instructions](RELEASE.md) for the hosted job. The evidence below the historical heading covers an older version.
+[PR #176](https://github.com/Hero88go/melee-unlocked/pull/176) carries the Windows handoff and one native Swift launcher. The Mac bundle excludes the former Qt launcher and alternate layouts. See the PR for the latest build results and [release instructions](RELEASE.md) for the hosted job. The evidence below the historical heading covers an older version.
 
 **Hold public distribution.** No usable Developer ID Application identity was available for this review. Direct download still requires Developer ID signing, notarization, stapling and fresh-machine verification. Configure the protected build inputs and signing environment before dispatching from Windows. A local review archive cannot be used in place of the release download.
 
 - Offline launch needs only a valid NTSC 1.02 disc image. Browser approval needs a YouGame account. Local fixtures exercise missing-app, approval and session restoration paths. Real users, live approval, installed-app integration, private online play and a physical Intel Mac remain unverified.
-- A 1.1 candidate matched 7,200 reference frames at 4×, but recorded 29 in-match presentation intervals over 33 ms. The longest was 90.048 ms. Smooth presentation at 4× remains open.
+- The first unlocked 4× run with work sharing matched 7,200 frames. Two in-match display intervals exceeded 33 ms, down from 19 in the preceding isolated run. The maximum fell from 63.835 ms to 37.341 ms. These are individual hidden-window measurements, and smooth presentation remains open.
 - The earlier 1.0.98 and 1.1 local candidates passed a manual ZIP replacement rehearsal on both CPU targets. Signed automatic updates still need an end-to-end test.
 
 # Historical results for 1.0.98

@@ -176,13 +176,13 @@ the game does not depend on it, and the manual way is complete on its own.
 On macOS 15 or later, download `MeleeUnlocked-<version>-macos-universal.zip` from the
 [release page](https://github.com/Hero88go/melee-unlocked/releases). The same app supports
 Apple silicon and Intel processors with AVX2 and FMA. Unzip it, move MeleeUnlocked.app into
-Applications, and select your own NTSC 1.02 disc image in the launcher. The Look menu switches
-between the standard Mac, native Brawl Online and Windows-style launchers.
+Applications and open it. In the Swift launcher, choose **Browse** on the Game
+page, select your own Melee NTSC 1.02 ISO and press **Play**. The launcher
+remembers your disc image.
 
 You can play offline without a YouGame account or the desktop app. To sign in
-without the app, choose **YouGame → Connect with a code** in the Mac launcher
-or select **YouGame** in the Windows-style launcher. Approve in your browser. **Launch with YouGame extension** is optional. Leave it off
-for a standard launch.
+without the app, choose **YouGame → Connect with a code** and approve in your
+browser. **Launch with YouGame extension** is optional.
 
 The launcher checks for updates at startup. You can also use **Check for updates**.
 By default, you decide whether to install each release. Turn on **Update automatically**

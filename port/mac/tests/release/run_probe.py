@@ -59,7 +59,7 @@ def archive(stray=False):
         z.writestr(root+'marker', 'new')
         z.writestr(root+'Contents/Info.plist', plistlib.dumps({'CFBundleShortVersionString': VERSION}))
         z.writestr(root+'Contents/Resources/padding', b'x'*1_000_000)
-        for name in ('MeleeUnlocked', 'MeleeUnlockedLauncher', 'MeleeUnlockedQt'):
+        for name in ('MeleeUnlocked', 'MeleeUnlockedLauncher'):
             z.writestr(root+'Contents/MacOS/'+name, FAT_HEADER)
         if stray:
             z.writestr('Other/unexpected', 'unexpected')
@@ -175,9 +175,7 @@ with HTTPServer(('127.0.0.1', 0), Fixture) as server:
         for mode in ('downgrade', 'wrong-url', 'unpublished', 'no-checksum', 'malformed-digest',
                      'atom', 'page-two', 'corrupt', 'incomplete', 'stray', 'untrusted', 'playing', 'started', 'cli'):
             check(server, mode)
-        for style in ('--mac-style', '--brawl-native'):
-            check(server, 'ask', style)
-            check(server, 'auto', style)
-            check(server, 'opt-out', style)
+        for mode in ('ask', 'auto', 'opt-out'):
+            check(server, mode)
     finally:
         server.shutdown()

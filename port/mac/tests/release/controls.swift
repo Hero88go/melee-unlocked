@@ -187,11 +187,6 @@ enum ControlTests {
         check("choice \(key) \(value)", store.app["choices"][key].b == value)
       }
     }
-    for state in [true, false] {
-      StyleChoice.shared.set(brawl: state)
-      reload()
-      check("native style \(state)", content().contains("macstyle=2") == state)
-    }
     for color in [0, 0x123456, 0xffffff, -1] {
       Core.act("skin_color", ["n": color])
       reload()

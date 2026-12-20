@@ -77,7 +77,7 @@ class UpdateTests(unittest.TestCase):
             with_name = 'MeleeUnlocked.app/'
             z.writestr(with_name+'marker', 'new')
             z.writestr(with_name+'Contents/Info.plist', plistlib.dumps({'CFBundleShortVersionString':'2.0.0'}))
-            for program in ('MeleeUnlocked', 'MeleeUnlockedLauncher', 'MeleeUnlockedQt'):
+            for program in ('MeleeUnlocked', 'MeleeUnlockedLauncher'):
                 z.writestr(with_name+'Contents/MacOS/'+program, FAT_HEADER)
         curl = self.home/'curl'
         curl.write_text('#!/bin/sh\nexit 77\n')
@@ -104,7 +104,7 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual((self.app/'marker').read_text(), 'new')
         self.assertEqual((self.stage/'previous.app/marker').read_text(), 'old')
         self.assertFalse(self.archive.exists())
-        checks = ['check MeleeUnlocked','check MeleeUnlockedLauncher','check MeleeUnlockedQt']
+        checks = ['check MeleeUnlocked','check MeleeUnlockedLauncher']
         self.assertEqual(self.trail.read_text().splitlines(), checks*2+['launch new'])
 
     def test_rollback_on_launch_failure(self):
@@ -153,8 +153,7 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(self.invoke('install'), 0)
 
     def test_preparation_refuses_incompatible_release(self):
-        for case in ('sign-old', 'sign-new', 'assessment', 'thin-MeleeUnlocked', 'thin-MeleeUnlockedLauncher',
-                     'thin-MeleeUnlockedQt', 'wrong-version'):
+        for case in ('sign-old', 'sign-new', 'assessment', 'thin-MeleeUnlocked', 'thin-MeleeUnlockedLauncher', 'wrong-version'):
             with self.subTest(case=case):
                 version = '3.0.0' if case == 'wrong-version' else '2.0.0'
                 self.assertNotEqual(self.invoke('prepare', case, version), 0)
@@ -163,7 +162,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_recheck_after_parent_termination(self):
         self.prepare()
-        for case in ('sign-new', 'sign-old', 'assessment', 'thin-MeleeUnlockedQt', 'wrong-version'):
+        for case in ('sign-new', 'sign-old', 'assessment', 'thin-MeleeUnlockedLauncher', 'wrong-version'):
             with self.subTest(case=case):
                 version = '3.0.0' if case == 'wrong-version' else '2.0.0'
                 self.assertNotEqual(self.invoke('install', case, version), 0)

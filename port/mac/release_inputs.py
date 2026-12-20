@@ -13,13 +13,9 @@ import tarfile
 import tempfile
 
 import prepare_content
-from build_full import DEPS, ROOT, QT_MODULES
+from build_full import DEPS, ROOT
 
 KIT = 'mac-build-inputs.tar.gz'
-QT = Path('qt/6.8.3/macos')
-PLUGINS = ['platforms/libqcocoa', 'platforms/libqoffscreen', 'imageformats/libqsvg',
-           'imageformats/libqjpeg', 'imageformats/libqgif', 'imageformats/libqico',
-           'iconengines/libqsvgicon', 'styles/libqmacstyle']
 GEN = Path('build-mac-full/gen/port-generated')
 HEADERS = ('guest_symbols.h', 'hle_decls.h')
 SOURCE = 'dl/melee-039c4bf4-flat.tar'
@@ -28,10 +24,7 @@ SOURCE = 'dl/melee-039c4bf4-flat.tar'
 def inputs():
     for name in ['gcc/aarch64-unknown-linux-gnu', 'gcc/x86_64-unknown-linux-gnu',
                  'sdl2/include/SDL2', 'sdl2/lib/libSDL2-2.0.0.dylib', 'shader-seed',
-                 'tools/bin/glslangValidator', 'tools/bin/spirv-cross', 'tools/bin/xdelta3', SOURCE,
-                 QT/'libexec/moc', QT/'libexec/rcc',
-                 *(QT/'lib'/(m + '.framework') for m in [*QT_MODULES, 'QtDBus']),
-                 *(QT/'plugins'/(p + '.dylib') for p in PLUGINS)]:
+                 'tools/bin/glslangValidator', 'tools/bin/spirv-cross', 'tools/bin/xdelta3', SOURCE]:
         yield DEPS/name, Path('build-mac-deps')/name
     for name in HEADERS:
         yield ROOT/GEN/name, GEN/name
@@ -97,8 +90,8 @@ def pack(target):
 
 
 def validate_links(links, seen, allowed):
-    # The sysroot and Qt frameworks use links through directory aliases, e.g.
-    # lib64 -> lib and Headers -> Versions/Current/Headers. Resolve each part
+    # The sysroot uses links through directory aliases, e.g.
+    # lib64 -> lib. Resolve each part
     # in the archive before extraction, including nested aliases and "..".
     if allowed & links.keys() or any(p in links for name in seen for p in name.parents):
         raise ValueError('Unexpected linked directory in the build kit')

@@ -54,5 +54,5 @@ def check(probe, route):
 if __name__ == '__main__':
     if not __debug__:
         raise RuntimeError('Assertions required')
-    for label in ('native', 'qt'):
+    for label in ('native', 'core'):
         check(Path(sys.argv[1]).resolve(), label)

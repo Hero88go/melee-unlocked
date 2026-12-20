@@ -5,10 +5,10 @@ See [PR #176](https://github.com/Hero88go/melee-unlocked/pull/176) for the lates
 | Check | Scope and evidence |
 | --- | --- |
 | ISO and launch | Earlier 1.1 game, both CPUs. Eight passes through the Browse handler, process restart, Play or CLI and extension off or on. Each ran the default game for 180 frames. See `first-run.log`. |
-| Sign-in without desktop app | Native bridge and shared Qt handler with local HTTP approval, refusal, retry and persisted login. See `appfree-final.log`. No live identity was used. |
+| Sign-in without desktop app | Swift bridge and shared sign-in handler with local HTTP approval, refusal, retry and persisted login. See `appfree-final.log`. No live identity was used. |
 | Desktop app protocol | 13 groups per CPU against a local socket fixture. See `pr-channel.log`. |
-| Installation | Earlier 1.0.98 to local 1.1, both CPUs. Seven native pages and 1,800 game frames per phase, fresh install, upgrade and reopen. App removal preserved the profile. See `install-arm64.log` and `install-x86_64.log`. The older app failed in a separate Unicode home. The new path helper passed eight paths per CPU, and the full Unicode upgrade remains open. |
-| Presentation | Earlier 1.1 at 4×, exact game state with visible timing risk. See `clean4quiet.log` and [status](STATUS.md). |
+| Installation | Earlier 1.0.98 to local 1.1, both CPUs. Seven native pages and 1,800 game frames per phase, fresh install, upgrade and reopen. App removal preserved the profile. See `install-arm64.log` and `install-x86_64.log`. The older app failed in a separate Unicode home. The Swift-only development build passed fresh use and relaunch in Unicode homes on both CPU targets. The full Unicode upgrade remains open. |
+| Presentation | Swift-only build at 4×, exact game state with visible timing risk. See `swift4x.log` and [status](STATUS.md). |
 
 # Historical verification for 1.0.98
 

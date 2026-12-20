@@ -35,7 +35,7 @@ verify() {
         for (i = 1; i <= 3; i++) if (a[i]+0 != b[i]+0) exit (a[i]+0 < b[i]+0 ? 0 : 1)
         exit 1
     }'
-    for program in MeleeUnlocked MeleeUnlockedLauncher MeleeUnlockedQt; do
+    for program in MeleeUnlocked MeleeUnlockedLauncher; do
         universal "$candidate/Contents/MacOS/$program"
     done
 }

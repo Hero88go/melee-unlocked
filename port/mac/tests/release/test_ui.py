@@ -4,14 +4,14 @@ from pathlib import Path
 import unittest
 
 LAUNCHER = Path(__file__).resolve().parents[2]/'launcher'
-QT = LAUNCHER.parents[1]/'linux/launcher/qt'
+CORE = LAUNCHER.parents[1]/'linux/launcher/core'
 
 
 class NativePresentation(unittest.TestCase):
-    def test_both_styles_share_the_same_presenters(self):
+    def test_swift_launcher_has_one_set_of_presenters(self):
         source = (LAUNCHER/'App.swift').read_text()
         shared = source.split('struct StyleRoot: View {', 1)[1].split('struct ContentView:', 1)[0]
-        self.assertIn('BrawlRoot()', shared)
+        self.assertNotIn('BrawlRoot()', shared)
         self.assertIn('ContentView()', shared)
         for key in ('showCrashPrompt', 'showUpdatePrompt', 'showWhatsNew'):
             self.assertEqual(shared.count('isPresented: $store.'+key), 1)
@@ -31,18 +31,14 @@ class NativePresentation(unittest.TestCase):
     def test_hidden_capture_cannot_start_qt(self):
         main = (LAUNCHER/'main.swift').read_text()
         self.assertIn('let captureFlags = ["--screenshot-pages", "--tag-frames"]', main)
-        self.assertRegex(main, r'if !capturing && !arguments.contains\("--mac-style"\) && '
-                               r'!arguments.contains\("--brawl-native"\) &&\s+iniSaysWindowsStyle\(\) '
-                               r'\{ startWindowsStyle\(\) \}')
+        for path in LAUNCHER.glob('*.swift'):
+            for obsolete in ('MeleeUnlockedQt', 'startWindowsStyle', 'StyleChoice', 'macstyle=', '--brawl-native'):
+                self.assertNotIn(obsolete, path.read_text())
 
     def test_first_lobby_asks_before_creating(self):
-        for file in ('LobbyViews.swift', 'BrawlNative.swift'):
-            native = (LAUNCHER/file).read_text()
-            self.assertIn('CreateRoomButton()', native)
-            self.assertNotIn('Core.act("create_room",', native)
-        qt = (QT/'MainWindow.cpp').read_text()
-        self.assertIn('case skin::A_CREATE:\n#ifdef __APPLE__\n      dialogs::create_room(this);', qt)
-        self.assertEqual(qt.count('if (!ready_to_play(this)) break;'), 2)
+        native = (LAUNCHER/'LobbyViews.swift').read_text()
+        self.assertIn('CreateRoomButton()', native)
+        self.assertNotIn('Core.act("create_room",', native)
 
     def test_room_dispatch_preserves_identity_and_mode(self):
         native = (LAUNCHER/'LobbyViews.swift').read_text()
@@ -51,9 +47,7 @@ class NativePresentation(unittest.TestCase):
         self.assertIn('for row in RoomRow.list(store.lobby["rooms"].a)', chat)
         self.assertIn('RoomButton(r: room)', chat)
         self.assertEqual(sum(p.read_text().count('Core.act("room_join"') for p in LAUNCHER.glob('*.swift')), 1)
-        qt = (QT/'MainWindow.cpp').read_text()
-        self.assertIn('core::yglobby::join_room(s.lobby.rooms[size_t(arg)])', qt)
-        core = (QT.parent/'core/yglobby_core.cpp').read_text()
+        core = (CORE/'yglobby_core.cpp').read_text()
         route = core.split('void join_room(const Room& shown)', 1)[1].split('#else', 1)[0]
         self.assertIn('mac_room::select(current().rooms, shown, &room)', route)
         self.assertIn('yg::watch(in::wide(room.code))', route)
@@ -61,16 +55,13 @@ class NativePresentation(unittest.TestCase):
         self.assertIn('join_text(room.code)', route)
         self.assertIn('if (yg::room_locked(code))', core)
 
-    def test_qt_first_run_and_update_controls(self):
-        dialogs = (QT/'Dialogs.cpp').read_text()
-        self.assertIn('#ifndef __APPLE__\n  } else if (desktop_entry::offer_due())', dialogs)
-        self.assertIn('QApplication::activeModalWidget()', dialogs)
-        self.assertIn('automatic->setChecked(core::versions::auto_update())', dialogs)
-        window = (QT/'MainWindow.cpp').read_text()
-        self.assertIn('case pages::G_AUTO_UPDATE: core::versions::set_auto_update(!core::versions::auto_update())', window)
-        self.assertIn('swift_chat::settings(&dialog)', window)
+    def test_saved_disc_controls_first_page(self):
         model = (LAUNCHER/'Core.swift').read_text()
-        self.assertIn('if app["options"]["lobby_beta"].b, let l = take("lobby", &lobbyText)', model)
+        self.assertIn('refresh(starting: true)', model)
+        self.assertIn('if starting && page == .play && !app["iso_ok"].b { page = .game }', model)
+        pages = (LAUNCHER/'Pages.swift').read_text()
+        for action in ('choose_disc', 'yg_connect', 'auto_update'):
+            self.assertIn(f'Core.act("{action}"', pages)
 
     def test_translation_requires_a_public_line_choice(self):
         source = (LAUNCHER/'ChatViews.swift').read_text()
@@ -93,10 +84,5 @@ class NativePresentation(unittest.TestCase):
         self.assertIn('if accepting { join(invite.key.code, invite.name) }', lobby)
         self.assertIn('Core.act("party_code", ["s": code, "from": name])', lobby)
         self.assertIn('live = Self.matches(l, category: category, search: search)', lobby)
-        window = (QT/'MainWindow.cpp').read_text()
-        self.assertIn('if (s.nav == 1) canvas_->filter_matches(s.lobby)', window)
-        self.assertIn('core::yglobby::watch(s.lobby.live[size_t(arg)].code)', window)
-
-
 if __name__ == '__main__':
     unittest.main()

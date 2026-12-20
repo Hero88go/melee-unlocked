@@ -303,30 +303,26 @@ enum LayoutTests {
             draw(SettingsPage(group: group), size: CGSize(width: panel.width-231, height: panel.height),
                  dark: dark, name: prefix+"-settings-\(group)", save: save && group == 9, interactive: false)
           }
-          for brawl in [false, true] {
-            StyleChoice.shared.brawl = brawl
-            let style = brawl ? "brawl" : "mac"
-            for section in ["play", "beta", "spectate", "game", "replays", "mods", "build", "report"]
-                where !short || ["play", "beta", "spectate", "game", "build"].contains(section) {
-              if section == "beta" || section == "play" || section == "spectate" {
-                var state = app
-                var options = J(app["options"]).raw
-                options["lobby_beta"] = section == "beta"
-                state["options"] = options
-                // Plain model data only. Never start a session or request a login code.
-                let populated = section != "beta" || dark
-                if populated { state["yougame"] = me.merging(["signed_in": true]) { _, new in new } }
-                var data = populated ? roster.merging(["chat": ["signed_in": true, "loaded": true]]) { _, new in new } : guest
-                if section == "spectate" { data["live"] = live }
-                if section == "beta" && dark { data["dms"] = [invite] }
-                store.lobby = J(data)
-                store.app = J(state)
-              }
-              store.page = Page(rawValue: section) ?? .play
-              let name = prefix + "-" + style + "-" + section
-              draw(StyleRoot(), size: size, dark: dark || brawl, name: name,
-                   save: save && (short || ["play", "beta", "spectate", "game"].contains(section)), interactive: interactive)
+          for section in ["play", "beta", "spectate", "game", "replays", "mods", "build", "report"]
+              where !short || ["play", "beta", "spectate", "game", "build"].contains(section) {
+            if section == "beta" || section == "play" || section == "spectate" {
+              var state = app
+              var options = J(app["options"]).raw
+              options["lobby_beta"] = section == "beta"
+              state["options"] = options
+              // Plain model data only. Never start a session or request a login code.
+              let populated = section != "beta" || dark
+              if populated { state["yougame"] = me.merging(["signed_in": true]) { _, new in new } }
+              var data = populated ? roster.merging(["chat": ["signed_in": true, "loaded": true]]) { _, new in new } : guest
+              if section == "spectate" { data["live"] = live }
+              if section == "beta" && dark { data["dms"] = [invite] }
+              store.lobby = J(data)
+              store.app = J(state)
             }
+            store.page = Page(rawValue: section) ?? .play
+            let name = prefix + "-mac-" + section
+            draw(StyleRoot(), size: size, dark: dark, name: name,
+                 save: save && (short || ["play", "beta", "spectate", "game"].contains(section)), interactive: interactive)
           }
         }
       }

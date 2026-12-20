@@ -1,5 +1,9 @@
 # Private launcher and game rehearsal
 
+## Windows test coverage
+
+The Windows [two-game harness](../../../../tools/yougame_fake/e2e.py) uses a local service. Its [bridge](../../../../tools/yougame_fake/fake_bridge.py) creates synthetic players and connects the game processes to that service. The [direct pair tool](../../../../tools/online_pair.py) defaults to local peering. Its real mode requires existing Slippi profiles. Neither provisions live YouGame accounts. On Mac, the party harness below checks real launcher callbacks, private tickets, game handoff and return against a loopback service.
+
 Run from the repository root after packaging both CPU slices and the universal app. Set `MELEE_CHECK_DISC` to the absolute path of a local NTSC 1.02 test disc outside personal folders. The tests need the matching launcher objects. The game stays headless and muted.
 
 The following checks open no services or games.

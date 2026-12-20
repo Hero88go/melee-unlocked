@@ -320,21 +320,3 @@ enum Rail {
   }
   static func bringBack(_ dir: String) { for e in exts { try? FileManager.default.removeItem(atPath: dir + "/rail-image." + e) } }
 }
-
-/// The Qt launcher beside this program (the old Brawl Online window), when this copy has it.
-var windowsStyleProgram: String {
-  URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("MeleeUnlockedQt").path
-}
-var hasWindowsStyle: Bool { FileManager.default.isExecutableFile(atPath: windowsStyleProgram) }
-/// The Windows style: the Qt launcher beside this program, with the same arguments. Without it (a copy that has no Qt
-/// window), nothing happens and the SwiftUI window opens: the launcher never quits on a style it cannot show.
-func startWindowsStyle() {
-  guard hasWindowsStyle else { return }
-  let qt = windowsStyleProgram
-  var args: [UnsafeMutablePointer<CChar>?] = CommandLine.arguments.map { strdup($0) }
-  args[0] = strdup(qt)
-  args.append(nil)
-  execv(qt, args)
-  perror("the Windows style could not start")
-  exit(1)
-}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Exercise the native launcher bridge and the shared Qt sign-in callback offline.
+// Exercise the native launcher bridge and the shared sign-in callback offline.
 #include "bridge.h"
 #include "launcher_core.h"
 #include <chrono>
@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
   mu_init(1, argv);
   const std::string step = argv[1];
   int rc = 0;
-  if (step == "native" || step == "qt") {
+  if (step == "native" || step == "core") {
     mu_free(mu_do(R"({"op":"yg_app"})"));
     for (int i = 0; i < 100 && core::yougame::state().busy; ++i)
       std::this_thread::sleep_for(std::chrono::milliseconds(20));

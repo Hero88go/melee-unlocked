@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SIGNING = ROOT/'build-mac-signing'
 ENTITLEMENTS = ROOT/'port/mac/MeleeUnlocked.entitlements'
 ARCHES = ('arm64', 'x86_64')
-PROGRAMS = ('MeleeUnlocked', 'MeleeUnlockedQt', 'MeleeUnlockedLauncher')
+PROGRAMS = ('MeleeUnlocked', 'MeleeUnlockedLauncher')
 
 def run(*command, capture=False):
     # Keep the signing identity and profile out of command logs.
@@ -108,10 +108,13 @@ def preflight(app):
                 or row.get('host_entry') != 'port/app/main.cpp' or row.get('build_script') != 'port/mac/build_full.py'):
             raise SystemExit(f'Invalid release manifest for {arch}')
         check_game(resources, arch, row.get('game_sha256'))
-    for entry in ['Frameworks/libSDL2-2.0.0.dylib', 'PlugIns/platforms/libqcocoa.dylib',
+    for entry in ['Frameworks/libSDL2-2.0.0.dylib',
                   'Resources/bin/glslangValidator', 'Resources/bin/spirv-cross', 'Resources/tools/xdelta3']:
         if not (contents/entry).is_file():
             raise SystemExit(f'Missing {entry}')
+    extras = {path.name for path in (contents/'MacOS').iterdir()} - set(PROGRAMS)
+    if extras or (contents/'PlugIns').exists() or any((contents/'Frameworks').glob('Qt*')) or (resources/'qt.conf').exists():
+        raise SystemExit('Expected only the game and Swift launcher without extra launcher components')
     binaries = nested_code(contents) + [contents/'MacOS'/name for name in PROGRAMS]
     for path in binaries:
         if not path.is_file() or not os.access(path, os.X_OK):
@@ -120,7 +123,7 @@ def preflight(app):
     loads = run('/usr/bin/otool', '-arch', 'all', '-l', *binaries, capture=True)
     for path in re.findall(r'^\s+(?:path|name) (/.*?) \(offset \d+\)$', loads, re.MULTILINE):
         if not path.startswith(('/System/Library/', '/usr/lib/')):
-            raise SystemExit('Release contains a build-machine library path. Rebuild the host and both launchers.')
+            raise SystemExit('Release contains a build-machine library path. Rebuild the host and Swift launcher.')
     run('/bin/sh', ROOT/'port/tests/agent_test_hook_absent.sh', contents/'MacOS/MeleeUnlocked', capture=True)
     print(f'Bundle check passed for {version}, both game libraries and {len(binaries)} universal binaries.')
     return version
@@ -137,7 +140,6 @@ def sign(app, who):
     # Only the game host maps the ELF into executable memory and captures
     # voice chat. Signing the bundle signs its principal executable.
     codesign(contents/'MacOS/MeleeUnlocked', entitlements=True)
-    codesign(contents/'MacOS/MeleeUnlockedQt')
     codesign(app)
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', '--verbose=2', app)
 

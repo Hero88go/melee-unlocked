@@ -1,8 +1,8 @@
 """Package one Mac slice or a universal app from existing local build inputs."""
 from pathlib import Path
 import bundle_icon, prepare_content
-from build_full import ARCH, DEPS, GAME_LIBRARY, SDL, TOOLS, SHADER_SEED, build_dir
-import argparse, hashlib, json, os, plistlib, re, runpy, shutil, subprocess, sys
+from build_full import ARCH, GAME_LIBRARY, SDL, TOOLS, SHADER_SEED, build_dir
+import argparse, hashlib, json, plistlib, re, runpy, shutil, subprocess, sys
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT/'build-mac-full'
 APP = BUILD/'MeleeUnlocked.app'
@@ -14,7 +14,7 @@ def mac_readme(version, cpu):
 
 Requires macOS 15 or later. Intel Macs need AVX2 and FMA.
 Move MeleeUnlocked.app to Applications, open the launcher and select your own
-Melee NTSC 1.02 disc image. Use Look to change launcher style.
+Melee NTSC 1.02 disc image. Select Play to start offline without a YouGame account.
 
 Updating
 The launcher checks at startup. You decide when to install unless you turn on
@@ -69,10 +69,10 @@ def universal(output_dir, unsigned=False):
         shutil.rmtree(out)
     shutil.copytree(apps['arm64'], out, symlinks=False)
     exe = out/'Contents/MacOS/MeleeUnlocked'
-    for program in ['MeleeUnlocked', 'MeleeUnlockedLauncher', 'MeleeUnlockedQt']:
+    for program in ['MeleeUnlocked', 'MeleeUnlockedLauncher']:
         parts = [str(app/'Contents/MacOS'/program) for app in (apps['arm64'], apps['x86_64'])]
         if not all(Path(part).is_file() for part in parts):
-            raise SystemExit(f'Both launcher styles and the game are required for release. Missing {program}.')
+            raise SystemExit(f'The Swift launcher and game are required for release. Missing {program}.')
         merged = out/'Contents/MacOS'/program
         subprocess.run(['/usr/bin/lipo', '-create', *parts, '-output', str(merged)], check=True)
         # Local slices retain their debug info. Remove object paths from the shipping archive.
@@ -146,55 +146,19 @@ def main():
     launcher = (BUILD/'MeleeUnlockedLauncher').is_file()
     if launcher:
         copy(BUILD/'MeleeUnlockedLauncher', contents/'MacOS/MeleeUnlockedLauncher')   # the Mac style (SwiftUI)
-        copy(BUILD/'MeleeUnlockedQt', contents/'MacOS/MeleeUnlockedQt')               # the Windows style (Qt)
         for icon in sorted((ROOT/'port/app/stock_icons').glob('*.ico')):             # the Mac style's stock icons
             copy(icon, res/'ui/stock_icons'/icon.name)
         for emote in sorted((ROOT/'port/app/emotes').glob('*.png')):                 # the chat's :walter: and :bailey:
             copy(emote, res/'ui/emotes'/emote.name)
     copy(SDL/'lib/libSDL2-2.0.0.dylib', contents/'Frameworks/libSDL2-2.0.0.dylib')
     if launcher:
-        # The launcher's Qt 6 (LGPLv3, linked dynamically) as plain libraries in Frameworks (<module>.dylib): a
-        # framework folder without its symlinks is not a bundle codesign accepts, and the bundle keeps no symlinks.
-        # Each load name is rewritten to match; the plugins it loads are found through Resources/qt.conf.
-        qt = Path(os.environ.get('MELEE_MAC_QT', str(DEPS / 'qt/6.8.3/macos'))).resolve()
-        modules = ['QtCore', 'QtGui', 'QtWidgets', 'QtSvg', 'QtNetwork', 'QtDBus']
-        def plain_qt(binary):
-            changes = []
-            for m in modules:
-                changes += ['-change', f'@rpath/{m}.framework/Versions/A/{m}', f'@rpath/{m}.dylib']
-            subprocess.run(['/usr/bin/install_name_tool', *changes, str(binary)], check=True, capture_output=True)
-        def local_rpaths_off(binary):
-            # The build machine's own folders (SDL, Qt) are never a shipped program's search path.
-            text = subprocess.run(['/usr/bin/otool', '-l', str(binary)], check=True, capture_output=True, text=True).stdout
-            for path in sorted(set(re.findall(r'path (/\S+) \(offset', text))):
-                subprocess.run(['/usr/bin/install_name_tool', '-delete_rpath', path, str(binary)], check=True, capture_output=True)
-        changed = []
-        for m in modules:
-            lib = contents/'Frameworks'/(m + '.dylib')
-            copy(qt/'lib'/(m + '.framework')/'Versions/A'/m, lib)
-            subprocess.run(['/usr/bin/install_name_tool', '-id', f'@rpath/{m}.dylib', str(lib)], check=True, capture_output=True)
-            plain_qt(lib); changed.append(lib)
-        for plugin in ['platforms/libqcocoa', 'platforms/libqoffscreen', 'imageformats/libqsvg', 'imageformats/libqjpeg',
-                       'imageformats/libqgif', 'imageformats/libqico', 'iconengines/libqsvgicon', 'styles/libqmacstyle']:
-            dst = contents/'PlugIns'/(plugin + '.dylib')
-            copy(qt/'plugins'/(plugin + '.dylib'), dst)
-            plain_qt(dst); changed.append(dst)
-        plain_qt(contents/'MacOS/MeleeUnlockedQt')
-        for program in ['MeleeUnlockedQt', 'MeleeUnlockedLauncher']:
-            local_rpaths_off(contents/'MacOS'/program)
-            changed.append(contents/'MacOS'/program)
-        # A changed program's own signature no longer matches it: each gets an ad-hoc one again (Apple silicon runs
-        # nothing unsigned). A release signs them all with its Developer ID (sign_notarize.py).
-        for binary in ([] if args.unsigned else changed):
+        # Strip the development SDL search path from the shipped launcher.
+        binary = contents/'MacOS/MeleeUnlockedLauncher'
+        text = subprocess.run(['/usr/bin/otool', '-l', str(binary)], check=True, capture_output=True, text=True).stdout
+        for path in sorted(set(re.findall(r'path (/.*?) \(offset', text))):
+            subprocess.run(['/usr/bin/install_name_tool', '-delete_rpath', path, str(binary)], check=True, capture_output=True)
+        if not args.unsigned:
             subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(binary)], check=True, capture_output=True)
-        (res/'qt.conf').parent.mkdir(parents=True, exist_ok=True)
-        (res/'qt.conf').write_text('[Paths]\nPlugins = PlugIns\n')
-        (res/'licenses').mkdir(parents=True, exist_ok=True)
-        (res/'licenses/Qt.txt').write_text(
-            'The launcher uses Qt 6.8.3 (QtCore, QtGui, QtWidgets, QtSvg, QtNetwork, QtDBus and the plugins in\n'
-            'Contents/PlugIns), unmodified, under the GNU Lesser General Public License version 3. Qt is linked\n'
-            'dynamically: replace the Qt libraries in Contents/Frameworks to use another build. Its source is at\n'
-            'https://download.qt.io/official_releases/qt/6.8/6.8.3/. The GPL version 3 text is COPYING.txt.\n')
     content = prepare_content.CONTENT
     prepare_content.validate(content)
     for name in prepare_content.STAGES:

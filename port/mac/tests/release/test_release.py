@@ -56,7 +56,7 @@ class ReleaseTests(unittest.TestCase):
                     CFBundleShortVersionString=self.version, CFBundleVersion=self.version)
         (self.contents/'Info.plist').write_bytes(plistlib.dumps(info))
         (self.resources/'update.sh').write_bytes((MAC/'update.sh').read_bytes())
-        binaries = ['Frameworks/libSDL2-2.0.0.dylib', 'PlugIns/platforms/libqcocoa.dylib',
+        binaries = ['Frameworks/libSDL2-2.0.0.dylib',
                     'Resources/bin/glslangValidator', 'Resources/bin/spirv-cross', 'Resources/tools/xdelta3']
         for name in binaries + ['MacOS/'+p for p in release.PROGRAMS]:
             exe = self.contents/name
@@ -83,7 +83,7 @@ class ReleaseTests(unittest.TestCase):
         commands = [call.args for call in self.commands.call_args_list]
         self.assertEqual({args[0] for args in commands}, {'/bin/sh', '/usr/bin/lipo', '/usr/bin/otool'})
         slices = [args for args in commands if args[0] == '/usr/bin/lipo']
-        self.assertEqual(len(slices), 8)
+        self.assertEqual(len(slices), 6)
         self.assertTrue(all(args[-1] == '-archs' for args in slices))
 
     def test_requires_exact_architectures(self):
@@ -159,9 +159,15 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, 'microphone|play link'):
                     release.preflight(self.app)
 
+    def test_extra_launcher_rejected(self):
+        self.assertEqual(set(release.PROGRAMS), {'MeleeUnlocked', 'MeleeUnlockedLauncher'})
+        (self.contents/'MacOS/MeleeUnlockedQt').touch()
+        with self.assertRaisesRegex(SystemExit, 'extra launcher'):
+            release.preflight(self.app)
+
     def test_missing_launcher_rejected(self):
-        (self.contents/'MacOS/MeleeUnlockedQt').unlink()
-        with self.assertRaisesRegex(SystemExit, 'MeleeUnlockedQt'):
+        (self.contents/'MacOS/MeleeUnlockedLauncher').unlink()
+        with self.assertRaisesRegex(SystemExit, 'MeleeUnlockedLauncher'):
             release.preflight(self.app)
 
     def test_build_machine_load_paths_rejected(self):

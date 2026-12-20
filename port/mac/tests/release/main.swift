@@ -16,7 +16,6 @@ if let at = CommandLine.arguments.firstIndex(of: "--screenshot-pages") {
   }
   mu_init(CommandLine.argc, CommandLine.unsafeArgv)
   MainActor.assumeIsolated {
-    StyleChoice.shared.brawl = CommandLine.arguments.contains("--brawl-native")
     Screenshots.run(into: URL(fileURLWithPath: CommandLine.arguments[at + 1]))
   }
   exit(0)
@@ -56,8 +55,6 @@ MainActor.assumeIsolated {
   let store = Store.shared
   store.page = .build
   let automatic = CommandLine.arguments.contains("--auto")
-  let brawl = CommandLine.arguments.contains("--brawl-native")
-  StyleChoice.shared.brawl = brawl
   let optedOut = CommandLine.arguments.contains("--opt-out")
   precondition(Core.get("app_snapshot")["versions"]["auto_update"].b == optedOut)
   // Keep release notes open while a new check finishes. Reading the state
@@ -72,9 +69,9 @@ MainActor.assumeIsolated {
   store.drafts["friend"] = "private ✨"
   store.drafts[kParty] = "party"
   precondition(store.drafts[kAll].isEmpty && store.drafts["other"].isEmpty)
-  StyleChoice.shared.brawl.toggle()
+  store.page = .game
   precondition(store.drafts["friend"] == "private ✨" && store.drafts[kParty] == "party")
-  StyleChoice.shared.brawl = brawl
+  store.page = .build
   store.lobby = J(["party": ["code": "two"]])
   precondition(store.drafts["friend"] == "private ✨" && store.drafts[kParty].isEmpty)
   store.app = app
@@ -120,5 +117,5 @@ MainActor.assumeIsolated {
     precondition(store.app["update"]["enabled"].b)
   }
   mu_shutdown()
-  print("PASS", brawl ? "Brawl" : "Mac", automatic ? "automatic" : "ask")
+  print("PASS", "Mac", automatic ? "automatic" : "ask")
 }

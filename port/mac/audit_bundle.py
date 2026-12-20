@@ -39,8 +39,6 @@ def verify_layout(app, version):
         cache = resources/'shader-seed'/f'gx-gl410-v2-s{s}'
         require((cache/'recipes.bin').stat().st_size > 0 and any(cache.glob('vs-*.glsl')) and
                 any(cache.glob('ps-*.glsl')), f'Incomplete {s}x shader cache')
-    for name in release_inputs.PLUGINS:
-        require((c/'PlugIns'/(name+'.dylib')).is_file(), f'Plug-in missing {name}')
     for name in ['Sys/GC/dsp_coef.bin', 'SysPlayback/GC/dsp_coef.bin', 'Shaders/crt-shaders.pak',
                  'ui/bailey.bmp', 'TrainingMods.md', 'licenses/phillip-slippi-ai-MIT.txt']:
         require((resources/name).stat().st_size > 0, f'Empty {name}')
@@ -83,7 +81,7 @@ def audit(app, *, unsigned=False):
     else:
         subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', app], check=True)
     print(f'{version} verified {len(binaries)} universal app components, {len(libs)} library names, '
-          'icon, launchers, overlays, AI, notices and 2x, 3x and 4x shader caches.')
+          'icon, Swift launcher, overlays, AI, notices and 2x, 3x and 4x shader caches.')
 
 
 if __name__ == '__main__':

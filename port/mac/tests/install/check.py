@@ -51,7 +51,7 @@ def launch(app, home, arch, step, disc):
     require(env['SDL_AUDIODRIVER'] == 'dummy' and env['SDL_MAC_BACKGROUND_APP'] == '1', 'Unsafe audio setting')
     prefix = ['/usr/bin/sandbox-exec', '-p', OFFLINE, '/usr/bin/arch', '-'+arch]
     with (dest/'launcher.log').open('wb') as log:
-        proc = subprocess.run([*prefix, macos/'MeleeUnlockedLauncher', '--mac-style', '--screenshot-pages', dest],
+        proc = subprocess.run([*prefix, macos/'MeleeUnlockedLauncher', '--screenshot-pages', dest],
                        cwd=home, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=180)
     if proc.returncode:
         check_profile(home)

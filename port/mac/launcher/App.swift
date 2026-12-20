@@ -7,7 +7,6 @@ import SwiftUI
 struct MeleeUnlockedApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
   @StateObject private var store = Store.shared
-  @StateObject private var style = StyleChoice.shared
   var body: some Scene {
     Window("Melee Unlocked", id: "main") {
       StyleRoot().environmentObject(store)
@@ -59,13 +58,6 @@ struct LauncherCommands: Commands {
   var body: some Commands {
     CommandGroup(replacing: .newItem) {}
     CommandMenu(L("Look")) {
-      Button((StyleChoice.shared.brawl ? "" : "✓ ") + L("Mac style")) { StyleChoice.shared.set(brawl: false) }
-      Button((StyleChoice.shared.brawl ? "✓ " : "") + L("Brawl Online style")) { StyleChoice.shared.set(brawl: true) }
-      if hasWindowsStyle {
-        Button(L("Brawl Online style (old Qt window)")) { Core.act("ini", ["key": "macstyle", "s": "0"]); startWindowsStyle() }
-      }
-      Divider()
-      // Windows' Launcher color: one colour for both styles (skincolor=): the Mac style's accent, the Windows style's palette.
       Button(L("Launcher color...")) { LauncherColor.shared.show(store.app["skin_color"].i()) }
       Button(L("Default color")) { Core.act("skin_color", ["n": -1]) }.disabled(!store.app["skin_color_set"].b)
       Divider()
@@ -144,14 +136,10 @@ struct LauncherCommands: Commands {
   }
 }
 
-/// The window's content: the Mac style, or the Brawl Online style (BrawlNative.swift).
 struct StyleRoot: View {
-  @ObservedObject var style = StyleChoice.shared
   @EnvironmentObject var store: Store
   var body: some View {
-    Group {
-      if style.brawl { BrawlRoot() } else { ContentView() }
-    }
+    ContentView()
     .alert(L("Melee Unlocked stopped with an error. Send the crash report to the developer?"), isPresented: $store.showCrashPrompt) {
       Button(L("Send")) { Core.act("report", ["s": ""]); Core.act("crash_clear"); store.showCrashPrompt = false }
       Button(L("Not now"), role: .cancel) { Core.act("crash_clear") }
@@ -441,8 +429,7 @@ enum Screenshots {
       window.isReleasedWhenClosed = false
       window.ignoresMouseEvents = true
       window.title = "Melee Unlocked"
-      // Exercise both appearances independently of the desktop preference.
-      window.appearance = NSAppearance(named: StyleChoice.shared.brawl ? .darkAqua : .aqua)
+      window.appearance = NSAppearance(named: .aqua)
       window.contentView = host
       for _ in 0..<10 {
         host.layoutSubtreeIfNeeded()
