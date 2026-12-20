@@ -55,6 +55,10 @@ def generate(command, path):
     else:
         pending.unlink()
 
+def compiler_flags():
+    return ['-arch',ARCH,'-mmacosx-version-min=15.0','-O2','-g','-fno-strict-aliasing',
+             '-ffp-contract=off','-pthread','-Wno-unknown-pragmas','-Wno-multichar','-Wno-deprecated-declarations']
+
 def build_launcher(flags, version):
     """Link the shared launcher core to the native SwiftUI front end."""
     objects = BUILD/'launcher-objects'
@@ -143,6 +147,7 @@ def main():
     parser.add_argument('--squad-strike', action=argparse.BooleanOptionalAction,
                         default=squad_env(),
                         help='MELEE_SQUAD_STRIKE: squad host ABI, on by default as in every release (pair with a matching game library)')
+    parser.add_argument('--launcher-only', action='store_true', help='Build the Swift launcher without private game inputs')
     args = parser.parse_args()
     if args.arch != ARCH:
         sys.exit('Pick the slice with MELEE_MAC_ARCH so check_full.py and package_full.py agree: MELEE_MAC_ARCH=' + args.arch)
@@ -157,6 +162,9 @@ def main():
     BUILD = build_dir(args.agent_test_hook, args.squad_strike)
     os.chdir(ROOT)
     BUILD.mkdir(exist_ok=True)
+    if args.launcher_only:
+        build_launcher(compiler_flags(), (ROOT/'VERSION').read_text().strip())
+        return
     gen = BUILD / 'gen/port-generated'
     primary = build_dir(False, True, 'x86_64')
     if BUILD != primary:
@@ -221,8 +229,7 @@ def main():
     sources += [Path('port/third_party/imgui', p) for p in ['imgui.cpp','imgui_draw.cpp','imgui_tables.cpp',
         'imgui_widgets.cpp','backends/imgui_impl_sdl2.cpp','backends/imgui_impl_opengl3.cpp','backends/imgui_impl_vulkan.cpp']]
     version = (ROOT/'VERSION').read_text().strip()
-    flags = ['-arch',ARCH,'-mmacosx-version-min=15.0','-O2','-g','-fno-strict-aliasing',
-             '-ffp-contract=off','-pthread','-Wno-unknown-pragmas','-Wno-multichar','-Wno-deprecated-declarations']
+    flags = compiler_flags()
     cpp = ['-std=c++17','-include','port/linux/compat/windows.h','-DMELEE_LINUX','-DGX_PC_SETTINGS',
            '-DMELEE_SOURCE_PORT', '-DMELEE_MAC_DIRECT_ADAPTER=1', f'-DMELEE_PORT_VERSION="{version}"','-DMELEE_CPU_BASELINE_NAME="AVX2"' if ARCH == 'x86_64' else '-DMELEE_CPU_BASELINE_NAME="ARM64"',
            '-DMELEE_GAME_LIBRARY_NAME="melee_game.so"','-DYOUGAME_RANKED_BRANCH=1','-DYOUGAME_COMPAT_TAG=""',

@@ -4,7 +4,7 @@ For 1.1.0, plan a **GitHub draft first**. This lets you review all three downloa
 
 ## Review on Windows
 
-1. Open [draft PR #176](https://github.com/Hero88go/melee-unlocked/pull/176). Review the checks, the Mac workflow, the launcher update behavior and the [1.1.0 release notes](../../release/RELEASE_NOTES_1.1.0.md).
+1. Open [PR #176](https://github.com/Hero88go/melee-unlocked/pull/176). Review the checks, the Mac workflow, the launcher update behavior and the [1.1.0 release notes](../../release/RELEASE_NOTES_1.1.0.md).
 2. For local review, open PowerShell in a clean checkout with GitHub CLI available. These commands fetch the PR without merging or publishing.
 
    ```powershell
@@ -15,6 +15,22 @@ For 1.1.0, plan a **GitHub draft first**. This lets you review all three downloa
    ```
 
 3. Resolve the open gates in [launch status](STATUS.md) before shipping. Once the changes are approved, merge through GitHub. Use the reviewed commit on main for the hosted workflow. Keep private build inputs, disc images, user profiles and signing files out of the checkout.
+
+## Automatic launcher checks
+
+On pull requests and pushes to main, **Mac launcher checks** builds the Swift launcher for both processors on a GitHub-hosted Mac. It downloads SDL from its pinned upstream release, verifies the archive digest, links both slices, and runs isolated sign-in and regression checks. This job has read-only repository access and uses no signing secrets, game disc or private kit. It does not upload an app. To reproduce it in a clean checkout on Apple silicon with Xcode, CMake, Ninja and Python 3 installed, run `nice -n 15 bash port/mac/check_launcher.sh`.
+
+## Configure the GitHub environment from Windows
+
+In a checkout of this PR with Python 3 and GitHub CLI authenticated as the repository administrator, run the following once.
+
+```powershell
+py -3 port/mac/setup_release.py --create
+```
+
+This creates a missing `mac-release` environment with the repository owner as a required reviewer and selects the main branch and v* tags. It leaves an existing environment untouched. An initial failure listing missing names is expected before the private inputs and secrets below are configured. Run `py -3 port/mac/setup_release.py` for a read-only recheck. Both modes check names only and never upload signing materials. Use the protected environment settings to supply values. Review the exact commit before approving a release job.
+
+Cloud Managed Developer ID permission in App Store Connect can enable Xcode distribution. The hosted job uses a separately provisioned Developer ID Application certificate and private key in a password-protected PKCS#12 file, plus notarization API credentials. Granting cloud access alone does not populate GitHub secrets. An unsigned review archive cannot be published as the Mac download.
 
 ## One-time setup before a public release
 
