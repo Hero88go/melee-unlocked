@@ -528,7 +528,7 @@ class VertexDecodeWorker {
  public:
   ~VertexDecodeWorker() {
     if (!started_) return;
-    { std::lock_guard<std::mutex> lock(mutex_); stop_ = true; publish_locked(); }
+    { std::lock_guard<std::mutex> lock(mutex_); stop_ = true; publish_locked(); wake_.notify_one(); }
     thread_.join();
   }
   static bool wanted() { return host::game_image != nullptr; }
@@ -1535,6 +1535,11 @@ std::function<void()> capture_boot_state() {
 void init(Backend* backend) {
   g_vertex_decoder.join();
   g_backend = backend;
+#ifdef MU_IOS
+  // A second game in this process must never consume a previous partial command.
+  g_buf.clear(); g_buf_pos = g_parse_need = 0;
+  g_frame_sequence = 0;
+#endif
   std::memset(&g_bp, 0, sizeof g_bp);
   std::memset(&g_cp, 0, sizeof g_cp);
   ++g_cp_generation;

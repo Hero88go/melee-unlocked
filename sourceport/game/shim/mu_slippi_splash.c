@@ -539,8 +539,11 @@ void mu_slippi_ingame_hud_init(void)
          * pos_x. */
         {
             extern int mu_player_badge(int slot);   /* shim/mu_entry.c: 3 a player on Melee for the Wii */
+            extern int mu_player_mobile(int slot);
+            const int mobile = i < 4 && mu_player_mobile(i);
+            const char* platform = mobile ? "MOBILE" : "Wii";
             hud_wii_texts[i] = NULL;
-            if (i < 4 && mu_player_badge(i) == 3) {
+            if (i < 4 && (mobile || mu_player_badge(i) == 3)) {
                 GXColor wii_blue = { 0x34, 0xBE, 0xED, 255 };
                 /* Measured on captures (12-13): a name's half width is about 0.44 units a letter-width unit, the plate's
                  * half about 0.61 a clamped unit; the label starts 6 units after whichever ends further right. */
@@ -560,11 +563,11 @@ void mu_slippi_ingame_hud_init(void)
                  * is not drawn on this canvas) */
                 {
                     GXColor shadow = { 0, 0, 0, 255 };
-                    HSD_SisLib_803A6B98(w, 2.5f, 2.5f, "Wii");
+                    HSD_SisLib_803A6B98(w, 2.5f, 2.5f, "%s", platform);
                     HSD_SisLib_803A7548(w, 0, 0.54f, 0.54f);
                     HSD_SisLib_803A74F0(w, 0, &shadow);
                 }
-                HSD_SisLib_803A6B98(w, 0.0f, 0.0f, "Wii");
+                HSD_SisLib_803A6B98(w, 0.0f, 0.0f, "%s", platform);
                 HSD_SisLib_803A7548(w, 1, 0.54f, 0.54f);
                 HSD_SisLib_803A74F0(w, 1, &wii_blue);
             }

@@ -122,6 +122,7 @@ int local_player_slot();
 uint32_t remote_shield_color(int slot);
 // Owner 12-12: Ranked and Unranked searches skip opponents on Melee for the Wii (never Direct or Friends rooms).
 void set_skip_wii_matches(bool on);
+bool player_is_mobile(int slot);
 bool remote_is_wii(int slot);   // that slot's player is on Melee for the Wii
 // Simulation-thread snapshot for local display; names never enter the synchronized game state.
 std::array<std::string, 4> player_names_for_overlay();

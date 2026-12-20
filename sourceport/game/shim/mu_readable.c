@@ -3,7 +3,12 @@
  * The game builds against its own C headers, so the two system calls are declared here, not included. */
 /* mu_uptr comes from mu_native.h, included into every game file by the build. */
 
-#ifdef _WIN32
+#if defined(MU_IOS)
+// Darwin mincore can succeed for an unbacked page. Menu streams are
+// resident in the statically linked game data or console storage.
+extern int mu_ios_text_address(const void*);
+int mu_readable_ptr(const void* p) { return mu_ios_text_address(p); }
+#elif defined(_WIN32)
 typedef struct {
     void* BaseAddress;
     void* AllocationBase;

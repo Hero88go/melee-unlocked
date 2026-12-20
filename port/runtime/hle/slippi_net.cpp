@@ -16,6 +16,9 @@
 #include "slippi_online.h"
 #include "slippi_report.h"
 #include "slippi_account.h"
+#ifdef MU_IOS
+#include "../../ios/Engine/SlippiGrant.h"
+#endif
 #include "yougame_link.h"
 #include "yougame_udp_enet.h"
 #include "yougame_mode_policy.h"
@@ -67,7 +70,7 @@ using json = nlohmann::json;
 
 namespace slippi {
 
-const char* const SLIPPI_SEMVER = "3.7.0";
+const char* const SLIPPI_SEMVER = netplay_version;
 
 // Type-checked reads of JSON that came from a server or a file: a missing key, a null or a value of
 // another type gives the default. None of these throws (value() and get<T>() do on a wrong type).
@@ -242,11 +245,18 @@ static bool mm_test_server(std::string* host, int* port) {
 // ---------------------------------------------------------------- user
 User::User(std::string user_dir, bool slippi_only) : dir_(std::move(user_dir)), slippi_only_(slippi_only) {
   if (host::test_env::agent_copy()) host::log("agent: skipping Slippi Launcher search and server refresh");
+#ifdef MU_IOS
+  // The launcher refreshes the public profile through URLSession.
+  AttemptLogin();
+#else
   if (AttemptLogin() && !host::test_env::agent_copy()) RefreshFromServer();
+#endif
 }
 std::unique_ptr<User> User::GrantedSlippiUser(const std::string& user_dir) {
   if (agent_lock::blocked(agent_lock::Operation::Login)) return nullptr;
+#ifndef MU_IOS
   if (account::app_sign_in().empty()) return nullptr;
+#endif
   auto user = std::make_unique<User>(user_dir, true);
   return user->IsLoggedIn() ? std::move(user) : nullptr;
 }
@@ -435,6 +445,7 @@ bool User::CheckOnlineCompatibility(std::string* error, VersionFetch fetch) {
 
 // An agent copy never signs in, but its check still needs to see the app's hand-off: say whether
 // the granted file is there, without opening or following it, once per change.
+#ifndef MU_IOS
 static void note_agent_grant() {
   static std::mutex grant_mutex;
   static std::string grant_seen = "unset";
@@ -449,7 +460,22 @@ static void note_agent_grant() {
   }
 }
 
+#endif
 bool User::AttemptLogin(bool rediscover) {
+#ifdef MU_IOS
+  // Never search desktop launcher directories on a phone. Do not persist the
+  // imported file, a temporary pathname, or credentials in game logs.
+  if (agent_lock::blocked(agent_lock::Operation::Login)) return false;
+  std::vector<uint8_t> bytes(64 * 1024);
+  int32_t n = mu_ios_read_slippi_profile(bytes.data(), (int32_t)bytes.size());
+  json mobile = json::object();
+  if (n > 0 && (size_t)n <= bytes.size())
+    mobile = json::parse(bytes.begin(), bytes.begin() + n, nullptr, false);
+  std::fill(bytes.begin(), bytes.end(), 0);
+  const bool valid = !account::text(mobile, "uid").empty() &&
+                     !account::text(mobile, "playKey").empty() &&
+                     !account::text(mobile, "connectCode").empty();
+#else
   // Launched by YouGame: the signed-in YouGame player is the account, and the online menus always
   // show the online modes, never Slippi's "log in" (signing in is YouGame's job; a search without a
   // YouGame player says so). Slippi searches separately load only the app's explicit grant.
@@ -483,10 +509,16 @@ bool User::AttemptLogin(bool rediscover) {
   } else if (!account_file_.empty()) {
     profile = account::read(account_file_);
   }
+#endif
   std::lock_guard<std::mutex> lock(mutex_);
   const std::string previous_uid = info_.uid, previous_key = info_.play_key;
+#ifdef MU_IOS
+  if (valid) {
+    const json& j = mobile;
+#else
   if (profile) {
     const json& j = profile.data;
+#endif
     info_.uid = str_or(j, "uid", "");
     info_.play_key = str_or(j, "playKey", "");
     info_.display_name = str_or(j, "displayName", "");
@@ -496,9 +528,10 @@ bool User::AttemptLogin(bool rediscover) {
     if (const json* cm = json_member(j, "chatMessages"))
       if (cm->is_array()) for (const auto& m : *cm) if (m.is_string()) info_.chat_messages.push_back(m.get<std::string>());
     if (info_.chat_messages.size() != 16) info_.chat_messages = GetDefaultChatMessages();
-    bool was = logged_in_;
+#ifndef MU_IOS
+    if (!logged_in_ && !slippi_only_) host::log("slippi: logged in as %s (%s)", info_.display_name.c_str(), info_.connect_code.c_str());
+#endif
     logged_in_ = true;
-    if (logged_in_ && !was && !slippi_only_) host::log("slippi: logged in as %s (%s)", info_.display_name.c_str(), info_.connect_code.c_str());
   } else {
     info_ = UserInfo();
     logged_in_ = false;
@@ -1051,6 +1084,7 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
         remote_build_[pidx].buffer_depth = has_caps5 && (caps5 & MU_BUILD_CAPS5_BUFFER_DEPTH) != 0;
         remote_build_[pidx].meleevs = has_caps5 && (caps5 & MU_BUILD_CAPS5_MELEEVS) != 0;
         remote_build_[pidx].added_fighters = has_caps5 && (caps5 & MU_BUILD_CAPS5_ADDED_FIGHTERS) != 0;
+        remote_build_[pidx].mobile = mu::platform::receivedMobile(has_caps5, caps5);
         remote_build_[pidx].sb_stage = has_caps5 && (caps5 & MU_BUILD_CAPS5_SB_STAGE) != 0;
         remote_build_[pidx].melee103 = has_caps4 && (caps4 & MU_BUILD_CAPS4_20XX103) != 0;
         remote_build_[pidx].arena_stage_pick = has_caps4 && (caps4 & MU_BUILD_CAPS4_ARENA_STAGE_PICK) != 0;
@@ -1556,7 +1590,7 @@ void NetplayClient::SendBuild() {
                   (added_fighters_advertised() ? MU_BUILD_CAPS5_ADDED_FIGHTERS : 0) |
                   (controls::engine_supported() ? MU_BUILD_CAPS5_MOVEMENT_ASSISTS : 0) |
                   (controls::advertise() ? (MU_BUILD_CAPS5_PERSONAL_ROOM | MU_BUILD_CAPS5_BUFFER_DEPTH) : 0) |
-                  (sb_stage_advertised() ? MU_BUILD_CAPS5_SB_STAGE : 0));
+                  (sb_stage_advertised() ? MU_BUILD_CAPS5_SB_STAGE : 0) | mu::platform::localBit);
   host::log("slippi: sending build: %s%s%s", me.mod_view ? "mod " : "retail game", me.mod_view ? name.c_str() : "",
             early ? " (takes early inputs)" : "");
   SendAsync(std::move(p));
@@ -1723,6 +1757,16 @@ bool NetplayClient::RemoteIsWii(int slot) {
   std::lock_guard<std::mutex> lk(build_mutex_);
   for (int i = 0; i < remote_player_count_ && i < REMOTE_PLAYER_MAX; ++i)
     if (remote_build_[i].received && remote_build_[i].port == slot) return remote_build_[i].name == "Melee for the Wii";
+  return false;
+}
+
+bool NetplayClient::RemoteIsMobile(int slot) {
+  if (slot < 0 || slot > 3) return false;
+  std::lock_guard<std::mutex> lk(build_mutex_);
+  for (int i = 0; i < remote_player_count_ && i < REMOTE_PLAYER_MAX; ++i) {
+    const auto& peer = remote_build_[i];
+    if (peer.received && peer.port == slot) return peer.mobile;
+  }
   return false;
 }
 
@@ -3353,6 +3397,7 @@ void Matchmaking::startMatchmaking() {
     const bool login = slippi_user_ && slippi_user_->IsLoggedIn();
     if (unranked && vanilla && user_) {
       // Diagnostics obey the same grant boundary as login, including when no grant exists.
+#ifndef MU_IOS
       const bool app_file = !account::app_sign_in().empty();
       if (login) {
         if (app_file) host::log("slippi: app login file found");
@@ -3361,6 +3406,7 @@ void Matchmaking::startMatchmaking() {
         if (app_file) host::log("slippi: app login file not found (%s)", why);
         else host::log("slippi: no usable login (%s)", why);
       }
+#endif
       // The app hears the link (only the player's own connect code); remixes send nothing.
       yougame::slippi_link(login, login ? slippi_user_->GetUserInfo().connect_code : std::string());
     }

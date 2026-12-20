@@ -6,6 +6,7 @@
 #include <string>
 
 namespace slippi {
+inline constexpr char netplay_version[] = "3.7.0";
 
 // An absent, truncated or malformed server reply is not evidence of compatibility.
 inline bool release_version_valid(const std::string& version) {

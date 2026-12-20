@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "sb_stage_wire.h"
+#include "mobile_platform.h"
 #include "slippi_game_prep.h"
 #include "opponent_display.h"
 #include "slippi_mm_service.h"
@@ -181,6 +182,9 @@ constexpr uint8_t MU_BUILD_CAPS5_ADDED_FIGHTERS = 0x04;
 bool added_fighters_advertised();   // this build sends it (tests can leave it out: MELEE_TEST_NO_ADDED_FIGHTERS)
 // 0x80 this game sends and answers Stage Builder custom stages (NP_MSG_MU_SB_STAGE, sb_stage_wire.h).
 constexpr uint8_t MU_BUILD_CAPS5_SB_STAGE = 0x80;
+static_assert((mu::platform::mobileBit & (MU_BUILD_CAPS5_CONTROLS6 | MU_BUILD_CAPS5_MELEEVS |
+    MU_BUILD_CAPS5_MOVEMENT_ASSISTS | MU_BUILD_CAPS5_PERSONAL_ROOM | MU_BUILD_CAPS5_BUFFER_DEPTH |
+    MU_BUILD_CAPS5_ADDED_FIGHTERS | MU_BUILD_CAPS5_SB_STAGE)) == 0);
 bool sb_stage_advertised();   // this build sends them (tests can leave it out: MELEE_TEST_NO_SB_STAGE)
 
 // sf::Packet wire format: integers big-endian, bool as one byte, strings as u32 length + bytes.
@@ -469,7 +473,8 @@ class NetplayClient {
                        bool lobby_rules = false;      // MU_BUILD_CAPS4_LOBBY_RULES
                        bool voice = false;            // voice chat on and takes NP_MSG_MU_VOICE (MU_BUILD_CAPS3_VOICE)
                        bool voice_big = false;        // said it takes version 2 voice frames (1.0.49 on: up to 320 kbps)
-                       int8_t port_colour[2] = {-1, -1}; };   // their port colour choices (1.0.2 on), -1 none
+                       int8_t port_colour[2] = {-1, -1};   // their port colour choices (1.0.2 on), -1 none
+                       bool mobile = false; };
   // Warm-up (slippi_warmup.h): tell every opponent whose build takes it that this player is warming up
   // in Training (true) or on the character select (false), and the character picked there (Slippi's
   // external id and costume, 0xFF none: Slippi itself sends a pick only at the lock-in). Any thread.
@@ -494,6 +499,7 @@ class NetplayClient {
   }
   // The shield colour the opponent on in-game `slot` sent (0 none).
   uint32_t RemoteShieldColor(int slot);
+  bool RemoteIsMobile(int slot);
   bool RemoteIsWii(int slot);   // the player in that slot plays Melee for the Wii (its build message names it)
   RemoteBuild GetRemoteBuild(int index);
   // Whether every remote machine has sent NP_MSG_MU_BUILD, which plain Slippi Dolphin never does.

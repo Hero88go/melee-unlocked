@@ -22,6 +22,9 @@ extern "C" {
 
 #define MU_HOST_API_VERSION 44
 #define MU_GAME_API_VERSION 10
+/* player_badge keeps its existing style in the low byte. Platform is independent of DEV. */
+#define MU_BADGE_MOBILE 0x100
+#define MU_BADGE_STYLE_MASK 0xff
 #define MU_SLIPPI_RESPONSE_CAPACITY 4096u
 
 /* Values are raw IEEE-754 bits so the two builds can be compared exactly. */

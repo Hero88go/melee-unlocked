@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <enet/enet.h>
 #include "slippi_net.h"
+#if defined(MU_IOS) && MU_IOS
+#include "../ios/Engine/PeerInputs.h"
+#endif
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -56,8 +59,16 @@ void send(NetplayClient& client, int player, int frame, int round) {
 }
 int main() {
   try {
+#if defined(MU_IOS) && MU_IOS
+    extern void testMobileGrant();
+    testMobileGrant();
+#endif
     require(enet_ready(), "ENet initialization");
     std::unique_ptr<NetplayClient> clients[4];
+#ifdef MU_TEST_LOOPBACK
+    extern void testMobileSearch(uint16_t);
+    testMobileSearch(free_base());
+#endif
     const uint16_t base = free_base();
     for (int i = 0; i < 4; ++i) {
       std::vector<std::string> addresses(3, "127.0.0.1");
@@ -69,6 +80,15 @@ int main() {
       for (auto& c : clients) if (c->GetSlippiConnectStatus() != NetplayClient::ConnectStatus::CONNECTED) return false;
       return true;
     }, "four peers failed to connect");
+#if defined(MU_IOS) && MU_IOS
+    await([&] {
+      for (int local = 0; local < 4; ++local)
+        for (int remote = 0; remote < 4; ++remote)
+          if (clients[local]->RemoteIsMobile(remote) != (local != remote)) return false;
+      return true;
+    }, "MOBILE was missing or attached to the wrong slot");
+    std::puts("PASS: each client identified its three MOBILE peers");
+#endif
     for (int i = 0; i < 4; ++i) select(*clients[i], i, 0);
     await([&] {
       for (auto& c : clients) for (int k = 0; k < 3; ++k)   // a 4-player session: remotes 0-2 (the arrays hold 5)
@@ -83,6 +103,39 @@ int main() {
         if (c->GetSlippiRemotePad(p, 128)->latest_frame != 90) return false;
       return true;
     }, "initial confirmed inputs did not arrive");
+#if defined(MU_IOS) && MU_IOS
+    uint8_t tx[27]{};
+    std::vector<uint8_t> reply;
+    tx[3] = 91;
+    tx[7] = 85;
+    // Each game drops finalized history before reading its seven-frame window.
+    for (auto& c : clients) c->DropOldRemoteInputs(85);
+    require(!mu_ios::exchange(*clients[0], tx, 26, reply), "truncated pad accepted");
+    tx[13] = 45;
+    require(mu_ios::exchange(*clients[0], tx, 27, reply), "mobile input exchange failed");
+    require(reply.size() == 559 && reply[0] == 1 && reply[1] == 3 && reply[41] == 90,
+            "mobile response header");
+    for (int p=0; p<3; ++p) {
+      auto pad = clients[0]->GetSlippiRemotePad(p, 7);
+      require(reply[42+p*84] == pad->player_idx && reply[306+p*84] == pad->player_idx,
+              "history or prediction assigned to the wrong port");
+    }
+    await([&] {
+      for (int i=1; i<4; ++i) {
+        bool seen=false;
+        for (int p=0; p<3; ++p) {
+          auto pad = clients[i]->GetSlippiRemotePad(p, 7);
+          if (pad->player_idx == 0 && pad->latest_frame == 91 && !pad->data.empty() && pad->data[0] == 45) seen=true;
+        }
+        if (!seen) return false;
+      }
+      return true;
+    }, "outgoing mobile input never arrived");
+    tx[3] = 98;
+    require(mu_ios::exchange(*clients[0], tx, 27, reply) && reply[0] == 2,
+            "mobile client exceeded seven frames of prediction");
+    std::puts("PASS: native input exchange, prediction, packet bounds and rollback limit");
+#endif
     // All three selection orders vary between sockets. A shared started flag
     // only clears the first remote, leaving two queues headed at frame 90.
     for (int i : {2, 0, 3, 1}) select(*clients[i], i, 1);

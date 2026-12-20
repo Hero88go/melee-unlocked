@@ -13,6 +13,9 @@
 #include "../abi/mu_host.h"
 #include "phob.h"
 #include "tick_timing.h"
+#ifdef MU_IOS
+#include <mach/mach_time.h>
+#endif
 
 namespace host {
 
@@ -369,6 +372,9 @@ TickTiming& tick_timing();
 // Per-draw scopes run tens of thousands of times a frame, so they read the CPU time stamp counter
 // (one instruction) instead of QueryPerformanceCounter; tsc_seconds is calibrated once at startup.
 extern const double tsc_seconds;
+#ifdef MU_IOS
+inline uint64_t __rdtsc() { return mach_absolute_time(); }
+#endif
 struct SimCostScope { int slot; uint64_t t0; explicit SimCostScope(int s) : slot(s), t0(__rdtsc()) {} ~SimCostScope() { sim_cost_add(slot, (double)(__rdtsc() - t0) * tsc_seconds); } };
 
 // ---- GX FIFO sink ----

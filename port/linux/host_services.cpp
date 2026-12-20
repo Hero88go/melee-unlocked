@@ -28,7 +28,13 @@
 #include <ctime>
 #include <deque>
 #ifdef __APPLE__
+#ifdef MU_IOS
+#include "../ios/Engine/static_game.h"
+#include "../ios/Engine/Recording.h"
+#include "../ios/Engine/Rollback.h"
+#else
 #include "../mac/elf_loader.h"
+#endif
 #include <csetjmp>
 #else
 #include <dlfcn.h>
@@ -67,7 +73,9 @@ int disc_fd = -1;
 uint64_t disc_size = 0;
 std::array<uint8_t, 0x440> disc_header{};
 #ifdef __APPLE__
+#ifndef MU_IOS
 mac_elf::Image mac_image;
+#endif
 // SPIKE: Darwin cannot unwind exceptions across an unregistered ELF image.
 // The C game has no C++ destructors. Stop only at host callback boundaries.
 std::jmp_buf mac_stop_boundary;
@@ -239,8 +247,8 @@ bool load_disc(std::string* error) {
   if (!read_disc(rumble_file.start, archive_header, sizeof archive_header) ||
       !host::disc_archive_header(archive_header, sizeof archive_header, rumble_file.length, &archive_error))
     return fail(error, "ISO contains damaged LbRb.dat: " + archive_error);
-  std::memcpy(reinterpret_cast<void*>(mem1_base), disc_header.data(), 0x20);
-  auto low = [](uint32_t offset, uint32_t value) { std::memcpy(reinterpret_cast<void*>(mem1_base + offset), &value, 4); };
+  std::memcpy(memory_pointer(0x80000000,0x20), disc_header.data(), 0x20);
+  auto low = [](uint32_t offset, uint32_t value) { std::memcpy(memory_pointer(0x80000000 + offset,4), &value, 4); };
   low(0x28, 24u << 20); low(0xCC, 0); low(0xF0, 24u << 20);
   low(0xF8, 162000000); low(0xFC, 486000000);
   log("disc: retail NTSC 1.02, %zu filesystem entries, %llu bytes", files.size(), (unsigned long long)disc_size);
@@ -319,6 +327,18 @@ void deliver_completions() {
 }
 
 void retrace() {
+#ifdef MU_IOS
+  if (cfg.continue_playing) {
+    const auto before=Clock::now();
+    if (!cfg.continue_playing()) request_stop();
+    const auto blocked=Clock::now()-before;
+    if (blocked>std::chrono::milliseconds(1)) wall_start+=blocked;
+    // Bound catch-up after a slow frame or a suspension.
+    const auto now=Clock::now();
+    if (now-wall_start>std::chrono::nanoseconds(console_nanoseconds(count.ticks))+std::chrono::milliseconds(100))
+      wall_start=now-std::chrono::nanoseconds(console_nanoseconds(count.ticks));
+  }
+#endif
   check_stop();
   count.ticks = std::max(count.ticks, next_retrace);
   pace_to(count.ticks);
@@ -361,7 +381,14 @@ uint64_t h_ticks() { return count.ticks; }
 uint64_t h_boot_time() { return boot_ticks; }
 void h_poll() {
   check_stop();
-  if (resimulating) return;
+  if (resimulating) {
+#ifdef MU_IOS
+    // A replayed motion change may re-read an animation from the disc.
+    // Complete its pending DVD interrupt without advancing VI, AI or alarms.
+    if (!completions.empty()) deliver_completions();
+#endif
+    return;
+  }
   count.ticks += 2048;
   deliver_completions();
   audio_tick();
@@ -393,6 +420,9 @@ int32_t h_vi_idle() {
 
 void h_pad_read(MuPadStatus out[4]) {
   if (!out) return;
+#ifdef MU_IOS
+  if (cfg.read_pads && !input_script.active()) { cfg.read_pads(out); return; }
+#endif
   pump_events();
   if (input_script.active()) {
     MuStatePod state{};
@@ -826,6 +856,9 @@ void h_rng(uint32_t* seed, int32_t* has) {
   if (cfg.has_rng_seed && seed) *seed = cfg.rng_seed;
 }
 void h_match_start() {
+#ifdef MU_IOS
+  mu_rollback::reset();
+#endif
   input_script.mark_match_start(count.retraces);
   log("match: rules and players finalized at retrace %u", count.retraces);
 }
@@ -840,15 +873,28 @@ void h_render_scope(const MuNativeRenderScopeEvent* event) {
 }
 int32_t h_draw_identity() { return 1; }
 #endif
+#ifdef MU_IOS
+constexpr auto h_slippi = mu_rollback::command;
+#else
 int32_t h_slippi(uint8_t, const uint8_t*, uint32_t, uint8_t*, uint32_t, uint32_t* size) {
   if (size) *size = 0;
   return -1;
 }
+#endif
 void h_resim(int32_t entering) { resimulating = entering != 0; }
 
 MuHostApi make_api() {
   MuHostApi h{};
   h.version = MU_HOST_API_VERSION;
+#ifdef MU_IOS
+  mu_recording::install(h,std::filesystem::path(cfg.card_dir).parent_path()/"Replays");
+  h.player_badge=[](int32_t slot)->int32_t {
+    if (!cfg.read_pads || slot<0 || slot>3) return 0;
+    MuPadStatus pads[4]{};
+    cfg.read_pads(pads);
+    return pads[slot].err==0 ? MU_BADGE_MOBILE : 0;
+  };
+#endif
   h.log=h_log; h.panic=h_panic; h.ticks=h_ticks; h.boot_time=h_boot_time; h.poll=h_poll;
   h.gx_fifo=h_fifo; h.vi_configure=h_vi_configure; h.vi_set_next_framebuffer=h_framebuffer;
   h.vi_flush=h_void; h.vi_retrace_count=h_retraces; h.vi_next_field=h_next_field;
@@ -885,18 +931,29 @@ MuHostApi make_api() {
 
 template<typename T> T ax_read(uint32_t address) {
   T value{};
+#ifdef MU_IOS
+  auto* p = mu_static::audio(address, sizeof value);
+#else
   auto* p = memory_pointer(address, sizeof value);
-  if (!p) h_panic("linux_host", 0, "AX read outside native memory");
+#endif
+  if (!p) { log("AX address %08X",address); h_panic("linux_host", 0, "AX read outside native memory"); }
   std::memcpy(&value, p, sizeof value);
   return value;
 }
 template<typename T> void ax_write(uint32_t address, T value) {
+#ifdef MU_IOS
+  auto* p = mu_static::audio(address, sizeof value);
+#else
   auto* p = memory_pointer(address, sizeof value);
+#endif
   if (!p) h_panic("linux_host", 0, "AX write outside native memory");
   std::memcpy(p, &value, sizeof value);
 }
 void ax_output(const int16_t* rl, uint32_t frames) {
   ++count.audio_blocks;
+#ifdef MU_IOS
+  if (cfg.play_audio && rl && frames) cfg.play_audio(rl, frames);
+#endif
 #ifdef MELEE_LINUX_SDL
   if (!audio_device || !rl || !frames) return;
   std::vector<int16_t> lr(size_t(frames) * 2);
@@ -911,7 +968,10 @@ void ax_output(const int16_t* rl, uint32_t frames) {
 }
 
 bool inspect_image(std::string* error) {
-#ifdef __APPLE__
+#ifdef MU_IOS
+  image_bytes = 24u << 20;
+  return mu_static::prepare(image_mappings,image_regions,error);
+#elif defined(__APPLE__)
   (void)error;
   image_mappings=mac_image.mappings();
   image_regions=mac_image.writable();
@@ -958,6 +1018,10 @@ void set_video_sinks(FifoSink fifo, RetraceSink retrace, void* user) { fifo_sink
 void set_frame_observer(FrameObserver observer, void* user) { frame_observer=observer; observer_user=user; }
 bool reserve_memory(std::string* error) {
   if (memory_reserved) return true;
+#ifdef MU_IOS
+  memory_reserved = mu_static::reserve(error);
+  return memory_reserved;
+#else
   auto reserve = [](uintptr_t address, size_t bytes) -> void* {
 #ifdef MAP_FIXED_NOREPLACE
     void* p = mmap(reinterpret_cast<void*>(address), bytes, PROT_READ | PROT_WRITE,
@@ -994,6 +1058,7 @@ bool reserve_memory(std::string* error) {
   }
   memory_reserved = true;
   return true;
+#endif
 }
 
 bool initialize(const Config& config, std::string* error) {
@@ -1024,7 +1089,15 @@ bool initialize(const Config& config, std::string* error) {
   }
   aram.assign(aram_bytes, 0);
   api=make_api();
-#ifdef __APPLE__
+#ifdef MU_IOS
+  if (!cfg.playback.empty() && !mu_recording::play(api,cfg.playback)) {
+    fail(error,"This replay is incomplete or uses a different MU gameplay profile.");
+    return startup_failed();
+  }
+  module=&game;
+  if (!inspect_image(error)) return startup_failed();
+  MuGameEntry entry=mu_game_entry;
+#elif defined(__APPLE__)
   if (!mac_image.load(cfg.game_path,error)) return startup_failed();
   module=&mac_image;
   if (!inspect_image(error)) return startup_failed();
@@ -1084,6 +1157,11 @@ int run() {
 }
 
 void shutdown() {
+#ifdef MU_IOS
+  mu_rollback::reset();
+  mu_recording::finish();
+  mu_recording::closeReplay();
+#endif
   initialized=false;
   card::reset();
   input_script.clear();
@@ -1097,7 +1175,9 @@ void shutdown() {
   for (auto& controller : controllers) { if (controller) SDL_GameControllerClose(controller); controller=nullptr; }
   if (sdl_owned) { SDL_QuitSubSystem(sdl_owned); sdl_owned=0; }
 #endif
-#ifdef __APPLE__
+#ifdef MU_IOS
+  module=nullptr;
+#elif defined(__APPLE__)
   if (module) { mac_image.unload(); module=nullptr; }
 #else
   if (module) { dlclose(module); module=nullptr; }
@@ -1106,12 +1186,16 @@ void shutdown() {
   if (disc_fd >= 0) { close(disc_fd); disc_fd=-1; }
   files.clear(); paths.clear(); completions.clear(); aram.clear();
   if (memory_reserved) {
+#ifdef MU_IOS
+    mu_static::release();
+#else
 #ifdef __APPLE__
     mac_elf::deactivate_mem1();
 #else
     munmap(reinterpret_cast<void*>(mem1_base), mem1_bytes);
 #endif
     munmap(reinterpret_cast<void*>(locked_cache_base), locked_cache_bytes);
+#endif
     memory_reserved=false;
   }
   if (log_file) { std::fclose(log_file); log_file=nullptr; }
@@ -1125,6 +1209,9 @@ const MuGameApi& game_api() { return game; }
 const std::vector<MuStateRegion>& writable_image_regions() { return image_regions; }
 uint32_t game_image_size() { return image_bytes; }
 uint8_t* memory_pointer(uint32_t address, uint32_t size) {
+#ifdef MU_IOS
+  return memory_reserved ? mu_static::memory(address,size) : nullptr;
+#else
   uintptr_t at=address;
   if (address < (64u << 20)) at=mem1_base + address;
   else if (address >= 0xC0000000u && address < 0xC4000000u) at=mem1_base + (address & 0x03FFFFFFu);
@@ -1136,6 +1223,7 @@ uint8_t* memory_pointer(uint32_t address, uint32_t size) {
     if (at >= start && end <= uint64_t(start) + region.size) return reinterpret_cast<uint8_t*>(at);
   }
   return nullptr;
+#endif
 }
 void request_stop(int code) { stop_requested=true; stop_code=code; }
 bool service_self_test(const char* scratch_directory, std::string* error) {

@@ -127,10 +127,13 @@ int mu_player_tag(int slot, char* out, int cap)
 }
 
 /* Version 37: the badge on a slot's name tag (MuHostApi.player_badge), 0 from an older host. Display only. */
-int mu_player_badge(int slot)
+static int mu_badge_bits(int slot)
 {
     return mu_host && mu_host->version >= 37 && mu_host->player_badge ? (int) mu_host->player_badge(slot) : 0;
 }
+
+int mu_player_badge(int slot) { return mu_badge_bits(slot) & MU_BADGE_STYLE_MASK; }
+int mu_player_mobile(int slot) { return (mu_badge_bits(slot) & MU_BADGE_MOBILE) != 0; }
 
 int mu_player_voice(int slot)
 {
@@ -339,7 +342,7 @@ unsigned int mu_music_volume(void)
  * snapshot's check before it follows a fighter pointer, as the recompiled build's reader does. */
 int mu_is_game_memory(const void* p, unsigned long size)
 {
-    const uintptr_t lo = 0x80000000u, hi = lo + (mu_host ? mu_host->mem1_size() : 0);
+    const uintptr_t lo = MU_HI | 0x80000000u, hi = lo + (mu_host ? mu_host->mem1_size() : 0);
     const uintptr_t a = (uintptr_t) p;
     return a >= lo && a < hi && size <= hi - a;
 }
@@ -374,7 +377,7 @@ extern char __data_start__[], __data_end__[], __bss_start__[], __bss_end__[];
 static uint32_t mu_state_regions(MuStateRegion* out, uint32_t capacity)
 {
     MuStateRegion regions[3] = {
-        {(void*) 0x80000000u, mu_host->mem1_size()},
+        {(void*) (MU_HI | 0x80000000u), mu_host->mem1_size()},
         {__data_start__, (uint32_t) (__data_end__ - __data_start__)},
         {__bss_start__, (uint32_t) (__bss_end__ - __bss_start__)},
     };

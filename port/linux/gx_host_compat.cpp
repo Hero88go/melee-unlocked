@@ -85,7 +85,15 @@ namespace replay_control { bool skip_render() { return false; } bool active() { 
 
 namespace linux_renderer {
 void connect_host() {
+#ifdef MU_IOS
+  host::ram = linux_host::memory_pointer(0x80000000,1);
+  host::game_image = linux_host::memory_pointer(0x82800000,1);
+  // The native Apple image uses independent linker sections. Direct fast paths
+  // may read MEM1. Image reads go through the section-aware resolver.
+  host::game_image_size = 0;
+#else
   host::game_image_size = linux_host::game_image_size();
+#endif
   gx::set_native_owner_source(true);
 }
 } // namespace linux_renderer

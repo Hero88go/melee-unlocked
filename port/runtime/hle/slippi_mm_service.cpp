@@ -22,6 +22,8 @@
 #include <schannel.h>
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "secur32.lib")
+#elif defined(MU_IOS)
+#include <Network/Network.h>
 #else
 #include <curl/curl.h>
 #include <poll.h>
@@ -618,6 +620,8 @@ class Transport {
   std::vector<uint8_t> plain_;   // decrypted, not yet handed out
   bool need_more_ = false;       // rx_ holds only part of a record
 };
+#elif defined(MU_IOS)
+#include "../../ios/Engine/SlippiTransport.inc"
 #else
 // libcurl connect-only: curl resolves (IPv4 only), connects, and runs TLS with its usual
 // certificate checks; the WebSocket bytes then go through curl_easy_send and curl_easy_recv.

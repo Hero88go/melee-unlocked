@@ -31,6 +31,13 @@ struct Config {
   uint32_t rng_seed = 0;
   bool has_time_base = false;
   uint64_t time_base = 0; // GameCube epoch, 40.5 MHz ticks since 2000-01-01.
+#ifdef MU_IOS
+  std::string playback;
+  void (*read_pads)(MuPadStatus*) = nullptr;
+  void (*play_audio)(const int16_t*, uint32_t) = nullptr;
+  // Called between frames. May wait while the phone is inactive.
+  bool (*continue_playing)() = nullptr;
+#endif
   bool has_match = false;
   MuMatchOverride match{};
 };

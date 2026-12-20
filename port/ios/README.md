@@ -1,7 +1,5 @@
 # MU for iPhone
 
-**Source preview only.** This branch adds the iOS directory to the public 1.0.98 base. The matching shared runtime and game shim changes are not included. This checkout cannot build the app on its own. The source includes development changes after build 7.
-
 **Experimental iPhone beta.** MU 1.0.98 is based on the Mac game at acb2222b. Dash Dance was a reference for adapter limitations. Players supply their own disc in Files. Build 6 adds two-player private matches between iPhones. Production matchmaking and physical phones still need verification.
 
 ## Display controls in the local development build
@@ -27,12 +25,19 @@ These changes postdate the build 6 upload. Distribution is on hold pending succe
 
 This development snapshot includes changes after TestFlight build 7. It is not a reproducible build of the private IPA. No game disc image or player data is included.
 
-Use Apple silicon with full Xcode and the prepared Mac MU arm64 checkout. The current build was tested with Xcode 27.3. The default source is ~/Developer/melee-unlocked-mac-launch. Set MU_MAC_SOURCE to override it. The source must have its build-mac-arm64-game Ninja manifest, console-lp64 sources, native event and SDK math objects. The AArch64 GCC toolchain is taken from the sibling melee-unlocked/build-mac-deps directory.
-
-From the repository root, prepare the static objects before opening [MeleeUnlocked.xcodeproj](MeleeUnlocked.xcodeproj). The build and archive scripts also prepare them. Set MU_MAC_SOURCE explicitly when refreshing a changed game source tree. A fresh checkout of this repository alone lacks the prepared Mac build inputs.
+Build from a Git clone on an Apple silicon Mac with full Xcode, Python 3, CMake, Ninja and AArch64 Linux GCC/G++ 14 or newer. The development toolchain uses GCC 15.2 and CMake 4.5. Use the [cross compiler tap](https://github.com/messense/homebrew-macos-cross-toolchains) or point MU_AARCH64_TOOLCHAIN at a toolchain directory containing bin/. The first build downloads the pinned public Melee submodule, applies the checked-in patches, and compiles the game and the iOS host. Keep the submodule dedicated to this build. No sibling MU checkout, precompiled game objects, Apple account or disc image is needed for unsigned compilation.
 
 ~~~sh
-MU_MAC_SOURCE="$HOME/Developer/melee-unlocked-mac-launch" port/ios/Engine/prepare.sh
+brew tap messense/macos-cross-toolchains
+brew install cmake ninja aarch64-unknown-linux-gnu
+git clone --single-branch --branch codex/ios-port https://github.com/Hero88go/melee-unlocked.git mu-ios
+cd mu-ios
+port/ios/build.sh
+~~~
+
+For other targets run the following from the repository root. To use Xcode directly, run port/ios/Engine/prepare.sh first, then open [MeleeUnlocked.xcodeproj](MeleeUnlocked.xcodeproj). Re-run preparation after changing game sources. Signing and device installation require your own signing setup.
+
+~~~sh
 PLATFORM="iOS Simulator" port/ios/build.sh
 CONFIGURATION=Release port/ios/build.sh
 port/ios/archive.sh --unsigned
