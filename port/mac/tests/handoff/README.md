@@ -27,6 +27,12 @@ for arch in arm64 x86_64; do
 done
 ```
 
+## Run the Windows Friends flow on Mac
+
+After building the selected CPU slice and setting `MELEE_CHECK_DISC`, run
+`MELEE_MAC_ARCH=arm64 nice -n 15 python3 -B port/mac/tests/rooms/friends.py`
+or substitute `x86_64`. Run one pair at a time. The original two-player script now opens two separate home rooms. This check uses its host menu navigation and in-match controls, then passes the host room to the guest through the accepted-invite test hook. Both game processes are headless, muted and restricted to loopback. A passing run requires two private identities, candidate exchange, a connected opponent on both sides, over 600 online frames per player and matching game checksums.
+
 ## Run private fixtures
 
 The launcher test uses the production party callbacks with two synthetic local profiles. A test server listens on 127.0.0.1. A separate sandbox around each launcher and its game denies all non-loopback network traffic. No public queue or external player is accepted. Keep both sandboxing and the process-count check enabled. Use this in one terminal only and do not start additional pairs concurrently.
