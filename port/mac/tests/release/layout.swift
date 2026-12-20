@@ -271,11 +271,14 @@ enum LayoutTests {
       if failures != 0 || checked == 0 { exit(1) }
       return
     }
+    if mode == "quick" {
+      draw(ChatPicker { _ in }, size: CGSize(width: 330, height: 428), dark: true, name: "picker", save: true, interactive: false)
+    }
     let app = store.app.raw
     let me: [String: Any] = ["name": "LINUXTESTER", "code": "LINUXTESTER", "you": true,
                              "tier": 2, "rating": 1612, "main": -1]
     let friend: [String: Any] = ["name": "Kirbo", "code": "kirbo", "friend": true, "in_match": true,
-                                 "main": -1, "tier": 4, "rating": 2004]
+                                 "main": 4, "tier": 4, "rating": 2004]
     let other: [String: Any] = ["name": "Sandy", "code": "sandy", "tier": 3, "rating": 1712, "main": -1]
     let room: [String: Any] = ["name": "A long room name for friends", "code": "ROOM01", "host": "Rival",
                               "mode": 2, "native_mode": "ffa", "rules": "Standard", "players": 2, "size": 6, "supported": true]
@@ -311,6 +314,11 @@ enum LayoutTests {
               let populated = section != "play-guest"
               if populated { state["yougame"] = me.merging(["signed_in": true]) { _, new in new } }
               var data = populated ? roster.merging(["chat": ["signed_in": true, "loaded": true]]) { _, new in new } : guest
+              if section == "play" {
+                data["chat"] = ["signed_in": true, "loaded": true, "lines": [
+                  ["name":"Kirbo", "id":"test", "sender":"kirbo", "main":-1, "body":"Hello :wave: :fox: :walter: :bailey:", "at":Date().timeIntervalSince1970]
+                ]]
+              }
               if section == "spectate" { data["live"] = live }
               if section == "play" && dark { data["dms"] = [invite] }
               store.lobby = J(data)

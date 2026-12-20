@@ -31,6 +31,32 @@ enum ControlTests {
       catch { print("Could not write fixture", name); exit(2) }
     }
     check("new profile lobby", !store.app["options"]["lobby_beta"].b)
+    check("quick reactions", quickReactions == ["🔥", "❤️", "😭"])
+    check("Windows picker order", ChatCodes.order.count == 240 && ChatCodes.order.first == "joy")
+    check("all unique picker names", Set(ChatCodes.order).count == ChatCodes.order.count)
+    for key in ChatCodes.names {
+      let value = ChatCodes.table["emoji"][key].s
+      check("emoji " + key, !value.isEmpty && !value.contains("�") && ChatCodes.expand(":\(key):") == value)
+      check("uppercase " + key, ChatCodes.expand(":\(key.uppercased()):") == value)
+    }
+    let edit = ChatCodes.insert(":fox:", into: "🎮ok!", replacing: NSRange(location: 2, length: 2))
+    check("picker replaces selected text", edit.text == "🎮:fox:!" && edit.text[edit.cursor...] == "!")
+    check("picker inserts at caret", ChatCodes.insert("👋", into: "ab", replacing: NSRange(location: 1, length: 0)).text == "a👋b")
+    check("reserved icons", ChatCodes.icons.count == 28)
+    for key in ChatCodes.icons {
+      check("chat image " + key, ChatCodes.picture(key, size: 22) != nil && ChatCodes.expand(":\(key):") == ":\(key):")
+    }
+    check("times and unknown shortcodes", ChatCodes.expand("10:30:00 :abcde: :wave::fire:") == "10:30:00 :abcde: 👋🔥")
+    let oldLobby = store.lobby
+    store.lobby = J(["players":[["code":"A", "name":"Sam", "main":8], ["code":"B", "name":"Sam", "main":2]]])
+    for i in 0..<26 {
+      check("fighter line \(i)", store.chatMain(J(["sender":"b","main":i])) == i)
+    }
+    check("negative main falls back by sender", store.chatMain(J(["name":"Sam","sender":"b","main":-1])) == 2)
+    check("ambiguous name has no guessed main", store.chatMain(J(["name":"Sam"])) == -1)
+    check("party and DMs use roster", store.chatMain(J(["user":"a","main":30])) == 8)
+    store.lobby = oldLobby
+    print("Chat catalog", ChatCodes.order.count, "picker entries", ChatCodes.names.count, "names", ChatCodes.icons.count, "images")
     var translation = PublicLineTranslation()
     let line = ["id": "one", "sender": "member", "body": "Bonjour 👋"]
     func conversation(_ lines: [[String: String]]) -> J { J(["chat": ["lines": lines]]) }

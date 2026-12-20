@@ -503,11 +503,11 @@ struct PartyBox: View {
           if party["active"].b {
             ForEach(party["members"].a.indices, id: \.self) { k in
               let m = party["members"][k]
-              slot(Avatar(main: -1, name: m["name"].s, size: 30), m["name"].s, m["name"].s == party["host"].s ? L("Leader") : party["in_match"].b ? L("In a match") : m["ready"].b ? L("Ready") : L("Waiting"))
+              slot(Avatar(main: store.chatMain(m), name: m["name"].s, size: 30), m["name"].s, m["name"].s == party["host"].s ? L("Leader") : party["in_match"].b ? L("In a match") : m["ready"].b ? L("Ready") : L("Waiting"))
             }
             ForEach(party["invited"].a.indices, id: \.self) { k in
               let i = party["invited"][k]
-              slot(Avatar(main: -1, name: i["name"].s, size: 30).opacity(0.4), i["name"].s, String(format: L("Invited %d:%02d"), i["seconds_left"].i() / 60, i["seconds_left"].i() % 60))
+              slot(Avatar(main: store.chatMain(i), name: i["name"].s, size: 30).opacity(0.4), i["name"].s, String(format: L("Invited %d:%02d"), i["seconds_left"].i() / 60, i["seconds_left"].i() % 60))
             }
           } else if account.signedIn {
             slot(Avatar(main: account.main, name: account.name, size: 30), account.name, L("Leader"))

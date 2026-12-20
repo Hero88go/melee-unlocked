@@ -18,7 +18,7 @@ class ChatFixture(fake_site.Handler):
         if path == '/api/games/melee-unlocked/chat':
             if method == 'POST':
                 assert fake_site.STATE.user_for(headers)
-                assert json.loads(body)['body'] == 'Hello こんにちは 🎮'
+                assert json.loads(body)['body'] == 'Hello こんにちは 🎮 👋 🤞 :fox: :bailey:'
                 self.server.sends += 1
                 return 200, dict(id='chat1', body=json.loads(body)['body'], name='Test', mine=True)
             return 200, dict(messages=[])

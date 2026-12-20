@@ -25,4 +25,8 @@ nice -n 15 xcrun swiftc -swift-version 5 -target "$arch-apple-macos15.0" -module
   "${objects[@]}" -lc++ -Xlinker -rpath -Xlinker "$sdl" -L"$sdl" -lSDL2-2.0.0 -lcurl -liconv \
   -framework OpenGL -framework AppKit -framework Security -framework CoreServices -framework CoreFoundation \
   -framework IOKit -framework UniformTypeIdentifiers -o "$work/probe"
-nice -n 15 python3 -B port/mac/tests/navigation/run.py "$work/probe"
+contents="$work/Fixture.app/Contents"
+mkdir -p "$contents/MacOS" "$contents/Resources/ui"
+cp "$work/probe" "$contents/MacOS/probe"
+cp -R port/app/stock_icons port/app/emotes "$contents/Resources/ui/"
+nice -n 15 python3 -B port/mac/tests/navigation/run.py "$contents/MacOS/probe"

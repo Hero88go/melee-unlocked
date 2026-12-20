@@ -13,6 +13,8 @@
 
 using nlohmann::json;
 namespace yg = core::yglobby;
+// The shared declaration lives in a Windows UI header.
+namespace launcher::yglobby { int main_of_user(const std::wstring& username); }
 
 namespace {
 char* out(const json& j) {
@@ -397,7 +399,12 @@ char* mu_get(const char* topic, const char* arg) {
     if (t == "slippi") return out(slippi());
     // The chat's :codes: as Windows draws them (launcher_emoji.h, chat_wire.h icon_codes): fighters as their stock
     // icons, Melee Unlocked's own emotes, and named emoji as the emoji.
+    if (t == "chat_main") {
+      const std::string user = a.value("user", "");
+      return out({{"main", launcher::yglobby::main_of_user(std::wstring(user.begin(), user.end()))}});
+    }
     if (t == "chat_codes") {
+      json order = json::array();
       json fighters = json::object(), emoji = json::object();
       for (const auto& c : chat::wire::icon_codes()) fighters[c.code] = c.character;
       auto utf8 = [](const wchar_t* w) {
@@ -411,9 +418,9 @@ char* mu_get(const char* topic, const char* arg) {
         }
         return o;
       };
-      for (const auto& e : launcher::emoji::kAll) emoji[e.name] = utf8(e.glyph);
+      for (const auto& e : launcher::emoji::kAll) { order.push_back(e.name); emoji[e.name] = utf8(e.glyph); }
       for (const auto& e : launcher::emoji::kAliases) if (!emoji.count(e.name)) emoji[e.name] = utf8(e.glyph);
-      return out({{"fighters", fighters}, {"emotes", {"walter", "bailey"}}, {"emoji", emoji}});
+      return out({{"fighters", fighters}, {"emotes", {"walter", "bailey"}}, {"emoji", emoji}, {"order", order}});
     }
     if (t == "skin") return out(skin());
     if (t == "names") { json n = json::array(); for (const char* c : yg::kCharacterNames) n.push_back(c); return out(n); }

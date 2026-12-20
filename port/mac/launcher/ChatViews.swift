@@ -9,8 +9,8 @@ import SwiftUI
 import Translation
 
 let kAll = "*all*", kParty = "*party*"
-let quickReactions = ["👍", "😂", "❤️", "🔥", "😮", "😢"]
-let moreReactions = ["👏", "🎉", "😎", "🤔", "👀", "💯", "🙏", "😡", "🥶", "🐐", "GG", "🫡"]
+let quickReactions = ["🔥", "❤️", "😭"]
+
 
 /// When a chat line was sent, as Windows shows it: "2:30 PM" today, "Yesterday 2:30 PM", else "Dec 8 2:30 PM".
 // Made once: a formatter per line on every redraw made long chats slow.
@@ -51,7 +51,25 @@ extension Store {
   /// The players the lobby knows, by YouGame username (lowercased), for chat names: their tag, colour and menu.
   func player(user: String, name: String = "") -> J? {
     let u = user.lowercased(), n = name.lowercased()
-    return lobby["players"].a.first { (!u.isEmpty && $0["code"].s.lowercased() == u) || (!n.isEmpty && $0["name"].s.lowercased() == n) }
+    let players = lobby["players"].a
+    if !u.isEmpty, let match = players.first(where: { $0["code"].s.lowercased() == u }) { return match }
+    guard !n.isEmpty else { return nil }
+    let matches = players.filter { $0["name"].s.lowercased() == n }
+    return matches.count == 1 ? matches.first : nil
+  }
+
+  func chatMain(_ line: J) -> Int {
+    let sender = [line["sender"], line["user"], line["code"]].first { !$0.s.isEmpty }?.s ?? ""
+    let name = line["name"].s
+    let mine = line["mine"].b || (!sender.isEmpty && sender.lowercased() == sidebarAccount.code.lowercased())
+      || (sender.isEmpty && !name.isEmpty && name == myName)
+    if (0..<26).contains(line["main"].i(-1)) { return line["main"].i() }
+    if let p = player(user: sender, name: name), (0..<26).contains(p["main"].i(-1)) { return p["main"].i() }
+    if mine {
+      if (0..<26).contains(sidebarAccount.main) { return sidebarAccount.main }
+      if let main = app["mains"].ints.first(where: { (0..<26).contains($0) }) { return main }
+    }
+    return sender.isEmpty ? -1 : Core.get("chat_main", ["user": sender])["main"].i(-1)
   }
   var myName: String { lobby["me"]["name"].s }
   var chatTimes: Bool { app["chat_times"].b }
@@ -317,16 +335,17 @@ struct ChatLineView: View {
   let line: J, head: Bool
   var compact = false
   @State private var hover = false
+  @State private var reacting = false
   @State private var translation = PublicLineTranslation()
   var body: some View {
     let p = store.player(user: line["sender"].s, name: line["name"].s)
     let mentionsMe = !store.myName.isEmpty && !line["mine"].b && line["body"].s.localizedCaseInsensitiveContains("@" + store.myName)
     HStack(alignment: .top, spacing: 8) {
-      if head { Avatar(main: line["main"].i(p?["main"].i(-1) ?? -1), name: line["name"].s, size: compact ? 24 : 32).padding(.top, 2) }
+      if head { Avatar(main: store.chatMain(line), name: line["name"].s, size: compact ? 24 : 32).padding(.top, 2) }
       else { Color.clear.frame(width: compact ? 24 : 32, height: 1) }
       VStack(alignment: .leading, spacing: 2) {
         if let parent = replyParent { ReplyQuote(parent: parent) }
-        if head { LineHead(line: line, player: p) }
+        if head { LineHead(line: line, player: p, reacting: $reacting) }
         BodyText(text: line["body"].s, edited: line["edited"].b)
         if !line["invite"].s.isEmpty {
           Button(L("Join their party")) { Core.act("party_code", ["s": line["invite"].s, "from": line["name"].s]) }.controlSize(.small)
@@ -338,13 +357,16 @@ struct ChatLineView: View {
     .padding(.horizontal, 10).padding(.top, head ? 6 : 1).padding(.bottom, 1)
     .background(mentionsMe ? Color.yellow.opacity(0.12) : hover ? Color.primary.opacity(0.05) : Color.clear)
     .overlay(alignment: .leading) { if mentionsMe { Rectangle().fill(.yellow).frame(width: 2) } }
-    .overlay(alignment: .topTrailing) { if hover { LineActions(line: line).offset(y: -10).padding(.trailing, 10) } }
+    .overlay(alignment: .topTrailing) { if hover { LineActions(line: line, reacting: $reacting).offset(y: -10).padding(.trailing, 10) } }
     .onHover { hover = $0 }
     .contextMenu {
       if PublicLineTranslation.eligible(line) {
         Button(L("Translate")) { translation.select(line, in: store.lobby) }
       }
-      LineMenu(line: line, player: p)
+      LineMenu(line: line, player: p, reacting: $reacting)
+    }
+    .popover(isPresented: $reacting) {
+      ChatPicker { value in reacting = false; Core.act("chat_react", ["id": line["id"].s, "s": value]) }
     }
     .translationPresentation(isPresented: Binding(get: { !translation.text.isEmpty },
       set: { if !$0 { translation.dismiss() } }), text: translation.text)
@@ -361,11 +383,12 @@ struct ChatLineView: View {
 struct LineHead: View {
   @EnvironmentObject var store: Store
   let line: J, player: J?
+  @Binding var reacting: Bool
   var body: some View {
     let tagColour = player?["tag_name"].i() ?? 0
     HStack(spacing: 5) {
       Menu {
-        if let player, !player["you"].b { PlayerMenu(p: player) } else { LineMenu(line: line, player: player) }
+        if let player, !player["you"].b { PlayerMenu(p: player) } else { LineMenu(line: line, player: player, reacting: $reacting) }
       } label: {
         Text(line["name"].s).fontWeight(.semibold)
           .foregroundStyle(tagColour != 0 ? TagLook.color(UInt32(tagColour)) : line["mine"].b ? Color.accentColor : nameColor(line["name"].s))
@@ -393,6 +416,29 @@ struct BodyText: View {
 @MainActor
 enum ChatCodes {
   static let table = Core.get("chat_codes")
+  static let order = table["order"].a.map(\.s)
+  static let names = order + table["emoji"].raw.keys.filter { !order.contains($0) }.sorted()
+  static let icons = table["fighters"].raw.keys.sorted { table["fighters"][$0].i() < table["fighters"][$1].i() } + table["emotes"].a.map(\.s)
+  static func insert(_ value: String, into text: String, replacing selection: NSRange?) -> (text: String, cursor: String.Index) {
+    let range = selection.flatMap { Range($0, in: text) } ?? (text.endIndex..<text.endIndex)
+    var result = String(text[..<range.lowerBound]) + value
+    let offset = result.utf16.count
+    result += text[range.upperBound...]
+    return (result, String.Index(utf16Offset: offset, in: result))
+  }
+  static func expand(_ text: String) -> String {
+    guard text.contains(":") else { return text }
+    var result = "", i = text.startIndex
+    while i < text.endIndex {
+      let next = text.index(after: i)
+      if text[i] == ":", let end = text[next...].prefix(49).firstIndex(of: ":"),
+         let glyph = emoji(String(text[next..<end]).lowercased()) {
+        result += glyph
+        i = text.index(after: end)
+      } else { result.append(text[i]); i = next }
+    }
+    return result
+  }
   static var pictures: [String: NSImage] = [:]
   /// The picture for a code, at the text's size, or nil.
   static func picture(_ code: String, size: CGFloat) -> NSImage? {
@@ -409,7 +455,11 @@ enum ChatCodes {
     pictures[key] = sized
     return sized
   }
-  static func emoji(_ code: String) -> String? { let g = table["emoji"][code].s; return g.isEmpty ? nil : g }
+  static func emoji(_ code: String) -> String? {
+    guard !icons.contains(code) else { return nil }
+    let glyph = table["emoji"][code].s
+    return glyph.isEmpty ? nil : glyph
+  }
 }
 
 /// A chat line as text: @names in the accent colour (bold when it is you), :codes: as their pictures or emoji.
@@ -447,12 +497,16 @@ func chatText(_ text: String, me: String, size: CGFloat = 16) -> Text {
 }
 
 struct ReplyQuote: View {
+  @EnvironmentObject var store: Store
   let parent: J
   var body: some View {
     HStack(spacing: 4) {
       Image(systemName: "arrowshape.turn.up.left.fill").font(.caption2)
-      if !parent["name"].s.isEmpty { Text(parent["name"].s).fontWeight(.semibold) }
-      Text(parent["body"].s).lineLimit(1)
+      if !parent["name"].s.isEmpty {
+        Avatar(main: store.chatMain(parent), name: parent["name"].s, size: 16)
+        Text(parent["name"].s).fontWeight(.semibold)
+      }
+      chatText(parent["body"].s, me: store.myName, size: 14).lineLimit(1)
     }
     .font(.caption).foregroundStyle(.secondary)
   }
@@ -466,7 +520,7 @@ struct ReactionChips: View {
       ForEach(reactions.indices, id: \.self) { k in
         let r = reactions[k]
         Button { Core.act("chat_react", ["id": id, "s": r["emoji"].s]) } label: {
-          HStack(spacing: 3) { Text(r["emoji"].s); Text("\(r["users"].a.count)").font(.caption.monospacedDigit()) }
+          HStack(spacing: 3) { chatText(r["emoji"].s, me: store.myName); Text("\(r["users"].a.count)").font(.caption.monospacedDigit()) }
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(r["mine"].b ? Color.accentColor.opacity(0.3) : Color.secondary.opacity(0.15), in: Capsule())
             .overlay(Capsule().stroke(r["mine"].b ? Color.accentColor : .clear))
@@ -478,14 +532,59 @@ struct ReactionChips: View {
   }
 }
 
+/// The same ordered picker feeds chat, DMs, party messages and reactions.
+struct ChatPicker: View {
+  let choose: (String) -> Void
+  @State private var search = ""
+  @State private var hot = ""
+  private let columns = Array(repeating: GridItem(.fixed(32), spacing: 4), count: 8)
+  var body: some View {
+    let query = search.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ": "))
+    let names = query.isEmpty ? ChatCodes.order : ChatCodes.names.filter { $0.contains(query) }
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        TextField(L("Emoji"), text: $search).textFieldStyle(.roundedBorder)
+        Text(hot.isEmpty ? "" : ":\(hot):").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      }
+      ScrollView {
+        LazyVGrid(columns: columns, spacing: 4) {
+          ForEach(names, id: \.self) { name in
+            if let glyph = ChatCodes.emoji(name) { cell(name, glyph, Text(glyph).font(.system(size: 21))) }
+          }
+        }
+      }.frame(height: 176)
+      Divider()
+      Text(L("Fighters")).font(.caption.bold()).foregroundStyle(.secondary)
+      LazyVGrid(columns: columns, spacing: 4) {
+        ForEach(ChatCodes.icons, id: \.self) { code in
+          if let image = ChatCodes.picture(code, size: 24) { cell(code, ":\(code):", Image(nsImage: image)) }
+        }
+      }
+    }.padding(12).frame(width: 322)
+  }
+  func cell<V: View>(_ name: String, _ value: String, _ view: V) -> some View {
+    view.frame(width: 32, height: 32).contentShape(Rectangle())
+      .background(hot == name ? Color.accentColor.opacity(0.2) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+      .accessibilityHidden(true)
+      .overlay {
+        NativeButtonTarget(identifier: "picker." + name, label: ":\(name):") { choose(value) }
+          .frame(width: 32, height: 32)
+      }
+      .help(":\(name):")
+      .onHover { inside in if inside { hot = name } else if hot == name { hot = "" } }
+  }
+}
+
 struct ReactMenu<Label: View>: View {
   let id: String
   @ViewBuilder let label: () -> Label
+  @State private var open = false
   var body: some View {
-    Menu {
-      ForEach(quickReactions + moreReactions, id: \.self) { e in Button(e) { Core.act("chat_react", ["id": id, "s": e]) } }
-    } label: { label() }
-    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(L("Add a reaction"))
+    Button { open = true } label: { label() }
+      .buttonStyle(.borderless).help(L("Add a reaction"))
+      .popover(isPresented: $open) {
+        ChatPicker { value in open = false; Core.act("chat_react", ["id": id, "s": value]) }
+      }
   }
 }
 
@@ -493,12 +592,13 @@ struct ReactMenu<Label: View>: View {
 struct LineActions: View {
   @EnvironmentObject var store: Store
   let line: J
+  @Binding var reacting: Bool
   var body: some View {
     HStack(spacing: 2) {
-      ForEach(quickReactions.prefix(4), id: \.self) { e in
+      ForEach(quickReactions, id: \.self) { e in
         Button(e) { Core.act("chat_react", ["id": line["id"].s, "s": e]) }.buttonStyle(.borderless)
       }
-      ReactMenu(id: line["id"].s) { Image(systemName: "face.smiling") }
+      Button { reacting = true } label: { Image(systemName: "face.smiling") }.buttonStyle(.borderless).help(L("Add a reaction"))
       Divider().frame(height: 14)
       Button { store.chatReply = line } label: { Image(systemName: "arrowshape.turn.up.left") }.buttonStyle(.borderless).help(L("Reply"))
       if line["mine"].b {
@@ -516,9 +616,10 @@ func canDelete(_ line: J) -> Bool { line["mine"].b && Date().timeIntervalSince(c
 struct LineMenu: View {
   @EnvironmentObject var store: Store
   let line: J, player: J?
+  @Binding var reacting: Bool
   var body: some View {
     Button(L("Reply")) { store.chatReply = line }
-    Menu(L("Add a reaction")) { ForEach(quickReactions + moreReactions, id: \.self) { e in Button(e) { Core.act("chat_react", ["id": line["id"].s, "s": e]) } } }
+    Button(L("Add a reaction")) { reacting = true }
     Button(L("Copy text")) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(line["body"].s, forType: .string) }
     if line["mine"].b {
       Button(L("Edit")) { store.chatEdit = line }
@@ -527,7 +628,7 @@ struct LineMenu: View {
       Button(String(format: L("Mention %@"), line["name"].s)) { store.chatInsert = "@" + line["name"].s + " " }
       if let player { Divider(); PlayerMenu(p: player) }
       else if !line["sender"].s.isEmpty {
-        Button(L("Message")) { Core.act("dm_open", ["player": ["name": line["name"].s, "code": line["sender"].s, "main": line["main"].i(-1)]]); store.railChannel = line["sender"].s }
+        Button(L("Message")) { Core.act("dm_open", ["player": ["name": line["name"].s, "code": line["sender"].s, "main": store.chatMain(line)]]); store.railChannel = line["sender"].s }
         Button(L("View profile")) { Core.open("https://yougame.co/u/" + line["sender"].s) }
       }
     }
@@ -545,6 +646,7 @@ struct PartyFeed: View {
         ForEach(lines.indices, id: \.self) { k in
           let m = lines[k]
           HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Avatar(main: store.chatMain(m), name: m["name"].s, size: 20)
             Text(m["name"].s).fontWeight(.semibold).foregroundStyle(m["mine"].b ? Color.accentColor : nameColor(m["name"].s))
             BodyText(text: m["body"].s, edited: false)
             Spacer(minLength: 0)
@@ -565,7 +667,7 @@ struct DmFeed: View {
     let msgs = chat["messages"].a
     if msgs.isEmpty {
       VStack(spacing: 8) {
-        Avatar(main: chat["main"].i(-1), name: chat["name"].s, size: 44)
+        Avatar(main: store.chatMain(chat), name: chat["name"].s, size: 44)
         Text(chat["loading"].b ? L("Loading...") : chat["note"].s.isEmpty ? String(format: L("Say hi to %@."), chat["name"].s) : chat["note"].s)
           .foregroundStyle(.secondary).multilineTextAlignment(.center)
       }
@@ -630,10 +732,15 @@ struct Composer: View {
     get { drafts[channel] }
     nonmutating set { drafts[channel] = newValue }
   }
+  @State private var picking = false
+  @State private var selection: TextSelection?
+  @State private var insertion: NSRange?
+  @State private var originalDraft = ""
   @State private var pick = 0
   @FocusState private var focused: Bool
   var body: some View {
     let signedIn = store.chatSignedIn || channel != kAll
+    let byteCount = ChatCodes.expand(text).utf8.count
     let suggestions = mentionSuggestions()
     VStack(alignment: .leading, spacing: 4) {
       if channel == kAll, let r = store.chatReply { banner(L("Replying to") + " " + r["name"].s, r["body"].s) { store.chatReply = nil } }
@@ -650,7 +757,7 @@ struct Composer: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
       }
       HStack(spacing: 6) {
-        TextField(placeholder, text: Binding(get: { text }, set: { text = $0 }))
+        TextField(placeholder, text: Binding(get: { text }, set: { text = $0 }), selection: $selection)
           .accessibilityIdentifier("chat.message")
           .textFieldStyle(.plain)
           .padding(.horizontal, 10).padding(.vertical, 6)
@@ -665,12 +772,28 @@ struct Composer: View {
           }
           .onKeyPress(.downArrow) { if !suggestions.isEmpty { pick = min(suggestions.count - 1, pick + 1); return .handled }; return .ignored }
           .onKeyPress(.escape) { if channel == kAll && (store.chatReply != nil || store.chatEdit != nil) { store.chatReply = nil; store.chatEdit = nil; text = ""; return .handled }; return .ignored }
-        Button { focused = true; NSApp.orderFrontCharacterPalette(nil) } label: { Image(systemName: "face.smiling") }
+        Button {
+          originalDraft = text
+          insertion = nil
+          if case .selection(let range) = selection?.indices {
+            insertion = NSRange(range, in: text)
+          }
+          picking = true
+        } label: { Image(systemName: "face.smiling") }
           .buttonStyle(.borderless).help(L("Emoji")).disabled(!signedIn)
-        Button(action: send) { Image(systemName: "paperplane.fill") }.buttonStyle(.borderless).accessibilityLabel(L("Send")).disabled(!signedIn || text.utf8.count > 2000 || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          .popover(isPresented: $picking) {
+            ChatPicker { value in
+              let edit = ChatCodes.insert(value, into: text, replacing: originalDraft == text ? insertion : nil)
+              text = edit.text
+              selection = TextSelection(insertionPoint: edit.cursor)
+              picking = false
+              focused = true
+            }
+          }
+        Button(action: send) { Image(systemName: "paperplane.fill") }.buttonStyle(.borderless).accessibilityLabel(L("Send")).disabled(!signedIn || byteCount > 2000 || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           .keyboardShortcut(.return, modifiers: [.command])
       }
-      if text.utf8.count > 2000 { Text("\(text.utf8.count) / 2000").font(.caption).foregroundStyle(.orange) }
+      if byteCount > 2000 { Text("\(byteCount) / 2000").font(.caption).foregroundStyle(.orange) }
       if !store.lobby["chat"]["note"].s.isEmpty && channel == kAll { Text(store.lobby["chat"]["note"].s).font(.caption).foregroundStyle(.orange) }
     }
     .padding(store.embedded ? 5 : 8)
@@ -678,6 +801,7 @@ struct Composer: View {
     .onChange(of: store.chatReply?["id"].s) { if channel == kAll && store.chatReply != nil { focused = true } }
     .onChange(of: store.chatInsert) { if channel == kAll && !store.chatInsert.isEmpty { text += store.chatInsert; store.chatInsert = ""; focused = true } }
     .onChange(of: text) { pick = 0 }
+    .onChange(of: channel) { picking = false; selection = nil; originalDraft = "" }
   }
   var placeholder: String {
     if channel == kAll && store.embedded { return L("Chat") }
@@ -708,8 +832,8 @@ struct Composer: View {
     text = (words + ["@" + name]).joined(separator: " ") + " "
   }
   func send() {
-    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !t.isEmpty, text.utf8.count <= 2000, channel != kAll || store.chatSignedIn else { return }
+    let t = ChatCodes.expand(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    guard !t.isEmpty, t.utf8.count <= 2000, channel != kAll || store.chatSignedIn else { return }
     if channel == kAll {
       if let e = store.chatEdit { Core.act("chat_edit", ["id": e["id"].s, "s": t]); store.chatEdit = nil }
       else { Core.act("chat_send", ["s": t, "reply_to": store.chatReply?["id"].s ?? ""]); store.chatReply = nil }
@@ -741,6 +865,7 @@ struct DockedChats: View {
 }
 
 struct DockTab: View {
+  @EnvironmentObject var store: Store
   @ObservedObject private var settings = SettingsStore.shared
   let chat: J
   var body: some View {
@@ -748,7 +873,7 @@ struct DockTab: View {
     HStack(spacing: 6) {
       Button { Core.act("dm_toggle", ["s": chat["user"].s]) } label: {
         HStack(spacing: 6) {
-          Avatar(main: chat["main"].i(-1), name: chat["name"].s, size: 20)
+          Avatar(main: store.chatMain(chat), name: chat["name"].s, size: 20)
           Text(chat["name"].s).fontWeight(.medium).lineLimit(1)
           if unread > 0 { Text("\(unread)").font(.caption2.bold()).padding(.horizontal, 5).background(.red, in: Capsule()).foregroundStyle(.white) }
         }
@@ -771,7 +896,7 @@ struct DockedWindow: View {
     let at = store.dmOffsets[user] ?? .zero
     VStack(spacing: 0) {
       HStack(spacing: 8) {
-        Avatar(main: chat["main"].i(-1), name: chat["name"].s, size: 26)
+        Avatar(main: store.chatMain(chat), name: chat["name"].s, size: 26)
         VStack(alignment: .leading, spacing: 0) {
           Text(chat["name"].s).fontWeight(.semibold).lineLimit(1)
           if !chat["code"].s.isEmpty { Text(chat["code"].s).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }

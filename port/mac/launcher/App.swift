@@ -216,9 +216,10 @@ struct PageView: View {
 
 // Give each row its own full-width native target. Navigation should not
 // depend on List selection or whether the online lobby has loaded.
-struct SidebarButton: NSViewRepresentable {
-  let page: Page
-  let selected: Bool
+struct NativeButtonTarget: NSViewRepresentable {
+  let identifier: String
+  let label: String
+  var selected = false
   let choose: () -> Void
 
   final class RowButton: NSButton {
@@ -238,8 +239,8 @@ struct SidebarButton: NSViewRepresentable {
     return button
   }
   func updateNSView(_ button: NSButton, context: Context) {
-    button.identifier = NSUserInterfaceItemIdentifier("sidebar." + page.rawValue)
-    button.setAccessibilityLabel(page.title)
+    button.identifier = NSUserInterfaceItemIdentifier(identifier)
+    button.setAccessibilityLabel(label)
     button.setAccessibilitySelected(selected)
     context.coordinator.choose = choose
   }
@@ -266,7 +267,7 @@ struct Sidebar: View {
         .background(current ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 8))
         .accessibilityHidden(true)
         .overlay {
-          SidebarButton(page: p, selected: current) {
+          NativeButtonTarget(identifier: "sidebar." + p.rawValue, label: p.title, selected: current) {
             store.page = p
             store.refresh()
           }.frame(maxWidth: .infinity, maxHeight: .infinity)

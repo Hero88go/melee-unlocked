@@ -90,17 +90,17 @@ func testSidebar() {
         field.visibleRect.width > 80, field.visibleRect.height > 8 else { fatalError("Chat field missing") }
   precondition(window.makeFirstResponder(field))
   guard let editor = field.currentEditor() as? NSTextView else { fatalError("No input focus") }
-  editor.insertText("Hello こんにちは 🎮", replacementRange: NSRange(location: NSNotFound, length: 0))
+  editor.insertText("Hello こんにちは 🎮 :wave: :crossed_fingers: :fox: :bailey:", replacementRange: NSRange(location: NSNotFound, length: 0))
   settle(0.05)
-  precondition(store.drafts[kAll] == "Hello こんにちは 🎮", "Failed typing")
+  precondition(store.drafts[kAll] == "Hello こんにちは 🎮 :wave: :crossed_fingers: :fox: :bailey:", "Failed typing")
   editor.insertNewline(nil)
   for _ in 0..<100 {
     settle(0.05)
     store.tick()
-    if store.lobby["chat"]["lines"].a.contains(where: { $0["body"].s == "Hello こんにちは 🎮" }) { break }
+    if store.lobby["chat"]["lines"].a.contains(where: { $0["body"].s == "Hello こんにちは 🎮 👋 🤞 :fox: :bailey:" }) { break }
   }
   precondition(store.drafts[kAll].isEmpty, "Return did not submit")
-  precondition(store.lobby["chat"]["lines"].a.contains(where: { $0["body"].s == "Hello こんにちは 🎮" }), "No chat receipt")
+  precondition(store.lobby["chat"]["lines"].a.contains(where: { $0["body"].s == "Hello こんにちは 🎮 👋 🤞 :fox: :bailey:" }), "No chat receipt")
   print("PASS typed text, Return and chat receipt")
   click(.game, 0.5)
   click(.spectate, 0.5)
@@ -127,4 +127,63 @@ func testSidebar() {
   mu_shutdown()
 }
 
-MainActor.assumeIsolated { testSidebar() }
+// Press every picker cell, including aliases found through the search field.
+@MainActor
+func testPicker() {
+  _ = NSApplication.shared
+  NSApp.setActivationPolicy(.prohibited)
+  setbuf(stdout, nil)
+  var received = [String]()
+  let host = NSHostingView(rootView: ChatPicker { received.append($0) }.environment(\.controlActiveState, .key))
+  let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 330, height: 428),
+                        styleMask: [.borderless], backing: .buffered, defer: false)
+  window.contentView = host
+  defer { window.contentView = nil }
+  func settle(_ seconds: Double = 0.02) {
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    host.layoutSubtreeIfNeeded()
+    precondition(!window.isVisible)
+  }
+  func find<T: NSView>(_ view: NSView, _ match: (T) -> Bool) -> T? {
+    if let v = view as? T, match(v) { return v }
+    for child in view.subviews {
+      if let v = find(child, match) { return v }
+    }
+    return nil
+  }
+  settle(0.4)
+  guard let field: NSTextField = find(host, { $0.isEditable }), window.makeFirstResponder(field),
+        let editor = field.currentEditor() as? NSTextView else { fatalError("Missing picker search") }
+  precondition(ChatCodes.icons.count == 28 && ChatCodes.order.count == 240 && ChatCodes.names.count == 283)
+  for name in ChatCodes.icons + ChatCodes.names {
+    let code = ":" + name + ":"
+    if !ChatCodes.icons.contains(name) {
+      editor.selectAll(nil)
+      editor.insertText(name, replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+    let before = received.count
+    for _ in 0..<20 {
+      settle()
+      guard let button: NSButton = find(host, { $0.identifier?.rawValue == "picker." + name }),
+            button.visibleRect.width > 20 else { continue }
+      let point = button.convert(NSPoint(x: 16, y: 16), to: nil)
+      precondition(host.hitTest(host.superview!.convert(point, from: nil)) === button, "Wrong target " + code)
+      func event(_ type: NSEvent.EventType) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+          windowNumber: window.windowNumber, context: nil, eventNumber: before + 1, clickCount: 1, pressure: 1)!
+      }
+      NSApp.postEvent(event(.leftMouseUp), atStart: true)
+      button.mouseDown(with: event(.leftMouseDown))
+      settle(0.002)
+      break
+    }
+    precondition(received.count == before + 1 && received.last == (ChatCodes.emoji(name) ?? code), "Wrong output " + code)
+  }
+  print("PASS picker presses", received.count, Set(received).count, "unique outputs")
+}
+
+MainActor.assumeIsolated {
+  testPicker()
+  testSidebar()
+}
