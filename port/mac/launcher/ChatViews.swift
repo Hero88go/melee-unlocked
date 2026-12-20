@@ -733,7 +733,10 @@ struct Composer: View {
     nonmutating set { drafts[channel] = newValue }
   }
   @State private var picking = false
-  @State private var selection: TextSelection?
+  // SwiftUI can reuse a TextSelection from the old draft after Return clears
+  // the field. Snapshot the native UTF-16 range only while opening the picker.
+  private final class Field { weak var editor: NSTextView? }
+  @State private var field = Field()
   @State private var insertion: NSRange?
   @State private var originalDraft = ""
   @State private var pick = 0
@@ -757,12 +760,16 @@ struct Composer: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
       }
       HStack(spacing: 6) {
-        TextField(placeholder, text: Binding(get: { text }, set: { text = $0 }), selection: $selection)
+        TextField(placeholder, text: Binding(get: { text }, set: { text = $0 }))
           .accessibilityIdentifier("chat.message")
           .textFieldStyle(.plain)
           .padding(.horizontal, 10).padding(.vertical, 6)
           .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
           .focused($focused).disabled(!signedIn)
+          .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { event in
+            if focused, let editor = event.object as? NSTextView, editor.isFieldEditor,
+               editor.window?.firstResponder === editor { field.editor = editor }
+          }
           .onSubmit(send)
           .onKeyPress(.tab) { if !suggestions.isEmpty { complete(suggestions[min(pick, suggestions.count - 1)]) } else { cycle() }; return .handled }
           .onKeyPress(.upArrow) {
@@ -775,8 +782,8 @@ struct Composer: View {
         Button {
           originalDraft = text
           insertion = nil
-          if case .selection(let range) = selection?.indices {
-            insertion = NSRange(range, in: text)
+          if let editor = field.editor, editor.string == text {
+            insertion = editor.selectedRange()
           }
           picking = true
         } label: { Image(systemName: "face.smiling") }
@@ -785,9 +792,14 @@ struct Composer: View {
             ChatPicker { value in
               let edit = ChatCodes.insert(value, into: text, replacing: originalDraft == text ? insertion : nil)
               text = edit.text
-              selection = TextSelection(insertionPoint: edit.cursor)
+              let caret = edit.cursor.utf16Offset(in: edit.text)
               picking = false
               focused = true
+              DispatchQueue.main.async {
+                guard let editor = field.editor, editor.string == edit.text,
+                      editor.window?.firstResponder === editor else { return }
+                editor.setSelectedRange(NSRange(location: caret, length: 0))
+              }
             }
           }
         Button(action: send) { Image(systemName: "paperplane.fill") }.buttonStyle(.borderless).accessibilityLabel(L("Send")).disabled(!signedIn || byteCount > 2000 || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -801,7 +813,7 @@ struct Composer: View {
     .onChange(of: store.chatReply?["id"].s) { if channel == kAll && store.chatReply != nil { focused = true } }
     .onChange(of: store.chatInsert) { if channel == kAll && !store.chatInsert.isEmpty { text += store.chatInsert; store.chatInsert = ""; focused = true } }
     .onChange(of: text) { pick = 0 }
-    .onChange(of: channel) { picking = false; selection = nil; originalDraft = "" }
+    .onChange(of: channel) { picking = false; field.editor = nil; originalDraft = "" }
   }
   var placeholder: String {
     if channel == kAll && store.embedded { return L("Chat") }

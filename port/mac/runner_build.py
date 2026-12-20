@@ -29,6 +29,22 @@ def prepare():
     sources.mkdir(parents=True, exist_ok=True)
     run('/usr/bin/tar', '-xf', archive, '-C', sources)
     run(*PYTHON, 'tools/prepare_native_sources.py', '--archive', archive)
+    fix_car_offset(sources)
+
+
+def fix_car_offset(sources):
+    # The Mac game loader maps disc pointers above 4 GiB. DP already widens
+    # the archive base. Widening a relative byte count adds that base twice.
+    path = sources/'src/melee/gr/grfzerocar.c'
+    data = path.read_bytes()
+    old = (b'(DynamicModelDesc*) ((u8*) MU_Z(offset) +\n'
+           b'                                 (uintptr_t) DP(archive->unk4->unk8))')
+    fixed = b'(DynamicModelDesc*) ((u8*) DP(archive->unk4->unk8) + offset)'
+    if data.count(fixed) == 1 and old not in data:
+        return
+    if data.count(old) != 1 or fixed in data:
+        raise SystemExit('Review Mute City car offsets after the native source change')
+    path.write_bytes(data.replace(old, fixed))
 
 
 def source_date():
