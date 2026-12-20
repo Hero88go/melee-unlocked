@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import AppKit
+import SwiftUI
+
+@MainActor
+func testSidebar() {
+  _ = NSApplication.shared
+  NSApp.setActivationPolicy(.prohibited)
+  setbuf(stdout, nil)
+  let env = ProcessInfo.processInfo.environment
+  precondition(env["MELEE_LAUNCHER_TEST_NO_API"] == "1" && env["MELEE_LAUNCHER_TEST_SCRIPT"] == "1")
+  precondition(env["MELEE_YOUGAME_SITE"]?.hasPrefix("http://127.0.0.1:") == true)
+  mu_init(1, CommandLine.unsafeArgv)
+  let store = Store.shared
+  store.start()
+  store.showWhatsNew = false
+  store.showCrashPrompt = false
+  store.showUpdatePrompt = false
+  precondition(store.page == .game && !store.sidebarAccount.signedIn)
+  Core.act("yg_connect")
+  for _ in 0..<300 {
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    store.tick()
+    if store.sidebarAccount.signedIn { break }
+  }
+  precondition(store.page == .game && store.sidebarAccount.signedIn && !store.lobby["me_known"].b)
+  print("PASS approved on Game without loading the lobby")
+  let stale = J(["me_known":true, "me":["name":"Previous", "code":"OLD#1", "main":2]])
+  precondition(!SidebarAccount(app: store.app, lobby: stale).hasProfile)
+  precondition(!SidebarAccount(app: J(nil), lobby: stale).signedIn)
+  let waiting = J(["yougame":["busy":true], "sign_in":["state":2,"text":"TEST"]])
+  precondition(SidebarAccount(app: waiting, lobby: stale).title == "TEST")
+  let failure = J(["sign_in":["state":4,"text":"Declined"]])
+  precondition(SidebarAccount(app: failure, lobby: stale).subtitle == "Declined")
+  let host = NSHostingView(rootView: ContentView().environmentObject(store).environment(\.controlActiveState, .key))
+  let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 620),
+                        styleMask: [.borderless], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = host
+  func settle(_ seconds: Double) {
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    host.layoutSubtreeIfNeeded()
+    precondition(!window.isVisible)
+  }
+  func find(_ view: NSView, _ name: String) -> NSButton? {
+    if let b = view as? NSButton, b.identifier?.rawValue == name { return b }
+    for child in view.subviews {
+      if let b = find(child, name) { return b }
+    }
+    return nil
+  }
+  var clicks = 0
+  func click(_ p: Page, _ fraction: Double) {
+    guard let b = find(host,"sidebar." + p.rawValue), b.isEnabled, !b.isHiddenOrHasHiddenAncestor else {
+      fatalError("Missing " + p.rawValue)
+    }
+    let point = b.convert(NSPoint(x: b.bounds.width * fraction, y: b.bounds.midY), to: nil)
+    guard let hit = host.hitTest(host.superview!.convert(point, from: nil)), hit === b else {
+      print("Miss", p.rawValue, point, b.bounds, String(describing: host.hitTest(host.superview!.convert(point, from:nil))))
+      exit(8)
+    }
+    // Exercise mouse tracking on the hit-tested button for every transition.
+    do {
+      func mouse(_ type: NSEvent.EventType) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, eventNumber: clicks + 1, clickCount: 1, pressure: 1)!
+      }
+      NSApp.postEvent(mouse(.leftMouseUp), atStart: true)
+      hit.mouseDown(with: mouse(.leftMouseDown))
+    }
+    settle(0.005)
+    precondition(store.page == p && store.sidebarAccount.signedIn, "Wrong destination " + p.rawValue)
+    clicks += 1
+  }
+  settle(0.4)
+  click(.play, 0.5)
+  click(.game, 0.5)
+  click(.spectate, 0.5)
+  print("PASS mouse events from Game to Play and Game to Spectate")
+  let pages = Page.allCases
+  var cases = Set<String>()
+  for size in 0..<(Int(env["NAV_SIZES"] ?? "") ?? 48) {
+    window.setContentSize(NSSize(width: 1040 + size * 12, height: 620 + size * 5))
+    window.appearance = NSAppearance(named: size % 2 == 0 ? .aqua : .darkAqua)
+    settle(0.03)
+    for step in 1..<pages.count {
+      for _ in pages {
+        let from = store.page
+        let to = pages[(pages.firstIndex(of: from)! + step) % pages.count]
+        click(to, [0.08,0.5,0.92][(size + step) % 3])
+        cases.insert("\(size)-\(from.rawValue)-\(to.rawValue)")
+      }
+    }
+    precondition(cases.count == (size+1)*42)
+    print("PASS", cases.count, "distinct navigation cases")
+  }
+  print("TOTAL", clicks, "native button actions", cases.count, "unique size and page transitions")
+  window.contentView = nil
+  mu_shutdown()
+}
+
+MainActor.assumeIsolated { testSidebar() }

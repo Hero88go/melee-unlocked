@@ -242,14 +242,16 @@ struct QueuesBox: View {
 struct RankBox: View {
   @EnvironmentObject var store: Store
   var body: some View {
-    let l = store.lobby, t = l["me_known"].b ? l["me_tier"].i(-1) : -1
+    let l = store.lobby, t = store.sidebarAccount.hasProfile ? l["me_tier"].i(-1) : -1
     GroupBox(L("Your rank")) {
       HStack(spacing: 14) {
         TierBadge(tier: t, size: 54)
         VStack(alignment: .leading, spacing: 3) {
-          if !l["me_known"].b {
+          if !store.sidebarAccount.signedIn {
             Text(L("Not signed in")).font(.headline)
             Text(L("Sign in on YouGame to see your rank")).font(.caption).foregroundStyle(.secondary)
+          } else if !store.sidebarAccount.hasProfile {
+            Text(L("Waiting for YouGame...")).foregroundStyle(.secondary)
           } else if Art.tierNames.indices.contains(t) && tierColors.indices.contains(t) {
             Text(l["me_label"].s.isEmpty ? L(Art.tierNames[t]) : l["me_label"].s).font(.headline).foregroundStyle(tierColors[t])
             Text("\(l["me"]["rating"].i())").font(.system(size: 28, weight: .semibold, design: .rounded))
@@ -546,7 +548,7 @@ struct PlayerMenu: View {
 struct PartyBox: View {
   @EnvironmentObject var store: Store
   var body: some View {
-    let party = store.lobby["party"], me = store.lobby["me"]
+    let party = store.lobby["party"], account = store.sidebarAccount
     GroupBox {
       VStack(alignment: .leading, spacing: 8) {
         HStack {
@@ -565,8 +567,8 @@ struct PartyBox: View {
               let i = party["invited"][k]
               slot(Avatar(main: -1, name: i["name"].s, size: 30).opacity(0.4), i["name"].s, String(format: L("Invited %d:%02d"), i["seconds_left"].i() / 60, i["seconds_left"].i() % 60))
             }
-          } else if store.lobby["me_known"].b {
-            slot(Avatar(main: me["main"].i(-1), name: me["name"].s, size: 30), me["name"].s, L("Leader"))
+          } else if account.signedIn {
+            slot(Avatar(main: account.main, name: account.name, size: 30), account.name, L("Leader"))
           }
           Menu {
             let friends = store.lobby["players"].a.filter { !$0["you"].b && ($0["friend"].b || $0["link"].i() == 1) }

@@ -214,25 +214,75 @@ struct PageView: View {
   }
 }
 
+// Give each row its own full-width native target. Navigation should not
+// depend on List selection or whether the online lobby has loaded.
+struct SidebarButton: NSViewRepresentable {
+  let page: Page
+  let selected: Bool
+  let choose: () -> Void
+
+  final class RowButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  }
+  final class Target: NSObject {
+    var choose: () -> Void = {}
+    @objc func press(_ sender: NSButton) { choose() }
+  }
+  func makeCoordinator() -> Target { Target() }
+  func makeNSView(context: Context) -> NSButton {
+    let button = RowButton(title: "", target: context.coordinator, action: #selector(Target.press(_:)))
+    button.isBordered = false
+    button.setButtonType(.momentaryChange)
+    button.focusRingType = .exterior
+    button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    return button
+  }
+  func updateNSView(_ button: NSButton, context: Context) {
+    button.identifier = NSUserInterfaceItemIdentifier("sidebar." + page.rawValue)
+    button.setAccessibilityLabel(page.title)
+    button.setAccessibilitySelected(selected)
+    context.coordinator.choose = choose
+  }
+}
+
 struct Sidebar: View {
   @EnvironmentObject var store: Store
-  var body: some View {
-    // The pages, then Bailey and your account, stacked in the column (so nothing makes the column wider than it is).
-    VStack(spacing: 0) {
-      List(selection: Binding(get: { store.page }, set: { if let p = $0 { store.page = p; store.refresh() } })) {
-        Section(L("Online")) {
-          ForEach([Page.play, .spectate]) { p in
-            Label(p.title, systemImage: p.symbol).tag(p)
-              .badge(p == .spectate ? store.lobby["live"].a.count : 0)
+
+  private func group(_ title: String, _ pages: [Page]) -> some View {
+    VStack(alignment: .leading, spacing: 1) {
+      Text(title).font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal, 6)
+      ForEach(pages) { p in
+        let current = store.page == p
+        HStack(spacing: 8) {
+          Image(systemName: p.symbol).frame(width: 20)
+          Text(p.title).lineLimit(1)
+          Spacer(minLength: 0)
+          if p == .spectate, !store.lobby["live"].a.isEmpty {
+            Text(String(store.lobby["live"].a.count)).font(.caption)
           }
         }
-        Section("Melee") {
-          ForEach([Page.game, .replays, .mods, .build]) { p in Label(p.title, systemImage: p.symbol).tag(p) }
+        .padding(.horizontal, 9).frame(maxWidth: .infinity, minHeight: 32)
+        .foregroundStyle(current ? Color.white : Color.primary)
+        .background(current ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityHidden(true)
+        .overlay {
+          SidebarButton(page: p, selected: current) {
+            store.page = p
+            store.refresh()
+          }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        Section(L("Help")) { Label(Page.report.title, systemImage: Page.report.symbol).tag(Page.report) }
       }
-      .listStyle(.sidebar)
-      .frame(minHeight: 300)
+    }
+  }
+  var body: some View {
+    VStack(spacing: 0) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 14) {
+          group(L("Online"), [.play, .spectate])
+          group("Melee", [.game, .replays, .mods, .build])
+          group(L("Help"), [.report])
+        }.padding(8)
+      }.frame(minHeight: 330)
       // Bailey takes what the window leaves under the pages (as on the Windows sidebar): smaller in a shorter
       // window, gone when there is no room, never taller than 130 points.
       GeometryReader { g in RailPicture(height: min(130, g.size.height)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom) }
@@ -284,7 +334,7 @@ struct AccountCard: View {
   @EnvironmentObject var store: Store
   @State private var mains = false
   var body: some View {
-    let l = store.lobby, me = l["me"]
+    let l = store.lobby, account = store.sidebarAccount
     VStack(alignment: .leading, spacing: 8) {
       // The Beta lobby's switch, where everyone sees it (Windows: right under the pages); it restarts the launcher.
       Button(store.app["options"]["lobby_beta"].b ? L("Back to the first lobby") : L("Try the Beta lobby")) {
@@ -292,29 +342,32 @@ struct AccountCard: View {
       }
       .frame(maxWidth: .infinity).controlSize(.small).help(L("Switches lobby and restarts the launcher"))
       HStack(spacing: 10) {
-        if l["me_known"].b {
-          Button { mains = true } label: { Avatar(main: me["main"].i(-1), name: me["name"].s, size: 32) }.buttonStyle(.plain).help(L("Your mains"))
+        if account.signedIn {
+          Button { mains = true } label: { Avatar(main: account.main, name: account.name, size: 32) }.buttonStyle(.plain).disabled(!account.hasProfile).help(L("Your mains"))
           VStack(alignment: .leading, spacing: 1) {
-            Text(me["name"].s).font(.headline).lineLimit(1)
-            Text(me["code"].s).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(account.name).font(.headline).lineLimit(1)
+            Text(account.code.isEmpty ? L("Connected") : account.code).font(.caption).foregroundStyle(.secondary).lineLimit(1)
           }
           Spacer()
-          TierBadge(tier: l["me_tier"].i(-1), size: 22)
+          if account.hasProfile { TierBadge(tier: l["me_tier"].i(-1), size: 22) }
         } else {
           Image(systemName: "person.crop.circle").font(.title2).foregroundStyle(.secondary)
           VStack(alignment: .leading, spacing: 1) {
-            let si = store.app["sign_in"]
-            Text(si["state"].i() == 2 && !si["text"].s.isEmpty ? si["text"].s : L("Sign in")).font(.headline)
-            Text(si["state"].i() == 2 ? L("at yougame.co/link") : si["state"].i() == 1 ? L("Getting a code...") : L("with a YouGame code"))
-              .font(.caption).foregroundStyle(.secondary)
+            Text(account.title).font(.headline).lineLimit(1)
+            Text(account.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+              .help(account.subtitle)
           }
-          Spacer()
-          Button(L("Sign in")) { Core.act("yg_connect") }.controlSize(.small)
+          Spacer(minLength: 0)
+          if account.busy {
+            ProgressView().controlSize(.small)
+          } else {
+            Button(L("Sign in")) { Core.act("yg_connect") }.controlSize(.small)
+          }
         }
       }
       .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
       .contentShape(Rectangle())
-      .contextMenu { if l["me_known"].b { Button(L("Open my YouGame page")) { Core.act("yg_page") }; Button(L("Sign out")) { Core.act("sign_out") } } }
+      .contextMenu { if account.signedIn { Button(L("Open my YouGame page")) { Core.act("yg_page") }; Button(L("Sign out")) { Core.act("yg_disconnect") } } }
     }
     .sheet(isPresented: $mains) { MainsSheet() }
   }

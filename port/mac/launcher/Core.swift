@@ -136,10 +136,39 @@ enum Page: String, CaseIterable, Identifiable {
   }
 }
 
+// The launcher owns authentication. Lobby details may be absent on any
+// non-lobby page or still refer to the previous user during a switch.
+struct SidebarAccount {
+  let signedIn, busy, hasProfile: Bool
+  let name, code, title, subtitle: String
+  let main: Int
+
+  init(app: J, lobby: J) {
+    let account = app["yougame"], me = lobby["me"], flow = app["sign_in"]
+    signedIn = account["signed_in"].b
+    busy = !signedIn && account["busy"].b
+    code = signedIn ? account["code"].s : ""
+    hasProfile = signedIn && lobby["me_known"].b && !code.isEmpty &&
+      code.caseInsensitiveCompare(me["code"].s) == .orderedSame
+    main = hasProfile ? me["main"].i(-1) : -1
+    let display = account["name"].s.isEmpty && hasProfile ? me["name"].s : account["name"].s
+    name = signedIn ? (display.isEmpty ? L("YouGame") : display) : ""
+    let waiting = busy && flow["state"].i() == 2 && !flow["text"].s.isEmpty
+    title = signedIn ? name : waiting ? flow["text"].s : busy ? L("Connecting...") : L("Sign in")
+    if signedIn { subtitle = code.isEmpty ? L("Connected") : code }
+    else if waiting { subtitle = L("at yougame.co/link") }
+    else if busy { subtitle = L("Waiting for YouGame...") }
+    else if flow["state"].i() == 4 && !flow["text"].s.isEmpty { subtitle = flow["text"].s }
+    else if account["message"].s.hasPrefix("Not connected") { subtitle = account["message"].s }
+    else { subtitle = L("with a YouGame code") }
+  }
+}
+
 /// Everything the window shows, refreshed from the core on a timer and whenever a worker wakes it.
 @MainActor
 final class Store: ObservableObject {
   static let shared = Store()
+  var sidebarAccount: SidebarAccount { SidebarAccount(app: app, lobby: lobby) }
   @Published var app = J(nil) {
     didSet {
       if oldValue["yougame"]["code"].s != app["yougame"]["code"].s ||

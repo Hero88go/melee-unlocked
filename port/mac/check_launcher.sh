@@ -29,6 +29,7 @@ lipo -create build-mac-full{,-arm64}/MeleeUnlockedLauncher -output "$work/MeleeU
 lipo "$work/MeleeUnlockedLauncher" -verify_arch arm64 x86_64
 echo 'Both Swift launcher architectures linked.'
 bash port/mac/tests/appfree/run.sh arm64
+NAV_SIZES=2 bash port/mac/tests/navigation/run.sh arm64
 for suite in release pacing packaging handoff; do
   python3 -B -m unittest discover -s "port/mac/tests/$suite"
 done
