@@ -459,6 +459,17 @@ void main() {
       // When no poses were appended, the vertices are already contiguous.
       if (original_count && total_count == original_count) {
         glBufferData(GL_ARRAY_BUFFER, original_count * sizeof(gx::Vertex), frame.vertices.data(), GL_STREAM_DRAW);
+      } else if (total_count > original_count) {
+        // Upload the base geometry and all interpolated effects together. On
+        // macOS, successive subrange writes can stall on the previous draw.
+        vertex_stream_.clear();
+        vertex_stream_.reserve(total_count);
+        vertex_stream_.insert(vertex_stream_.end(), frame.vertices.begin(), frame.vertices.end());
+        for (size_t i = 0; i < draws; ++i) {
+          const auto* pose = overrides[i].vertices;
+          if (pose) vertex_stream_.insert(vertex_stream_.end(), pose, pose + frame.draws[i].vertex_count);
+        }
+        glBufferData(GL_ARRAY_BUFFER, vertex_stream_.size() * sizeof(gx::Vertex), vertex_stream_.data(), GL_STREAM_DRAW);
       } else
 #endif
       {
@@ -2132,6 +2143,9 @@ void main() {
 #endif
   std::unordered_map<uint64_t, Texture> textures_; std::unordered_map<uint32_t, Texture> copies_;
   std::vector<uint8_t> decoded_; std::vector<uint32_t> index_scratch_;
+#ifdef __APPLE__
+  std::vector<gx::Vertex> vertex_stream_;
+#endif
   std::vector<size_t> vertex_offsets_;
   std::mutex recipes_mutex_;                 // recipes_ and saved_recipes_: render thread appends, saver copies
   std::atomic<bool> recipes_ready_{false};   // after the prewarm: a list saved halfway would drop recipes
