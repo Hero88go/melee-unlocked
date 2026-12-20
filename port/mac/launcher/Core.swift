@@ -61,6 +61,14 @@ func L(_ english: String, replacing value: CustomStringConvertible) -> String {
   return template.replacingOccurrences(of: "{}", with: value.description)
 }
 
+// Only service status text passes through here. Leave player messages untouched.
+func socialStatus(_ text: String, fallback: String) -> String {
+  let normalized = text.replacingOccurrences(of: "’", with: "'").lowercased()
+  guard normalized.contains("the player didn't approve this") else { return text }
+  if normalized.contains("room code") { return "Invite not sent. Use Copy code and ask your friend to enter it in Join." }
+  return fallback
+}
+
 func onlineCount(_ count: Int) -> String {
   L(count == 1 ? "{} player in-game" : "{} players in-game", replacing: count)
 }
@@ -305,8 +313,9 @@ final class Store: ObservableObject {
   }
   func say(_ text: String) {
     guard !text.isEmpty else { return }
-    if embedded { toastHook?(L(text)); return }
-    toast = L(text); toastUntil = Date().addingTimeInterval(4)
+    let message = socialStatus(text, fallback: "YouGame declined this action. Check your account permissions on YouGame.")
+    if embedded { toastHook?(L(message)); return }
+    toast = L(message); toastUntil = Date().addingTimeInterval(4)
   }
 }
 

@@ -3554,8 +3554,11 @@ std::string path_of(const std::string& user) {
 }
 std::wstring refusal(int status, const std::string& body, const std::string& why) {
   if (status == 0) return wide(why.empty() ? std::string("Sign in to YouGame in the launcher to send messages.") : why);
+#ifdef __APPLE__
+  if (status == 403) return L"Check that you are friends or shared a room today before messaging.";
+#endif
   const json j = json::parse(body, nullptr, false);
-  const std::string err = j.is_object() ? j.value("error", std::string()) : std::string();
+  const std::string err = j.is_object() && j.find("error") != j.end() && j["error"].is_string() ? j["error"].get<std::string>() : std::string();
   if (!err.empty()) return wide(err);
   if (status == 403) return L"YouGame lets you message friends and people you shared a room with today.";
   if (status == 429) return L"Too many messages for now. Try again in a bit.";
@@ -3771,12 +3774,22 @@ void dm_toggle(const std::string& user) {
   }
   if (now_open) std::thread([user] { dm::load(user, true); dm::paint(); }).detach();
 }
+#ifdef __APPLE__
+void dm_send(const std::string& user, const std::wstring& text) { dm_send_checked(user, text, {}); }
+void dm_send_checked(const std::string& user, const std::wstring& text, std::function<void(bool)> complete) {
+#else
 void dm_send(const std::string& user, const std::wstring& text) {
+#endif
   std::string utf8;
   {
     const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), (int)text.size(), nullptr, 0, nullptr, nullptr);
     if (n > 0) { utf8.resize(n); WideCharToMultiByte(CP_UTF8, 0, text.c_str(), (int)text.size(), utf8.data(), n, nullptr, nullptr); }
   }
+#ifdef __APPLE__
+  // Do not put an undelivered DM or Join card in the conversation.
+  if (utf8.empty() || utf8.size() > 2000) { if (complete) complete(false); return; }
+  std::thread([user, utf8, complete] {
+#else
   if (utf8.empty() || utf8.size() > 2000) return;
   {   // shown at once; YouGame's answer replaces the list
     std::lock_guard<std::mutex> lock(dm::g_mx);
@@ -3784,9 +3797,18 @@ void dm_send(const std::string& user, const std::wstring& text) {
   }
   dm::paint();
   std::thread([user, utf8] {
+#endif
     int status = 0; std::string body, why;
     const bool ok = launcher::yougame::site_call("POST", dm::path_of(user), json{{"text", utf8}}.dump(), &status, &body, &why);
+#ifdef __APPLE__
+    const auto reply = json::parse(body, nullptr, false);
+    const bool sent = ok && status >= 200 && status < 300 && !friend_reply::declined(reply) &&
+                      (body.empty() || !reply.is_discarded());
+    if (complete) complete(sent);
+    if (sent) dm::load(user, true);
+#else
     if (ok && status >= 200 && status < 300) dm::load(user, true);
+#endif
     else { std::lock_guard<std::mutex> lock(dm::g_mx); for (auto& c : dm::g_chats) if (c.user == user) c.note = dm::refusal(ok ? status : 0, body, why); }
     dm::paint();
   }).detach();

@@ -668,14 +668,14 @@ struct DmFeed: View {
     if msgs.isEmpty {
       VStack(spacing: 8) {
         Avatar(main: store.chatMain(chat), name: chat["name"].s, size: 44)
-        Text(chat["loading"].b ? L("Loading...") : chat["note"].s.isEmpty ? String(format: L("Say hi to %@."), chat["name"].s) : chat["note"].s)
+        Text(chat["loading"].b ? L("Loading...") : chat["note"].s.isEmpty ? String(format: L("Say hi to %@."), chat["name"].s) : socialStatus(chat["note"].s, fallback: "Check your friendship on YouGame before messaging."))
           .foregroundStyle(.secondary).multilineTextAlignment(.center)
       }
       .padding().frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
       Feed(count: msgs.count) {
         ForEach(msgs.indices, id: \.self) { k in Bubble(m: msgs[k], from: chat["name"].s) }
-        if !chat["note"].s.isEmpty { Text(chat["note"].s).font(.caption).foregroundStyle(.orange).padding(8) }
+        if !chat["note"].s.isEmpty { Text(socialStatus(chat["note"].s, fallback: "Check your friendship on YouGame before messaging.")).font(.caption).foregroundStyle(.orange).padding(8) }
       }
     }
   }
@@ -806,7 +806,7 @@ struct Composer: View {
           .keyboardShortcut(.return, modifiers: [.command])
       }
       if byteCount > 2000 { Text("\(byteCount) / 2000").font(.caption).foregroundStyle(.orange) }
-      if !store.lobby["chat"]["note"].s.isEmpty && channel == kAll { Text(store.lobby["chat"]["note"].s).font(.caption).foregroundStyle(.orange) }
+      if !store.lobby["chat"]["note"].s.isEmpty && channel == kAll { Text(socialStatus(store.lobby["chat"]["note"].s, fallback: "Check your YouGame account’s chat permissions.")).font(.caption).foregroundStyle(.orange) }
     }
     .padding(store.embedded ? 5 : 8)
     .onChange(of: store.chatEdit?["id"].s) { if channel == kAll, let e = store.chatEdit { text = e["body"].s; focused = true } }

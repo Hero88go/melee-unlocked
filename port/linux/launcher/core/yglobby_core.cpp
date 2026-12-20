@@ -511,14 +511,25 @@ void party_invite(const Player& p) {
   std::string code = yg::game_lobby().active ? yg::game_lobby().code : launcher::room::current().code;
   if (code.empty()) { launcher::room::open(std::string(), 0, false); code = launcher::room::current().code; }   // no game
   if (code.empty()) { in::say(L"Couldn't open your party. Sign in to YouGame and try again."); return; }
-  {
-    std::lock_guard<std::mutex> lock(g_party_mutex);
-    bool listed = false;
-    for (auto& i : g_invites) if (i.user == p.code) { i.at = std::chrono::steady_clock::now(); listed = true; }
-    if (!listed) g_invites.push_back({p.code, p.name, std::chrono::steady_clock::now()});
-  }
+  auto record = [p] {
+    {
+      std::lock_guard<std::mutex> lock(g_party_mutex);
+      bool listed = false;
+      for (auto& i : g_invites) if (i.user == p.code) { i.at = std::chrono::steady_clock::now(); listed = true; }
+      if (!listed) g_invites.push_back({p.code, p.name, std::chrono::steady_clock::now()});
+    }
+    in::say(in::wide("Invited " + bare_name(p.name) + ": they get a Join button in their messages."));
+  };
+#ifdef __APPLE__
+  yg::dm_send_checked(p.code, in::wide(invite_text(code)), [record, code](bool sent) {
+    if (!sent) { in::say(L"Invite not sent. Share the party code so your friend can join."); return; }
+    const auto lobby = yg::game_lobby();
+    if ((lobby.active ? lobby.code : launcher::room::current().code) == code) record();
+  });
+#else
+  record();
   yg::dm_send(p.code, in::wide(invite_text(code)));
-  in::say(in::wide("Invited " + bare_name(p.name) + ": they get a Join button in their messages."));
+#endif
 }
 void party_leave() { launcher::room::leave(); in::say(L"You left the room."); }
 void party_start() {

@@ -41,6 +41,26 @@ func testSidebar() {
     precondition(!store.showFriendPrompt)
   }
   print("PASS refused friend request and acceptance offer the intended profile once")
+  for reason in ["The player didn't approve this.", "The player didn’t approve this."] {
+    store.say(reason)
+    precondition(store.toast.contains("permissions"))
+    store.say(reason + " Or share the room code.")
+    precondition(store.toast.contains("Copy code"))
+  }
+  precondition(socialStatus("Rate limited", fallback: "fallback") == "Rate limited")
+  for expected in ["shared a room", "approve this"] {
+    Core.act("dm_open", ["player": ["code": "qa-peer", "name": "Peer"]])
+    func peer() -> J { Core.get("lobby")["dms"].a.first { $0["user"].s == "qa-peer" } ?? J(nil) }
+    for _ in 0..<100 where peer()["loading"].b { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    Core.act("dm_send", ["user": "qa-peer", "s": "Undelivered"])
+    for _ in 0..<100 {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      if peer()["note"].s.contains(expected) { break }
+    }
+    precondition(peer()["note"].s.contains(expected) && peer()["messages"].a.isEmpty)
+    Core.act("dm_close", ["s": "qa-peer"])
+  }
+  print("PASS HTTP and application declines never insert a delivered message")
   let stale = J(["me_known":true, "me":["name":"Previous", "code":"OLD#1", "main":2]])
   precondition(!SidebarAccount(app: store.app, lobby: stale).hasProfile)
   precondition(!SidebarAccount(app: J(nil), lobby: stale).signedIn)
