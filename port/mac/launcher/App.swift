@@ -336,11 +336,6 @@ struct AccountCard: View {
   var body: some View {
     let l = store.lobby, account = store.sidebarAccount
     VStack(alignment: .leading, spacing: 8) {
-      // The Beta lobby's switch, where everyone sees it (Windows: right under the pages); it restarts the launcher.
-      Button(store.app["options"]["lobby_beta"].b ? L("Back to the first lobby") : L("Try the Beta lobby")) {
-        Core.act("option", ["s": "lobby_beta", "b": !store.app["options"]["lobby_beta"].b])
-      }
-      .frame(maxWidth: .infinity).controlSize(.small).help(L("Switches lobby and restarts the launcher"))
       HStack(spacing: 10) {
         if account.signedIn {
           Button { mains = true } label: { Avatar(main: account.main, name: account.name, size: 32) }.buttonStyle(.plain).disabled(!account.hasProfile).help(L("Your mains"))

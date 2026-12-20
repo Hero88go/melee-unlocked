@@ -105,7 +105,7 @@ struct ChatPanel: View {
           .frame(maxHeight: .infinity)
       } else {
         Conversation(channel: current, compact: compact)
-        if current != kAll || store.lobby["chat"]["signed_in"].b {
+        if current != kAll || store.chatSignedIn {
           Composer(channel: current, cycle: { next(channels, from: current) })
             .layoutPriority(1)
         }
@@ -199,7 +199,7 @@ struct PublicFeed: View {
   var body: some View {
     let chat = store.lobby["chat"]
     let items = feedItems(chat["lines"].a)
-    if !chat["signed_in"].b && chat["lines"].a.isEmpty {
+    if !store.chatSignedIn && chat["lines"].a.isEmpty {
       VStack(spacing: 8) {
         Text(L("Sign in to YouGame to chat with everyone.")).foregroundStyle(.secondary).multilineTextAlignment(.center)
         Button(L("Sign in")) { Core.act("yg_connect") }
@@ -633,7 +633,7 @@ struct Composer: View {
   @State private var pick = 0
   @FocusState private var focused: Bool
   var body: some View {
-    let signedIn = store.lobby["chat"]["signed_in"].b || channel != kAll
+    let signedIn = store.chatSignedIn || channel != kAll
     let suggestions = mentionSuggestions()
     VStack(alignment: .leading, spacing: 4) {
       if channel == kAll, let r = store.chatReply { banner(L("Replying to") + " " + r["name"].s, r["body"].s) { store.chatReply = nil } }
@@ -650,8 +650,9 @@ struct Composer: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
       }
       HStack(spacing: 6) {
-        TextField(placeholder, text: Binding(get: { text }, set: { text = $0 }), axis: .vertical)
-          .lineLimit(1...(text.isEmpty ? 1 : 4)).textFieldStyle(.plain)
+        TextField(placeholder, text: Binding(get: { text }, set: { text = $0 }))
+          .accessibilityIdentifier("chat.message")
+          .textFieldStyle(.plain)
           .padding(.horizontal, 10).padding(.vertical, 6)
           .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
           .focused($focused).disabled(!signedIn)
@@ -666,9 +667,10 @@ struct Composer: View {
           .onKeyPress(.escape) { if channel == kAll && (store.chatReply != nil || store.chatEdit != nil) { store.chatReply = nil; store.chatEdit = nil; text = ""; return .handled }; return .ignored }
         Button { focused = true; NSApp.orderFrontCharacterPalette(nil) } label: { Image(systemName: "face.smiling") }
           .buttonStyle(.borderless).help(L("Emoji")).disabled(!signedIn)
-        Button(action: send) { Image(systemName: "paperplane.fill") }.buttonStyle(.borderless).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+        Button(action: send) { Image(systemName: "paperplane.fill") }.buttonStyle(.borderless).accessibilityLabel(L("Send")).disabled(!signedIn || text.utf8.count > 2000 || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           .keyboardShortcut(.return, modifiers: [.command])
       }
+      if text.utf8.count > 2000 { Text("\(text.utf8.count) / 2000").font(.caption).foregroundStyle(.orange) }
       if !store.lobby["chat"]["note"].s.isEmpty && channel == kAll { Text(store.lobby["chat"]["note"].s).font(.caption).foregroundStyle(.orange) }
     }
     .padding(store.embedded ? 5 : 8)
@@ -679,7 +681,7 @@ struct Composer: View {
   }
   var placeholder: String {
     if channel == kAll && store.embedded { return L("Chat") }
-    if channel == kAll { return store.lobby["chat"]["signed_in"].b ? L("Message everyone (Tab: next chat)") : L("Sign in to YouGame to chat with everyone.") }
+    if channel == kAll { return store.chatSignedIn ? L("Message everyone (Tab: next chat)") : L("Sign in to YouGame to chat with everyone.") }
     if channel == kParty { return L("Message your party") }
     return String(format: L("Message %@"), store.lobby["dms"].a.first { $0["user"].s == channel }?["name"].s ?? "")
   }
@@ -707,12 +709,14 @@ struct Composer: View {
   }
   func send() {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !t.isEmpty else { return }
+    guard !t.isEmpty, text.utf8.count <= 2000, channel != kAll || store.chatSignedIn else { return }
     if channel == kAll {
       if let e = store.chatEdit { Core.act("chat_edit", ["id": e["id"].s, "s": t]); store.chatEdit = nil }
       else { Core.act("chat_send", ["s": t, "reply_to": store.chatReply?["id"].s ?? ""]); store.chatReply = nil }
-    } else if channel == kParty { store.say(Core.act("party_chat", ["s": t])["say"].s) }
-    else { Core.act("dm_send", ["user": channel, "s": t]) }
+    } else if channel == kParty {
+      let error = Core.act("party_chat", ["s": t])["say"].s
+      if !error.isEmpty { store.say(error); return }
+    } else { Core.act("dm_send", ["user": channel, "s": t]) }
     text = ""
   }
 }

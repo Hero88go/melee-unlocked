@@ -76,7 +76,7 @@ enum LayoutTests {
     let switches = nodes.compactMap { $0.node as? NSSwitch }.filter {
       $0.convert($0.bounds, to: nil).midX > 300
     }.sorted { $0.convert($0.bounds, to: nil).midY > $1.convert($1.bounds, to: nil).midY }
-    let index = name.hasSuffix("-game") ? 3 : 0
+    let index = name.hasSuffix("-game") ? 2 : 0
     guard switches.indices.contains(index) else {
       print("FAIL switch missing", name, target, switches.count)
       failures += 1
@@ -303,26 +303,23 @@ enum LayoutTests {
             draw(SettingsPage(group: group), size: CGSize(width: panel.width-231, height: panel.height),
                  dark: dark, name: prefix+"-settings-\(group)", save: save && group == 9, interactive: false)
           }
-          for section in ["play", "beta", "spectate", "game", "replays", "mods", "build", "report"]
-              where !short || ["play", "beta", "spectate", "game", "build"].contains(section) {
-            if section == "beta" || section == "play" || section == "spectate" {
+          for section in ["play", "play-guest", "spectate", "game", "replays", "mods", "build", "report"]
+              where !short || ["play", "play-guest", "spectate", "game", "build"].contains(section) {
+            if section == "play-guest" || section == "play" || section == "spectate" {
               var state = app
-              var options = J(app["options"]).raw
-              options["lobby_beta"] = section == "beta"
-              state["options"] = options
               // Plain model data only. Never start a session or request a login code.
-              let populated = section != "beta" || dark
+              let populated = section != "play-guest"
               if populated { state["yougame"] = me.merging(["signed_in": true]) { _, new in new } }
               var data = populated ? roster.merging(["chat": ["signed_in": true, "loaded": true]]) { _, new in new } : guest
               if section == "spectate" { data["live"] = live }
-              if section == "beta" && dark { data["dms"] = [invite] }
+              if section == "play" && dark { data["dms"] = [invite] }
               store.lobby = J(data)
               store.app = J(state)
             }
             store.page = Page(rawValue: section) ?? .play
             let name = prefix + "-mac-" + section
             draw(StyleRoot(), size: size, dark: dark, name: name,
-                 save: save && (short || ["play", "beta", "spectate", "game"].contains(section)), interactive: interactive)
+                 save: save && (short || ["play", "play-guest", "spectate", "game"].contains(section)), interactive: interactive)
           }
         }
       }

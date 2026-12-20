@@ -11,7 +11,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from launch_offscreen import LOOPBACK
 from launch_online import environment, fake_site, check_profile
 
-with tempfile.TemporaryDirectory() as temp, fake_site.Server(('127.0.0.1', 0), fake_site.Handler) as server:
+import json
+
+class ChatFixture(fake_site.Handler):
+    def route(self, method, path, query, headers, body):
+        if path == '/api/games/melee-unlocked/chat':
+            if method == 'POST':
+                assert fake_site.STATE.user_for(headers)
+                assert json.loads(body)['body'] == 'Hello こんにちは 🎮'
+                self.server.sends += 1
+                return 200, dict(id='chat1', body=json.loads(body)['body'], name='Test', mine=True)
+            return 200, dict(messages=[])
+        return super().route(method, path, query, headers, body)
+
+with tempfile.TemporaryDirectory() as temp, fake_site.Server(('127.0.0.1', 0), ChatFixture) as server:
+    server.sends = 0
     fake_site.STATE = fake_site.State(None)
     fake_site.STATE.log = lambda **event: None
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -23,6 +37,7 @@ with tempfile.TemporaryDirectory() as temp, fake_site.Server(('127.0.0.1', 0), f
                    NAV_SIZES=os.getenv('NAV_SIZES', '48'), ROSETTA_ADVERTISE_AVX='1')
         subprocess.run(['/usr/bin/sandbox-exec', '-p', LOOPBACK, Path(sys.argv[1]).resolve()],
                        env=env, cwd=temp, timeout=1200, check=True)
+        assert server.sends == 1
         check_profile(home)
     finally:
         server.shutdown()

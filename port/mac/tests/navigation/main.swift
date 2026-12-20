@@ -76,6 +76,32 @@ func testSidebar() {
   }
   settle(0.4)
   click(.play, 0.5)
+  settle(0.35)
+  func editorField(_ view: NSView) -> NSTextField? {
+    if let field = view as? NSTextField, field.isEditable {
+      if field.placeholderString == L("Message everyone (Tab: next chat)") { return field }
+    }
+    for child in view.subviews {
+      if let field = editorField(child) { return field }
+    }
+    return nil
+  }
+  guard let field = editorField(host), field.isEnabled, !field.isHiddenOrHasHiddenAncestor,
+        field.visibleRect.width > 80, field.visibleRect.height > 8 else { fatalError("Chat field missing") }
+  precondition(window.makeFirstResponder(field))
+  guard let editor = field.currentEditor() as? NSTextView else { fatalError("No input focus") }
+  editor.insertText("Hello こんにちは 🎮", replacementRange: NSRange(location: NSNotFound, length: 0))
+  settle(0.05)
+  precondition(store.drafts[kAll] == "Hello こんにちは 🎮", "Failed typing")
+  editor.insertNewline(nil)
+  for _ in 0..<100 {
+    settle(0.05)
+    store.tick()
+    if store.lobby["chat"]["lines"].a.contains(where: { $0["body"].s == "Hello こんにちは 🎮" }) { break }
+  }
+  precondition(store.drafts[kAll].isEmpty, "Return did not submit")
+  precondition(store.lobby["chat"]["lines"].a.contains(where: { $0["body"].s == "Hello こんにちは 🎮" }), "No chat receipt")
+  print("PASS typed text, Return and chat receipt")
   click(.game, 0.5)
   click(.spectate, 0.5)
   print("PASS mouse events from Game to Play and Game to Spectate")

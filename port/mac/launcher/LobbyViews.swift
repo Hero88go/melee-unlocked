@@ -47,16 +47,7 @@ func modeName(_ r: J) -> String {
 }
 
 // ---------------------------------------------------------------- Play
-/// The lobby the player picked: the first one (classic), or the Beta lobby (the sidebar's Beta switch), side by side
-/// to compare as on Windows.
-struct PlayPage: View {
-  @EnvironmentObject var store: Store
-  var body: some View {
-    if store.app["options"]["lobby_beta"].b { BetaPlayPage() } else { ClassicPlayPage() }
-  }
-}
-
-/// Both lobbies confirm the room's privacy and rules before launching.
+/// Confirm room privacy and rules before launching.
 struct CreateRoomButton: View {
   @State private var creating = false
   var body: some View {
@@ -85,53 +76,8 @@ struct CopyRoomButton: View {
   }
 }
 
-/// The first lobby: the public rooms as a table across the page, the players beside them.
-struct ClassicPlayPage: View {
-  @EnvironmentObject var store: Store
-  @State private var joinText = ""
-  var body: some View {
-    let l = store.lobby
-    HSplitView {
-      VStack(alignment: .leading, spacing: 16) {
-        HStack(alignment: .top, spacing: 16) {
-          QueuesBox()
-          RankBox()
-        }
-        GroupBox {
-          VStack(alignment: .leading, spacing: 8) {
-            HStack {
-              Text(L("Public rooms")).font(.title3.weight(.semibold)).lineLimit(1).fixedSize()
-              if l["known"].b { Text(onlineCount(l["online"].i())).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8) }
-              if l["preview"].b { Text(L("Preview")).font(.caption).padding(.horizontal, 6).background(.orange.opacity(0.25), in: Capsule()) }
-              Spacer(minLength: 0)
-            }
-            HStack {
-              TextField(L("Room name, code or invite link"), text: $joinText).textFieldStyle(.roundedBorder).frame(minWidth: 215, maxWidth: .infinity)
-                .onSubmit { join() }
-              Button(L("Join")) { join() }.disabled(joinText.isEmpty)
-              CopyRoomButton()
-              CreateRoomButton().buttonStyle(.borderedProminent)
-            }
-            RoomsTable()
-          }
-          .padding(6)
-        }
-        .frame(maxHeight: .infinity)
-      }
-      .padding(16)
-      .frame(minWidth: 540, maxWidth: .infinity)
-      PlayersPane().frame(minWidth: 230, maxWidth: 360)
-    }
-    .navigationTitle(L("Play"))
-  }
-  func join() { Core.act("join_text", ["s": joinText]); joinText = "" }
-}
-
-/// The Beta lobby: your party, the rooms beside the chat, messages docked or bottom right.
-/// The Beta lobby in the Mac style: the same features as Windows' in standard Mac parts. The rooms as a table with the
-/// chat under them (the line between drags), your party behind a toolbar button, conversations as the chat's tabs (each
-/// can open as a window of its own).
-struct BetaPlayPage: View {
+/// Rooms, party and chat share the same Play page for every profile.
+struct PlayPage: View {
   @EnvironmentObject var store: Store
   @State private var joinText = ""
   var body: some View {
@@ -392,7 +338,7 @@ struct PlayerSections {
   var friendCount = 0, incoming = 0
   var isEmpty: Bool { friends.isEmpty && others.isEmpty && requests.isEmpty }
 
-  init(_ lobby: J, beta: Bool, friendsOnly: Bool, search: String) {
+  init(_ lobby: J, friendsOnly: Bool, search: String) {
     // A List shares identities across all of its sections. Two local
     // indices of 0 could show the first friend in place of the current user.
     var seen = Set<String>()
@@ -403,11 +349,11 @@ struct PlayerSections {
       guard seen.insert(id).inserted else { continue }
       let friend = player["friend"].b || player["link"].i() == 1
       if friend { friendCount += 1 }
-      if beta && player["link"].i() == 3 { incoming += 1 }
+      if player["link"].i() == 3 { incoming += 1 }
       guard query.isEmpty || player["name"].s.localizedCaseInsensitiveContains(query)
         || code.localizedCaseInsensitiveContains(query) else { continue }
       let row = Row(id: id, player: player)
-      if beta && [2, 3].contains(player["link"].i()) { requests.append(row) }
+      if [2, 3].contains(player["link"].i()) { requests.append(row) }
       else if friend { friends.append(row) }
       else if !friendsOnly { others.append(row) }
     }
@@ -420,11 +366,11 @@ struct PlayersPane: View {
   @State private var search = ""
   var body: some View {
     let l = store.lobby, players = l["players"].a
-    let shown = PlayerSections(l, beta: store.app["options"]["lobby_beta"].b, friendsOnly: tab == 1, search: search)
+    let shown = PlayerSections(l, friendsOnly: tab == 1, search: search)
     // Tabs bottom right (Look > Chats, Windows "Chat tabs in the rail"): the chats under the players; the line between drags.
     VSplitView {
       playerList(l, players, shown).frame(minHeight: 220)
-      if store.dmStyle == 1 && store.app["options"]["lobby_beta"].b {
+      if store.dmStyle == 1 {
         GroupBox { ChatPanel(channel: $store.railChannel, compact: true) }.padding(6).frame(minHeight: 200, idealHeight: 340)
       }
     }
@@ -488,7 +434,7 @@ struct PlayerRow: View {
       if !p["watch_room"].s.isEmpty && !p["you"].b {
         Button { store.say(Core.act("watch", ["s": p["watch_room"].s])["say"].s) } label: { Image(systemName: "eye") }.buttonStyle(.borderless).help(L("Watch"))
       } else if !p["party"].s.isEmpty && !p["you"].b { Button(L("Ask to join")) { Core.act("party_join", ["player": p.raw]) }.controlSize(.small) }
-      if !store.app["options"]["lobby_beta"].b || store.app["elo"].b {
+      if store.app["elo"].b {
         VStack(spacing: 2) {
           TierBadge(tier: t, size: 18)
           if store.app["elo"].b { Text(p["rating"].i(-1) >= 0 ? "\(p["rating"].i())" : "–").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
@@ -523,16 +469,12 @@ struct PlayerMenu: View {
   let p: J
   var body: some View {
     let user = p["code"].s
-    if store.app["options"]["lobby_beta"].b {
-      Button(L("Invite to party")) { Core.act("party_invite", ["player": p.raw]) }
-      Button(L("Message")) { Core.act("dm_open", ["player": p.raw]); store.railChannel = user }.disabled(user.isEmpty)
-      Button(p["party"].s.isEmpty ? L("Join their party (not in one)") : L("Join their party")) { Core.act("party_join", ["player": p.raw]) }.disabled(p["party"].s.isEmpty)
-      if !p["watch_room"].s.isEmpty { Button(L("Watch match")) { store.say(Core.act("watch", ["s": p["watch_room"].s])["say"].s) } }
-      Button(String(format: L("Mention %@"), p["name"].s)) { store.railChannel = kAll; store.chatInsert = "@" + p["name"].s + " " }
-    } else {
-      Button(L("Challenge in a YouGame room")) { Core.act("challenge", ["s": user]) }
-      Button(String(format: L("Message %@ on YouGame"), p["name"].s)) { Core.open("https://yougame.co/u/" + user) }.disabled(user.isEmpty)
-    }
+    Button(L("Invite to party")) { Core.act("party_invite", ["player": p.raw]) }
+    Button(L("Message")) { Core.act("dm_open", ["player": p.raw]); store.railChannel = user }.disabled(user.isEmpty)
+    Button(p["party"].s.isEmpty ? L("Join their party (not in one)") : L("Join their party")) { Core.act("party_join", ["player": p.raw]) }.disabled(p["party"].s.isEmpty)
+    if !p["watch_room"].s.isEmpty { Button(L("Watch match")) { store.say(Core.act("watch", ["s": p["watch_room"].s])["say"].s) } }
+    Button(String(format: L("Mention %@"), p["name"].s)) { store.railChannel = kAll; store.chatInsert = "@" + p["name"].s + " " }
+    Button(L("Challenge in a YouGame room")) { Core.act("challenge", ["s": user]) }
     Button(L("View profile")) { Core.open("https://yougame.co/u/" + user) }.disabled(user.isEmpty)
     Divider()
     switch p["link"].i() {
@@ -544,7 +486,7 @@ struct PlayerMenu: View {
   }
 }
 
-// ---------------------------------------------------------------- the Beta lobby: party, chat, messages
+// ---------------------------------------------------------------- party, chat, messages
 struct PartyBox: View {
   @EnvironmentObject var store: Store
   var body: some View {

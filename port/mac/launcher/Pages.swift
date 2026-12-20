@@ -74,7 +74,6 @@ struct GamePage: View {
         }
         if !a["yougame"]["signed_in"].b && !a["yougame"]["message"].s.isEmpty { Text(a["yougame"]["message"].s).font(.callout).foregroundStyle(.secondary) }
         Toggle(L("Launch with YouGame extension"), isOn: Binding(get: { o["yg_extension"].b }, set: { Core.act("option", ["s": "yg_extension", "b": $0]) }))
-        Toggle(L("Beta: new lobby system (restarts the launcher)"), isOn: Binding(get: { o["lobby_beta"].b }, set: { Core.act("option", ["s": "lobby_beta", "b": $0]) }))
         Toggle(L("Opponent stages (Stage Builder)"), isOn: Binding(get: { o["sb_downloads"].b }, set: { Core.act("option", ["s": "sb_downloads", "b": $0]) }))
       }
       Section(L("Replays")) {

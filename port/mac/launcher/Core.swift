@@ -213,6 +213,7 @@ final class Store: ObservableObject {
   // Inside the Windows style (Embed.swift): the Qt window drives the core; this reads only the chat's data and hands
   // what it says to the Qt window's toast.
   var embedded = false
+  var chatSignedIn: Bool { embedded ? lobby["chat"]["signed_in"].b : app["yougame"]["signed_in"].b }
   // The last texts shown: an unchanged one is not parsed or published again, so the views redraw only on a change.
   private var appText = "", lobbyText = ""
   private func take(_ topic: String, _ last: inout String) -> J? {
