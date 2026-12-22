@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../../user_texture.h"
+#include "../../pc_settings_lang.h"
 
 namespace gx::redesigned::theme {
 
@@ -530,8 +531,14 @@ struct TextOpts {
 
 inline unsigned int upper_cp(unsigned int c) { return (c >= 'a' && c <= 'z') ? c - 32u : c; }
 
+// Every word the Redesigned UI draws is shown in the player's language (lang/pc-settings, the launcher's picker):
+// measuring and laying out look the English up, so a label and its width always agree. Names, numbers and other text
+// with no line of its own pass through unchanged.
+inline const char* ui_text(const char* english) { return settings_lang::text(english); }
+
 inline float text_width(ImFont* font, float px, const char* text, const TextOpts& o = {}) {
   if (!text || !*text) return 0.0f;
+  text = ui_text(text);
   ImFontBaked* b = baked(font, px);
   const float em = px / em_scale(pick_font(font));
   const char* end = text + std::strlen(text);
@@ -565,6 +572,7 @@ struct GlyphQuad {
 inline float layout_text(ImFont* font, float px, ImVec2 baseline_left, const char* text, const TextOpts& o,
                          std::vector<GlyphQuad>* out) {
   if (!text || !*text) return 0.0f;
+  text = ui_text(text);
   ImFontBaked* b = baked(font, px);
   const float em = px / em_scale(pick_font(font));
   const float top = baseline_left.y - b->Ascent;
@@ -685,7 +693,16 @@ inline float fit_text(const Type& t, const char* text, const TextOpts& o_in, flo
                       float min_ratio = 0.6f) {
   TextOpts o = o_in;
   if (o.tracking == 0.0f) o.tracking = t.tracking;
-  std::snprintf(out, out_sz, "%s", text ? text : "");
+  std::snprintf(out, out_sz, "%s", text ? ui_text(text) : "");   // shortened in the language it is shown in
+  for (size_t n = std::strlen(out); n > 0 && ((unsigned char)out[n - 1] & 0x80u) && out_sz > 0 && n + 1 >= out_sz;) {
+    // Cut by the buffer: drop a partial last character.
+    size_t start = n - 1;
+    while (start > 0 && ((unsigned char)out[start] & 0xC0u) == 0x80u) --start;
+    const unsigned char lead = (unsigned char)out[start];
+    const size_t need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    if (n - start < need) out[start] = '\0';
+    break;
+  }
   if (max_w <= 0.0f) return t.px;
   const float w = text_width(t.font, t.px, out, o);
   if (w <= max_w) return t.px;

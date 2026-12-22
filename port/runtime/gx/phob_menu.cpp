@@ -15,6 +15,7 @@
 // it back, Start cancels.
 // SPDX-License-Identifier: GPL-3.0-only
 #include "phob_menu.h"
+#include "pc_settings_lang.h"
 #include "host_skin.h"
 #include "phob_adapter_input.h"
 #include "yougame_link.h"
@@ -1465,21 +1466,21 @@ bool draw_phob_menu(int port) {
   std::string state = s.phob_hardware ? "PhobGCC controller: PhobScope and Phob Check"
                     : !s.enabled ? "Off"
                     : std::string("On") + (s.a_cal.measured ? ", left stick calibrated" : "") + (s.c_cal.measured ? ", C-stick calibrated" : "");
-  ImGui::TextWrapped(port < 4 ? "PhobGCC's calibration, notches, snapback filter, trigger modes, PhobScope and Phob Check for this socket."
+  ImGui::TextWrapped("%s", settings_lang::text(port < 4 ? "PhobGCC's calibration, notches, snapback filter, trigger modes, PhobScope and Phob Check for this socket."
                               : "PhobGCC's calibration, notches, snapback filter, PhobScope and Phob Check for this Xbox controller's sticks "
-                                "(a box with a PhobGCC stick, such as a HayBox in Xbox mode).");
-  ImGui::TextDisabled("%s", state.c_str());
-  if (ImGui::Button("Open PhobGCC menu", ImVec2(260, 0))) phob_native_request(port);
-  ImGui::TextDisabled("From PhobGCC by Phobos132, FrostSSBM, CarVac, NiceMitch and contributors.");
+                                "(a box with a PhobGCC stick, such as a HayBox in Xbox mode)."));
+  ImGui::TextDisabled("%s", settings_lang::text(state.c_str()));
+  if (ImGui::Button(settings_lang::widget_label("Open PhobGCC menu"), ImVec2(260, 0))) phob_native_request(port);
+  ImGui::TextDisabled("%s", settings_lang::text("From PhobGCC by Phobos132, FrostSSBM, CarVac, NiceMitch and contributors."));
   return false;
 }
 
 void draw_controller_test(int port) {
-  if (ImGui::Button("Controller test", ImVec2(260, 0))) phob_native_request(port, true);
+  if (ImGui::Button(settings_lang::widget_label("Controller test"), ImVec2(260, 0))) phob_native_request(port, true);
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("Input viewer, Melee stickmaps and coordinates, stick and trigger scopes with snapback,\n"
+    ImGui::SetTooltip("%s", settings_lang::text("Input viewer, Melee stickmaps and coordinates, stick and trigger scopes with snapback,\n"
                       "dashback, pivot and powershield odds, button timing and a reaction test.\n"
-                      "Any controller in this adapter socket, PhobGCC or not.");
+                      "Any controller in this adapter socket, PhobGCC or not."));
 }
 
 }  // namespace gx

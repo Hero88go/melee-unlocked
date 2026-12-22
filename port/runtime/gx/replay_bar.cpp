@@ -7,6 +7,7 @@
 #include "render_options.h"
 #include "host.h"
 #include "host_skin.h"
+#include "pc_settings_lang.h"
 #include <imgui.h>
 #include <windows.h>
 #include <algorithm>
@@ -91,7 +92,7 @@ void draw(float width, float height, bool menu_open) {
     g_shown.store(false, std::memory_order_relaxed);
     if (hidden_note > 0.0 && now - hidden_note < 2.0) {
       // Said once, briefly, so the key that brings it back is not a secret.
-      const char* note = "Replay controls hidden. H or B: show them again";
+      const char* note = settings_lang::text("Replay controls hidden. H or B: show them again");
       const ImVec2 size = ImGui::CalcTextSize(note);
       const ImVec2 at(16.0f, height - size.y - 20.0f);
       ImDrawList* nl = ImGui::GetForegroundDrawList();
@@ -152,27 +153,27 @@ void draw(float width, float height, bool menu_open) {
   char now_text[16], total_text[16], line[160];
   clock_text(at, now_text, sizeof now_text);
   clock_text(total, total_text, sizeof total_text);
-  char state[64];
+  char state[128];
   if (st.seeking) {
     char target[16];
     clock_text(st.seek_target - st.first_frame, target, sizeof target);
-    std::snprintf(state, sizeof state, "Seeking to %s", target);
-  } else if (st.paused) std::snprintf(state, sizeof state, "Paused");
-  else if (st.fast) std::snprintf(state, sizeof state, "Fast forward 4x");
-  else if (st.speed < 0.375) std::snprintf(state, sizeof state, "Slow motion 1/4");
-  else if (st.speed < 0.75) std::snprintf(state, sizeof state, "Slow motion 1/2");
-  else std::snprintf(state, sizeof state, "Playing");
+    std::snprintf(state, sizeof state, settings_lang::text("Seeking to %s"), target);
+  } else if (st.paused) std::snprintf(state, sizeof state, "%s", settings_lang::text("Paused"));
+  else if (st.fast) std::snprintf(state, sizeof state, "%s", settings_lang::text("Fast forward 4x"));
+  else if (st.speed < 0.375) std::snprintf(state, sizeof state, "%s", settings_lang::text("Slow motion 1/4"));
+  else if (st.speed < 0.75) std::snprintf(state, sizeof state, "%s", settings_lang::text("Slow motion 1/2"));
+  else std::snprintf(state, sizeof state, "%s", settings_lang::text("Playing"));
   if (skin) {
     // Clock in tabular mono, then the state in caps on its own.
     std::snprintf(line, sizeof line, "%s / %s", now_text, total_text);
     float x = line_x0 + hs::text(dl, hs::Face::MonoBold, font_px, ImVec2(line_x0, o.y + 8.0f), text, line) + 18.0f;
     std::string caps = state;
-    if (st.as_played) caps += "  \xC2\xB7  as it was played";
+    if (st.as_played) caps += std::string("  \xC2\xB7  ") + settings_lang::text("as it was played");
     for (char& c : caps) c = (char)std::toupper((unsigned char)c);
     hs::text(dl, hs::Face::BodyBold, font_px, ImVec2(x, o.y + 8.0f), st.paused || st.seeking ? hs::col::signal() : dim, caps.c_str());
   } else {
-    std::snprintf(line, sizeof line, "%s / %s     %s%s", now_text, total_text, state,
-                  st.as_played ? "     shown as it was played" : "");
+    std::snprintf(line, sizeof line, "%s / %s     %s%s%s", now_text, total_text, state, st.as_played ? "     " : "",
+                  st.as_played ? settings_lang::text("shown as it was played") : "");
     dl->AddText(ImVec2(line_x0, o.y + 8.0f), text, line);
   }
 
@@ -196,8 +197,8 @@ void draw(float width, float height, bool menu_open) {
     dl->AddRectFilled(ImVec2(target_x - 1.0f, line_y - 7.0f), ImVec2(target_x + 1.0f, line_y + 7.0f), mark);
   }
   put(dl, ImVec2(line_x0, line_y + 10.0f), dim,
-              "Space: pause     Left, Right: 5 seconds (Shift: 30)     Right or . while paused: one frame     "
-              "[ ] or Down, Up: speed     Tab or R: fast forward     Home: restart     H: hide everything");
+              settings_lang::text("Space: pause     Left, Right: 5 seconds (Shift: 30)     Right or . while paused: one frame     "
+                                "[ ] or Down, Up: speed     Tab or R: fast forward     Home: restart     H: hide everything"));
   dl->PopClipRect();
 
   if (over) {
@@ -242,18 +243,18 @@ bool show_as_toast(const char* text, double seconds) {
   gx::host_skin::Toast t;
   t.seconds = (float)std::clamp(seconds, 2.5, 8.0);
   const char* name = nullptr;
-  if (std::strncmp(text, "Skin: ", 6) == 0) { t.title = "SKIN LOADED"; name = text + 6; }
-  else if (std::strncmp(text, "Stage skin: ", 12) == 0) { t.title = "STAGE SKIN LOADED"; name = text + 12; }
+  if (std::strncmp(text, "Skin: ", 6) == 0) { t.title = settings_lang::text("SKIN LOADED"); name = text + 6; }
+  else if (std::strncmp(text, "Stage skin: ", 12) == 0) { t.title = settings_lang::text("STAGE SKIN LOADED"); name = text + 12; }
   if (name) {
     t.tone = gx::host_skin::Tone::Frost;
-    t.chip = "COSMETIC";
+    t.chip = settings_lang::text("COSMETIC");
     t.body = name;
     t.dedup = gx::host_skin::kToastCosmetic;
   } else {
     t.tone = gx::host_skin::Tone::Signal;
     t.dedup = gx::host_skin::kToastNotice;
     if (std::strlen(text) <= 40) t.title = text;
-    else { t.title = "NOTICE"; t.body = text; t.body_first = true; }
+    else { t.title = settings_lang::text("NOTICE"); t.body = text; t.body_first = true; }
   }
   return gx::host_skin::toast(t);
 }
@@ -323,10 +324,10 @@ void draw_corner_hint(float width, float height, float aspect) {
     const std::string what = toast.empty() ? message : toast;
     if (!what.empty() && what != pushed) {
       gx::host_skin::Toast t;
-      t.chip = "FRIENDS";
-      t.title = toast.empty() ? "MESSAGE" : "FRIENDS";
+      t.chip = settings_lang::text("FRIENDS");
+      t.title = settings_lang::text(toast.empty() ? "MESSAGE" : "FRIENDS");
       t.body_first = true;   // in a match the one-line toast shows the notice itself, not the generic title
-      std::string body = what + "\n" + yougame::parity::kMenuHint;
+      std::string body = what + "\n" + settings_lang::text(yougame::parity::kMenuHint);
       t.body = body.c_str();
       t.seconds = 6.0f;
       t.dedup = toast.empty() ? gx::host_skin::kToastFriendsMessage : gx::host_skin::kToastFriends;
@@ -339,7 +340,7 @@ void draw_corner_hint(float width, float height, float aspect) {
   g_hint_bottom = h.max.y; g_hint_frame = ImGui::GetFrameCount();
   auto* dl = ImGui::GetForegroundDrawList();
   dl->AddRectFilled(h.min,h.max,IM_COL32(9,11,22,int(190*alpha)),5);
-  dl->AddText(ImGui::GetFont(),h.font,h.at,IM_COL32(236,238,246,int(235*alpha)),yougame::parity::kMenuHint);
+  dl->AddText(ImGui::GetFont(),h.font,h.at,IM_COL32(236,238,246,int(235*alpha)),settings_lang::text(yougame::parity::kMenuHint));
 }
 void reserve_bottom(float top) { g_row_top = top; g_row_frame = ImGui::GetFrameCount(); }
 float corner_hint_bottom() { return ImGui::GetFrameCount() - g_hint_frame <= 1 ? g_hint_bottom : 0.0f; }
@@ -354,15 +355,16 @@ void draw(float width, float height, float game_aspect) {
     const float picture_height = std::min(height,width/std::max(game_aspect,0.1f));
     const float top = (height-picture_height)*0.5f;
     float font_size = picture_height*9.0f/480.0f;
-    const auto* hint = yougame::console::kMenuHint;
+    const auto* hint = settings_lang::text(yougame::console::kMenuHint);
     ImFont* font = ImGui::GetFont();
     ImVec2 size = font->CalcTextSizeA(font_size,FLT_MAX,0,hint);
     if (size.x > width*0.96f) { font_size *= width*0.96f/size.x; size = font->CalcTextSizeA(font_size,FLT_MAX,0,hint); }
     const auto notice = menu_notice(width,height,game_aspect,size);
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const ImVec2 heading = font->CalcTextSizeA(font_size,FLT_MAX,0,"Friends");
+    const char* friends = settings_lang::text("Friends");
+    const ImVec2 heading = font->CalcTextSizeA(font_size,FLT_MAX,0,friends);
     dl->AddText(font,font_size,ImVec2((width-heading.x)*0.5f,top+picture_height*0.003f),
-                IM_COL32(236,240,246,int(255*alpha)),"Friends");
+                IM_COL32(236,240,246,int(255*alpha)),friends);
     dl->AddRectFilled(notice.min,notice.max,IM_COL32(10,12,18,int(170*alpha)),picture_height/400.0f);
     dl->AddText(font,font_size*notice.scale,notice.at,IM_COL32(255,239,170,int(255*alpha)),hint);
   }

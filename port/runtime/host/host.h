@@ -488,12 +488,13 @@ extern bool g_match_to_front;
 // The arena's match viewer (slippi_arena.cpp), 0 when none: while its window is in front this game reads every
 // port neutral whatever Background input says, so presses meant for the viewer never reach it (GitHub #143).
 extern std::atomic<unsigned long> g_viewer_pid;
-// The game's language as chosen in the PC settings (Game tab): 0 leaves the game's own choice
-// (Options > Language, kept in its save), 1 Japanese, 2 English. It is answered wherever the game
-// asks for its saved language, so the save itself is never changed, and it takes effect as each
-// screen loads. game_language_override() gives it in the game's own numbering: -1 none, 0 Japanese,
-// 1 English.
+// The game's language: 0 follows the launcher's language picker (Japanese: the Japanese game, otherwise English),
+// 1 Japanese, 2 English (--language japanese|english, scripted runs). It is answered wherever the game asks for its
+// saved language, so the save itself is never changed, and it takes effect as each screen loads.
+// game_language_override() gives it in the game's own numbering: 0 Japanese, 1 English.
 extern std::atomic<int> g_game_language;
+// g_game_language with 0 resolved from the launcher: 1 Japanese, 2 English.
+int game_language_choice();
 int game_language_override();
 // "20XX CPUs" (Game tab, both engines): CPUs play with the 20XX Hack Pack's AI, offline only. On the
 // Static Recomp hackpack_ai.cpp reads this at each match start (MELEE_TEST_20XX_AI=1 forces it on).

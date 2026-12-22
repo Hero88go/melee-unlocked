@@ -2199,7 +2199,7 @@ uint32_t h_game_options() {
          (gecko::option_pal_stock_icons || g_code_pal_stock.load(std::memory_order_relaxed) ? MU_GAME_OPTION_PAL_STOCK_ICONS : 0u) |
          (gecko::option_widescreen ? MU_GAME_OPTION_WIDESCREEN : 0u) |   // the viewer's own, also in replays
          (gx::true_widescreen_active() ? MU_GAME_OPTION_TRUE_WIDESCREEN : 0u) |   // likewise: display only
-         (((uint32_t)host::g_game_language.load(std::memory_order_relaxed) << MU_GAME_OPTION_LANGUAGE_SHIFT) &
+         (((uint32_t)host::game_language_choice() << MU_GAME_OPTION_LANGUAGE_SHIFT) &
           MU_GAME_OPTION_LANGUAGE_MASK) |   // the player's language choice: text, names and voices only
          (host::options.vanilla_game ? MU_GAME_OPTION_VANILLA : 0u) |
          (g_slippi_menus ? MU_GAME_OPT_SLIPPI_MENUS : 0u) |

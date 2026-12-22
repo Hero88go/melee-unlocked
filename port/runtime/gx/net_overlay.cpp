@@ -4,6 +4,7 @@
 #include "net_trace.h"
 #include "host.h"
 #include "host_skin.h"
+#include "pc_settings_lang.h"
 #include "redesigned_ui.h"
 #include <imgui.h>
 #include <algorithm>
@@ -166,7 +167,7 @@ void draw(float width, float height) {
   int legend_rows = 1;
   float legend_used = 0;
   for (const char* label : labels) {
-    const float size = 21.0f + measure(label).x;
+    const float size = 21.0f + measure(settings_lang::text(label)).x;
     if (legend_used > 0 && legend_used + size > panel_w - 16.0f) { ++legend_rows; legend_used = 0; }
     legend_used += size;
   }
@@ -253,13 +254,13 @@ void draw(float width, float height) {
   dl->AddLine(ImVec2(plot_x, guide_y), ImVec2(plot_x + plot_w, guide_y), IM_COL32(210, 215, 225, 90), 1.0f);
 
   const net_trace::Record& last = recs[n - 1];
-  char line[160];
-  std::snprintf(line, sizeof line, "%s   ping %u ms   rollbacks %u (deepest %u)",
-                replay ? "As it was played" : "Network and timing",
+  char line[320];
+  std::snprintf(line, sizeof line, settings_lang::text("%s   ping %u ms   rollbacks %u (deepest %u)"),
+                settings_lang::text(replay ? "As it was played" : "Network and timing"),
                 (unsigned)last.ping_ms, rollbacks, deepest);
   dl->PushClipRect(o, ImVec2(o.x + panel_w, o.y + panel_h), true);
   dl->AddText(font, font_px, ImVec2(plot_x, o.y + 6.0f), text, line);
-  std::snprintf(line, sizeof line, "waited %u ticks   shed %u   advanced %u   marks %u", waited, shed, advanced, marks);
+  std::snprintf(line, sizeof line, settings_lang::text("waited %u ticks   shed %u   advanced %u   marks %u"), waited, shed, advanced, marks);
   dl->AddText(font, font_px, ImVec2(plot_x, o.y + 6.0f + text_h), dim, line);
   // Legend, each word beside the color of its mark.
   const ImU32 colors[] = {interval_col, work_col, wait_col, roll_col, shed_col, advance_col, ping_col,
@@ -267,10 +268,11 @@ void draw(float width, float height) {
   float kx = plot_x;
   float ky = roll_y + roll_h + 4.0f;
   for (size_t i = 0; i < sizeof labels / sizeof labels[0]; ++i) {
-    const float size = 21.0f + measure(labels[i]).x;
+    const char* label = settings_lang::text(labels[i]);
+    const float size = 21.0f + measure(label).x;
     if (kx > plot_x && kx + size > plot_x + plot_w) { kx = plot_x; ky += text_h + 3.0f; }
     dl->AddRectFilled(ImVec2(kx, ky + 3.0f), ImVec2(kx + 8.0f, ky + text_h - 3.0f), colors[i]);
-    dl->AddText(font, font_px, ImVec2(kx + 11.0f, ky), dim, labels[i]);
+    dl->AddText(font, font_px, ImVec2(kx + 11.0f, ky), dim, label);
     kx += size;
   }
   if (!note.empty()) dl->AddText(font, font_px, ImVec2(plot_x, ky + text_h + 4.0f), slow_col, note.c_str());

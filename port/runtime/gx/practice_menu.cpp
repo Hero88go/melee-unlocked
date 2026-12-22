@@ -12,6 +12,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "user_texture.h"
 #include "practice_menu.h"
+#include "pc_settings_lang.h"
 #include "host_skin.h"
 
 #include "host.h"
@@ -63,8 +64,44 @@ struct Font {
   ImTextureData tex;
   Glyph glyph[128];
   float cap_mid = 16.0f;   // the middle of the capital letters' ink, in the 32-pixel glyph cell
+  // Beyond ASCII: the kana, the few kanji and the Japanese punctuation the font has, by code point.
+  std::map<uint32_t, Glyph> wide;
+  // Each glyph's ink box in its 32-pixel cell (x0, y0, x1, y1), for placing accents.
+  uint8_t ink[287][4] = {};
+  // The first row of the stem of i and j below the dot (0 when not found): an accent replaces the dot.
+  uint8_t stem_top_i = 0, stem_top_j = 0;
 };
 Font g_font;
+
+// The font's characters past ASCII, as (code point, Shift-JIS): hiragana, katakana, Japanese punctuation and the
+// kanji the game's own messages use (generated from the font's Shift-JIS table at 0x8040C8C0).
+constexpr uint16_t kWideSjis[][2] = {
+    {0x3041, 0x829F}, {0x3042, 0x82A0}, {0x3043, 0x82A1}, {0x3044, 0x82A2}, {0x3045, 0x82A3}, {0x3046, 0x82A4}, {0x3047, 0x82A5}, {0x3048, 0x82A6},
+    {0x3049, 0x82A7}, {0x304A, 0x82A8}, {0x304B, 0x82A9}, {0x304C, 0x82AA}, {0x304D, 0x82AB}, {0x304E, 0x82AC}, {0x304F, 0x82AD}, {0x3050, 0x82AE},
+    {0x3051, 0x82AF}, {0x3052, 0x82B0}, {0x3053, 0x82B1}, {0x3054, 0x82B2}, {0x3055, 0x82B3}, {0x3056, 0x82B4}, {0x3057, 0x82B5}, {0x3058, 0x82B6},
+    {0x3059, 0x82B7}, {0x305A, 0x82B8}, {0x305B, 0x82B9}, {0x305C, 0x82BA}, {0x305D, 0x82BB}, {0x305E, 0x82BC}, {0x305F, 0x82BD}, {0x3060, 0x82BE},
+    {0x3061, 0x82BF}, {0x3062, 0x82C0}, {0x3063, 0x82C1}, {0x3064, 0x82C2}, {0x3065, 0x82C3}, {0x3066, 0x82C4}, {0x3067, 0x82C5}, {0x3068, 0x82C6},
+    {0x3069, 0x82C7}, {0x306A, 0x82C8}, {0x306B, 0x82C9}, {0x306C, 0x82CA}, {0x306D, 0x82CB}, {0x306E, 0x82CC}, {0x306F, 0x82CD}, {0x3070, 0x82CE},
+    {0x3071, 0x82CF}, {0x3072, 0x82D0}, {0x3073, 0x82D1}, {0x3074, 0x82D2}, {0x3075, 0x82D3}, {0x3076, 0x82D4}, {0x3077, 0x82D5}, {0x3078, 0x82D6},
+    {0x3079, 0x82D7}, {0x307A, 0x82D8}, {0x307B, 0x82D9}, {0x307C, 0x82DA}, {0x307D, 0x82DB}, {0x307E, 0x82DC}, {0x307F, 0x82DD}, {0x3080, 0x82DE},
+    {0x3081, 0x82DF}, {0x3082, 0x82E0}, {0x3083, 0x82E1}, {0x3084, 0x82E2}, {0x3085, 0x82E3}, {0x3086, 0x82E4}, {0x3087, 0x82E5}, {0x3088, 0x82E6},
+    {0x3089, 0x82E7}, {0x308A, 0x82E8}, {0x308B, 0x82E9}, {0x308C, 0x82EA}, {0x308D, 0x82EB}, {0x308E, 0x82EC}, {0x308F, 0x82ED}, {0x3092, 0x82F0},
+    {0x3093, 0x82F1}, {0x30A1, 0x8340}, {0x30A2, 0x8341}, {0x30A3, 0x8342}, {0x30A4, 0x8343}, {0x30A5, 0x8344}, {0x30A6, 0x8345}, {0x30A7, 0x8346},
+    {0x30A8, 0x8347}, {0x30A9, 0x8348}, {0x30AA, 0x8349}, {0x30AB, 0x834A}, {0x30AC, 0x834B}, {0x30AD, 0x834C}, {0x30AE, 0x834D}, {0x30AF, 0x834E},
+    {0x30B0, 0x834F}, {0x30B1, 0x8350}, {0x30B2, 0x8351}, {0x30B3, 0x8352}, {0x30B4, 0x8353}, {0x30B5, 0x8354}, {0x30B6, 0x8355}, {0x30B7, 0x8356},
+    {0x30B8, 0x8357}, {0x30B9, 0x8358}, {0x30BA, 0x8359}, {0x30BB, 0x835A}, {0x30BC, 0x835B}, {0x30BD, 0x835C}, {0x30BE, 0x835D}, {0x30BF, 0x835E},
+    {0x30C0, 0x835F}, {0x30C1, 0x8360}, {0x30C2, 0x8361}, {0x30C3, 0x8362}, {0x30C4, 0x8363}, {0x30C5, 0x8364}, {0x30C6, 0x8365}, {0x30C7, 0x8366},
+    {0x30C8, 0x8367}, {0x30C9, 0x8368}, {0x30CA, 0x8369}, {0x30CB, 0x836A}, {0x30CC, 0x836B}, {0x30CD, 0x836C}, {0x30CE, 0x836D}, {0x30CF, 0x836E},
+    {0x30D0, 0x836F}, {0x30D1, 0x8370}, {0x30D2, 0x8371}, {0x30D3, 0x8372}, {0x30D4, 0x8373}, {0x30D5, 0x8374}, {0x30D6, 0x8375}, {0x30D7, 0x8376},
+    {0x30D8, 0x8377}, {0x30D9, 0x8378}, {0x30DA, 0x8379}, {0x30DB, 0x837A}, {0x30DC, 0x837B}, {0x30DD, 0x837C}, {0x30DE, 0x837D}, {0x30DF, 0x837E},
+    {0x30E0, 0x8380}, {0x30E1, 0x8381}, {0x30E2, 0x8382}, {0x30E3, 0x8383}, {0x30E4, 0x8384}, {0x30E5, 0x8385}, {0x30E6, 0x8386}, {0x30E7, 0x8387},
+    {0x30E8, 0x8388}, {0x30E9, 0x8389}, {0x30EA, 0x838A}, {0x30EB, 0x838B}, {0x30EC, 0x838C}, {0x30ED, 0x838D}, {0x30EE, 0x838E}, {0x30EF, 0x838F},
+    {0x30F2, 0x8392}, {0x30F3, 0x8393}, {0x30F4, 0x8394}, {0x30F5, 0x8395}, {0x30F6, 0x8396}, {0x3001, 0x8141}, {0x3002, 0x8142}, {0x30FC, 0x815B},
+    {0x30FB, 0x8145}, {0x00D7, 0x817E}, {0x8ECD, 0x8C52}, {0x56E3, 0x9263}, {0x4EBA, 0x906C}, {0x629C, 0x94B2}, {0x500B, 0x8CC2}, {0x9589, 0x95C2},
+    {0x8AAD, 0x93C7}, {0x672C, 0x967B}, {0x4F53, 0x91CC}, {0x53D6, 0x8EE6}, {0x6271, 0x88B5}, {0x8AAC, 0x90E0}, {0x660E, 0x96BE}, {0x66F8, 0x8F91},
+    {0x8A73, 0x8FDA}, {0x62BC, 0x899F}, {0x96FB, 0x9364}, {0x6E90, 0x8CB9}, {0x6307, 0x8E77}, {0x793A, 0x8EA6}, {0x767A, 0x94AD}, {0x751F, 0x90B6},
+    {0x8FBC, 0x8D9E},
+};
 
 // Shift-JIS of the full-width form the game stores for each printable ASCII character.
 uint16_t sjis_for(char c) {
@@ -107,6 +144,13 @@ void font_load() {
       break;
     }
   }
+  for (const auto& w : kWideSjis)
+    for (int i = 0; i < 288; ++i) {
+      if (((sjis[i * 2] << 8) | sjis[i * 2 + 1]) != w[1]) continue;
+      const int t = ((codes[i * 2] << 8) | codes[i * 2 + 1]) - 0x2000;
+      if (t >= 0 && t < 287) g_font.wide[w[0]] = Glyph{(int16_t)t, metrics[t * 2], metrics[t * 2 + 1]};
+      break;
+    }
   if (g_font.glyph['A'].index < 0 || g_font.glyph['0'].index < 0) {
     host::log("practice menu: the disc's font has no Latin letters; the PC font is used");
     return;
@@ -156,6 +200,32 @@ void font_load() {
     }
     if (bottom >= top) g_font.cap_mid = (top + bottom + 1) * 0.5f;
   }
+  for (int g = 0; g < 287; ++g) {
+    int x0 = 32, y0 = 32, x1 = -1, y1 = -1;
+    const int ox = (g % 32) * 32, oy = (g / 32) * 32;
+    for (int y = 0; y < 32; ++y)
+      for (int x = 0; x < 32; ++x)
+        if (out[((oy + y) * 1024 + ox + x) * 4 + 3] > 64) {
+          x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x); y1 = std::max(y1, y);
+        }
+    if (x1 < 0) x0 = y0 = 0, x1 = y1 = 31;
+    g_font.ink[g][0] = (uint8_t)x0; g_font.ink[g][1] = (uint8_t)y0; g_font.ink[g][2] = (uint8_t)x1; g_font.ink[g][3] = (uint8_t)y1;
+  }
+  // i and j: the stem starts at the first inked row after the empty rows under the dot.
+  for (const char c : {'i', 'j'}) {
+    const int g = g_font.glyph[(unsigned char)c].index;
+    if (g < 0) continue;
+    const int ox = (g % 32) * 32, oy = (g / 32) * 32;
+    int state = 0, stem = 0;
+    for (int y = 0; y < 32 && !stem; ++y) {
+      bool row = false;
+      for (int x = 0; x < 32; ++x) row = row || out[((oy + y) * 1024 + ox + x) * 4 + 3] > 64;
+      if (state == 0 && row) state = 1;          // the dot
+      else if (state == 1 && !row) state = 2;    // the gap
+      else if (state == 2 && row) stem = y;      // the stem
+    }
+    (c == 'i' ? g_font.stem_top_i : g_font.stem_top_j) = (uint8_t)stem;
+  }
   if (checked < 30 || inked < checked) {
     host::log("practice menu: the disc's font looks wrong (%d of %d letters and digits drawn); the PC font is used", inked, checked);
     return;
@@ -176,25 +246,185 @@ constexpr float kTracking = 2.5f;
 // The game's % stands taller than its digits; it is drawn a little smaller, on the same baseline.
 float glyph_scale(unsigned char ch) { return ch == '%' ? 0.8f : 1.0f; }
 
-void glyph_run(ImDrawList* dl, float x, float y, float px, ImU32 col, const char* s, float skew) {
+// Text in any language, in the game's own letters where it has them (section 7 of docs/in-game-translation-plan.md):
+//   ASCII and the full-width forms: the game's glyphs, as before;
+//   kana, Japanese punctuation and the font's kanji: the game's glyphs (the font is Japanese at heart);
+//   accented Latin (es, pt-BR, fr, de): the game's base letter with an accent cut from its own / ^ ~ . , glyphs,
+//     the dot of i and j left off under an accent; ß as ss; ¿ and ¡ as ? and ! turned over;
+//   anything else (Cyrillic, Chinese, Korean, other kanji): the current ImGui font, which merges the language's
+//     system font, at the size the PC-font fallback has always used.
+uint32_t next_code_point(const char*& p) {
+  const unsigned char c = (unsigned char)*p++;
+  if (c < 0x80) return c;
+  int extra = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : -1;
+  if (extra < 0) return 0xFFFD;
+  uint32_t cp = c & (0x3F >> extra);
+  for (; extra > 0; --extra) {
+    const unsigned char d = (unsigned char)*p;
+    if ((d & 0xC0) != 0x80) return 0xFFFD;
+    cp = (cp << 6) | (d & 0x3F);
+    ++p;
+  }
+  return cp;
+}
+
+enum Mark : uint8_t { kNoMark, kAcute, kGrave, kCircumflex, kDiaeresis, kTilde, kCedilla };
+struct Composed { uint16_t cp; char base; Mark mark; };
+constexpr Composed kComposed[] = {
+    {0xC0, 'A', kGrave}, {0xC1, 'A', kAcute}, {0xC2, 'A', kCircumflex}, {0xC3, 'A', kTilde}, {0xC4, 'A', kDiaeresis},
+    {0xC7, 'C', kCedilla}, {0xC8, 'E', kGrave}, {0xC9, 'E', kAcute}, {0xCA, 'E', kCircumflex}, {0xCB, 'E', kDiaeresis},
+    {0xCC, 'I', kGrave}, {0xCD, 'I', kAcute}, {0xCE, 'I', kCircumflex}, {0xCF, 'I', kDiaeresis}, {0xD1, 'N', kTilde},
+    {0xD2, 'O', kGrave}, {0xD3, 'O', kAcute}, {0xD4, 'O', kCircumflex}, {0xD5, 'O', kTilde}, {0xD6, 'O', kDiaeresis},
+    {0xD9, 'U', kGrave}, {0xDA, 'U', kAcute}, {0xDB, 'U', kCircumflex}, {0xDC, 'U', kDiaeresis}, {0xDD, 'Y', kAcute},
+    {0xE0, 'a', kGrave}, {0xE1, 'a', kAcute}, {0xE2, 'a', kCircumflex}, {0xE3, 'a', kTilde}, {0xE4, 'a', kDiaeresis},
+    {0xE7, 'c', kCedilla}, {0xE8, 'e', kGrave}, {0xE9, 'e', kAcute}, {0xEA, 'e', kCircumflex}, {0xEB, 'e', kDiaeresis},
+    {0xEC, 'i', kGrave}, {0xED, 'i', kAcute}, {0xEE, 'i', kCircumflex}, {0xEF, 'i', kDiaeresis}, {0xF1, 'n', kTilde},
+    {0xF2, 'o', kGrave}, {0xF3, 'o', kAcute}, {0xF4, 'o', kCircumflex}, {0xF5, 'o', kTilde}, {0xF6, 'o', kDiaeresis},
+    {0xF9, 'u', kGrave}, {0xFA, 'u', kAcute}, {0xFB, 'u', kCircumflex}, {0xFC, 'u', kDiaeresis}, {0xFD, 'y', kAcute},
+    {0xFF, 'y', kDiaeresis}, {0x178, 'Y', kDiaeresis},
+};
+
+// One character, resolved: a game glyph (with an optional accent, turned over, or with its dot left off), a
+// stand-in ASCII string, or a code point for the ImGui font.
+struct Piece {
+  const Glyph* glyph = nullptr;
+  float scale = 1.0f;
+  Mark mark = kNoMark;
+  bool turned = false;
+  uint8_t clip_top = 0;
+  const char* ascii = nullptr;   // drawn as these game glyphs instead (ß, ellipsis)
+  uint32_t fallback = 0;         // drawn with the ImGui font
+  bool space = false;
+  float space_cells = 15.0f;
+};
+
+Piece resolve(uint32_t cp) {
+  Piece r;
+  auto ascii_glyph = [](uint32_t c) -> const Glyph* {
+    return c < 128 && g_font.glyph[c].index >= 0 ? &g_font.glyph[c] : nullptr;
+  };
+  if (cp == ' ' || cp == 0xA0) { r.space = true; return r; }
+  if (cp == 0x3000) { r.space = true; r.space_cells = 30.0f; return r; }
+  if (cp >= 0xFF01 && cp <= 0xFF5E) cp -= 0xFEE0;   // full-width forms are the font's own ASCII glyphs
+  switch (cp) {   // punctuation the font has under another code
+    case 0x2018: case 0x2019: case 0x2032: cp = '\''; break;
+    case 0x201C: case 0x201D: case 0x2033: cp = '"'; break;
+    case 0x2010: case 0x2011: case 0x2013: case 0x2014: case 0x2212: cp = '-'; break;
+    case 0xB7: case 0x2022: cp = 0x30FB; break;
+    case 0xDF: r.ascii = "ss"; return r;
+    case 0x2026: r.ascii = "..."; return r;
+    case 0xBF: r.glyph = ascii_glyph('?'); r.turned = true; if (r.glyph) return r; break;
+    case 0xA1: r.glyph = ascii_glyph('!'); r.turned = true; if (r.glyph) return r; break;
+    default: break;
+  }
+  if (cp < 128) {
+    if ((r.glyph = ascii_glyph(cp))) { r.scale = glyph_scale((unsigned char)cp); return r; }
+    r.space = true;   // as before: a character the font lacks takes a space
+    return r;
+  }
+  if (const auto it = g_font.wide.find(cp); it != g_font.wide.end()) { r.glyph = &it->second; return r; }
+  for (const Composed& c : kComposed)
+    if (c.cp == cp && (r.glyph = ascii_glyph((unsigned char)c.base))) {
+      r.mark = c.mark;
+      if (c.base == 'i' && c.mark != kCedilla) r.clip_top = g_font.stem_top_i;
+      if (c.base == 'j' && c.mark != kCedilla) r.clip_top = g_font.stem_top_j;
+      return r;
+    }
+  r.fallback = cp;
+  return r;
+}
+
+// One glyph cell as a quad: `size` pixels square at (x0, y0), leaning by `lean` at its top. turned: rotated half a
+// turn (¿ ¡); mirrored: flipped left to right (the grave accent from /); clip_top: rows above it left off.
+void glyph_quad(ImDrawList* dl, int index, float x0, float y0, float size, float lean, ImU32 col, bool turned,
+                bool mirrored, int clip_top) {
+  const ImTextureRef tex = g_font.tex.GetTexRef();
+  float u0 = (float)((index % 32) * 32) / 1024.0f, v0 = (float)((index / 32) * 32) / 288.0f;
+  float u1 = u0 + 32.0f / 1024.0f, v1 = v0 + 32.0f / 288.0f;
+  float top = y0;
+  if (clip_top > 0) {
+    v0 += (float)clip_top / 288.0f;
+    top += (float)clip_top * size / 32.0f;
+    lean *= 1.0f - (float)clip_top / 32.0f;
+  }
+  if (turned) { std::swap(u0, u1); std::swap(v0, v1); }
+  if (mirrored) std::swap(u0, u1);
+  dl->AddImageQuad(tex, ImVec2(x0 + lean, top), ImVec2(x0 + size + lean, top), ImVec2(x0 + size, y0 + size),
+                   ImVec2(x0, y0 + size), ImVec2(u0, v0), ImVec2(u1, v0), ImVec2(u1, v1), ImVec2(u0, v1), col);
+}
+
+// An accent over (or a cedilla under) the base glyph drawn at (x0, y0) with cell size `size`.
+void draw_mark(ImDrawList* dl, const Glyph& base, Mark mark, int clip_top, float x0, float y0, float size, float lean,
+               ImU32 col) {
+  const char source = mark == kAcute || mark == kGrave ? '/' : mark == kCircumflex ? '^' : mark == kTilde ? '~'
+                      : mark == kDiaeresis ? '.' : ',';
+  const Glyph& m = g_font.glyph[(unsigned char)source];
+  if (m.index < 0) return;
+  const uint8_t* b = g_font.ink[base.index];
+  const uint8_t* mi = g_font.ink[m.index];
+  const float cell = size / 32.0f;
+  const float ms = mark == kAcute || mark == kGrave ? 0.45f : mark == kDiaeresis ? 0.9f : mark == kCedilla ? 0.7f : 0.6f;
+  const float msize = size * ms, mcell = msize / 32.0f;
+  const float base_cx = x0 + (b[0] + b[2] + 1) * 0.5f * cell;
+  const float mark_cx = (mi[0] + mi[2] + 1) * 0.5f * mcell;
+  const float base_top = (float)(clip_top > 0 ? clip_top : b[1]);
+  float my;
+  if (mark == kCedilla) my = y0 + ((float)b[3] - 1.0f) * cell - (float)mi[1] * mcell;
+  else my = y0 + (base_top - 2.5f) * cell - ((float)mi[3] + 1.0f) * mcell;
+  const float mlean = lean * ms;
+  if (mark == kDiaeresis) {
+    const float apart = std::max(3.0f, (float)(b[2] - b[0]) * 0.28f) * cell;
+    glyph_quad(dl, m.index, base_cx - apart - mark_cx, my, msize, mlean, col, false, false, 0);
+    glyph_quad(dl, m.index, base_cx + apart - mark_cx, my, msize, mlean, col, false, false, 0);
+    return;
+  }
+  glyph_quad(dl, m.index, base_cx - mark_cx, my, msize, mlean, col, false, mark == kGrave, 0);
+}
+
+// Draws `s` (dl not null) and returns its width. One walk for both, so measuring and drawing always agree.
+float glyph_run_impl(ImDrawList* dl, float x, float y, float px, ImU32 col, const char* s, float skew) {
   const float k0 = px / 32.0f, lean0 = skew * 32.0f * k0;
   float pen = x;
-  const ImTextureRef tex = g_font.tex.GetTexRef();
-  for (const char* p = s; *p; ++p) {
-    const unsigned char ch = (unsigned char)*p;
-    if (ch == ' ' || ch >= 128 || g_font.glyph[ch].index < 0) { pen += 15.0f * k0; continue; }
-    const Glyph& g = g_font.glyph[ch];
-    const float k = k0 * glyph_scale(ch), h = 32.0f * k, lean = lean0 * glyph_scale(ch);
+  auto one = [&](const Piece& piece) {
+    const Glyph& g = *piece.glyph;
+    const float k = k0 * piece.scale, h = 32.0f * k, lean = lean0 * piece.scale;
     const float top = y + 32.0f * k0 - h - (32.0f * k0 - h) * 0.22f;   // baseline about 0.78 down the cell
-    // Whole pixels when upright: sharper digits.
-    const float x0 = skew == 0.0f ? std::floor(pen - (float)(g.left - 1) * k + 0.5f) : pen - (float)(g.left - 1) * k;
-    const float y0 = skew == 0.0f ? std::floor(top + 0.5f) : top;
-    const float u0 = (float)((g.index % 32) * 32) / 1024.0f, v0 = (float)((g.index / 32) * 32) / 288.0f;
-    const float u1 = u0 + 32.0f / 1024.0f, v1 = v0 + 32.0f / 288.0f;
-    dl->AddImageQuad(tex, ImVec2(x0 + lean, y0), ImVec2(x0 + h + lean, y0), ImVec2(x0 + h, y0 + h), ImVec2(x0, y0 + h),
-                     ImVec2(u0, v0), ImVec2(u1, v0), ImVec2(u1, v1), ImVec2(u0, v1), col);
+    if (dl) {
+      // Whole pixels when upright: sharper digits.
+      const float x0 = skew == 0.0f ? std::floor(pen - (float)(g.left - 1) * k + 0.5f) : pen - (float)(g.left - 1) * k;
+      const float y0 = skew == 0.0f ? std::floor(top + 0.5f) : top;
+      glyph_quad(dl, g.index, x0, y0, h, lean, col, piece.turned, false, piece.clip_top);
+      if (piece.mark != kNoMark) draw_mark(dl, g, piece.mark, piece.clip_top, x0, y0, h, lean, col);
+    }
     pen += (32.0f - (float)(g.left + g.right - 2) + kTracking) * k;
+  };
+  for (const char* p = s; *p;) {
+    const Piece piece = resolve(next_code_point(p));
+    if (piece.space) { pen += piece.space_cells * k0; continue; }
+    if (piece.ascii) {
+      for (const char* a = piece.ascii; *a; ++a) {
+        const Piece part = resolve((unsigned char)*a);
+        if (part.glyph) one(part); else pen += 15.0f * k0;
+      }
+      continue;
+    }
+    if (piece.glyph) { one(piece); continue; }
+    // The ImGui font, as the PC-font fallback draws: 0.82 of the size, a tenth of it down.
+    char buf[5] = {};
+    const uint32_t c = piece.fallback;
+    if (c < 0x800) { buf[0] = (char)(0xC0 | (c >> 6)); buf[1] = (char)(0x80 | (c & 0x3F)); }
+    else if (c < 0x10000) { buf[0] = (char)(0xE0 | (c >> 12)); buf[1] = (char)(0x80 | ((c >> 6) & 0x3F)); buf[2] = (char)(0x80 | (c & 0x3F)); }
+    else { buf[0] = (char)(0xF0 | (c >> 18)); buf[1] = (char)(0x80 | ((c >> 12) & 0x3F)); buf[2] = (char)(0x80 | ((c >> 6) & 0x3F)); buf[3] = (char)(0x80 | (c & 0x3F)); }
+    ImFont* font = ImGui::GetFont();
+    const float size = px * 0.82f;
+    if (dl) dl->AddText(font, size, ImVec2(std::floor(pen + 0.5f), y + px * 0.1f), col, buf);
+    pen += font->CalcTextSizeA(size, FLT_MAX, 0.0f, buf).x + kTracking * k0;
   }
+  return pen - x;
+}
+
+void glyph_run(ImDrawList* dl, float x, float y, float px, ImU32 col, const char* s, float skew) {
+  glyph_run_impl(dl, x, y, px, col, s, skew);
 }
 
 ImU32 with_alpha(ImU32 c, float a) {
@@ -204,19 +434,22 @@ ImU32 with_alpha(ImU32 c, float a) {
 
 }  // namespace
 
+namespace {
+int g_verbatim = 0;   // inside a Verbatim scope: text is drawn as given (drawn on the window thread only)
+const char* shown(const char* s) { return g_verbatim > 0 ? s : settings_lang::text(s); }
+}  // namespace
+Verbatim::Verbatim() { ++g_verbatim; }
+Verbatim::~Verbatim() { --g_verbatim; }
+const char* tr(const char* english) { return settings_lang::text(english); }
+
 float text_width(float px, const char* s) {
+  s = shown(s);
   if (!font_ready()) return ImGui::GetFont()->CalcTextSizeA(px * 0.82f, FLT_MAX, 0.0f, s).x;
-  const float k = px / 32.0f;
-  float w = 0.0f;
-  for (const char* p = s; *p; ++p) {
-    const unsigned char ch = (unsigned char)*p;
-    if (ch == ' ' || ch >= 128 || g_font.glyph[ch].index < 0) { w += 15.0f * k; continue; }
-    w += (32.0f - (float)(g_font.glyph[ch].left + g_font.glyph[ch].right - 2) + kTracking) * k * glyph_scale(ch);
-  }
-  return w;
+  return glyph_run_impl(nullptr, 0.0f, 0.0f, px, 0, s, 0.0f);
 }
 
 void text(ImDrawList* dl, float x, float y, float px, uint32_t color, const char* s, float skew, bool shadow) {
+  s = shown(s);
   const float a = (float)((color >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f;
   if (!font_ready()) {
     if (shadow) dl->AddText(nullptr, px * 0.82f, ImVec2(x + px * 0.06f, y + px * 0.16f), IM_COL32(0, 0, 0, (int)(200 * a)), s);
@@ -1346,7 +1579,11 @@ float hints(ImDrawList* dl, float x, float cy, float u, const char* spec, float 
 }
 
 // Wrap text into lines no wider than `width`.
-std::vector<std::string> wrap(const std::string& s, float px, float width) {
+// Translated first (as a whole: a sentence is looked up, not its lines), and a word wider than the line (Chinese and
+// Japanese write without spaces) is broken between its characters.
+std::vector<std::string> wrap(const std::string& english, float px, float width) {
+  const std::string s = shown(english.c_str());
+  Verbatim as_is;   // the lines below are already in the player's language
   std::vector<std::string> lines;
   std::string line, word;
   const auto flush_word = [&]() {
@@ -1355,6 +1592,19 @@ std::vector<std::string> wrap(const std::string& s, float px, float width) {
     if (!line.empty() && text_width(px, trial.c_str()) > width) { lines.push_back(line); line = word; }
     else line = trial;
     word.clear();
+    while (text_width(px, line.c_str()) > width) {   // one word wider than the line: break it by characters
+      size_t cut = 0;
+      for (const char* p = line.c_str(); *p;) {
+        const char* before = p;
+        next_code_point(p);
+        if (cut > 0 && text_width(px, line.substr(0, (size_t)(p - line.c_str())).c_str()) > width) break;
+        cut = (size_t)(p - line.c_str());
+        (void)before;
+      }
+      if (cut == 0 || cut >= line.size()) break;
+      lines.push_back(line.substr(0, cut));
+      line = line.substr(cut);
+    }
   };
   for (char c : s) { if (c == ' ') flush_word(); else word.push_back(c); }
   flush_word();

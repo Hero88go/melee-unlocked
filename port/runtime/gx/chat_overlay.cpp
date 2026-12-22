@@ -228,6 +228,7 @@ float px_text_w(float px, const std::string& s) { return practice_menu::text_wid
 float px_other_w(float px, const std::string& s) { return ImGui::GetFont()->CalcTextSizeA(px * 0.82f, FLT_MAX, 0.0f, s.c_str()).x; }
 
 void pieces_of(const std::string& text, ImU32 colour, float px, std::vector<Piece>& out) {
+  practice_menu::Verbatim as_written;   // chat words and names; fixed words are translated before they get here
   size_t i = 0;
   std::string run;
   const auto flush = [&] {
@@ -345,6 +346,7 @@ float row_width(const std::vector<Piece>& row) {
 }
 
 void draw_row(const std::vector<Piece>& row, float x, float y, float px, float a) {
+  practice_menu::Verbatim as_written;   // as measured by pieces_of
   for (const auto& p : row) {
     switch (p.kind) {
       case Kind::Text: practice_menu::text(dl(), x, y, px, alpha(p.colour, a), p.s.c_str(), 0.0f, true); break;
@@ -380,7 +382,7 @@ void draw_row(const std::vector<Piece>& row, float x, float y, float px, float a
 std::vector<Piece> line_pieces(const chat::Line& l, float px, bool with_name = true, bool tags = false) {
   std::vector<Piece> out;
   if (tags && !l.system) {   // N1 draws no time and no stock icon: the tag, the name, the words
-    const std::string tag = "[" + (l.dm ? l.dm_with : l.pub ? std::string("Public") : l.party ? std::string("Party") : l.team ? std::string("Team") : std::string("All")) + "]";
+    const std::string tag = "[" + (l.dm ? l.dm_with : l.pub ? std::string(practice_menu::tr("Public")) : l.party ? std::string(practice_menu::tr("Party")) : l.team ? std::string(practice_menu::tr("Team")) : std::string(practice_menu::tr("All"))) + "]";
     const ImU32 tc = l.dm ? kTagDm : l.pub ? kTagPublic : l.party ? kTagParty : l.team ? kTagTeam : kTagAll;
     pieces_of(tag, tc, px, out);
     out.push_back({Kind::Space, " ", kGrey, -1, px * 0.4f});
@@ -396,7 +398,7 @@ std::vector<Piece> line_pieces(const chat::Line& l, float px, bool with_name = t
   if (!l.time.empty()) { pieces_of(l.time, kGrey, px, out); out.push_back({Kind::Space, " ", kGrey, -1, px * 0.6f}); }
   if (l.system) { pieces_of(l.text, kNote, px, out); return out; }
   const ImU32 body = l.team ? team_tint(l.team_colour) : kWhite;
-  if (l.team) { pieces_of("(Team)", team_tint(l.team_colour), px, out); out.push_back({Kind::Space, " ", kGrey, -1, px * 0.42f}); }
+  if (l.team) { pieces_of(practice_menu::tr("(Team)"), team_tint(l.team_colour), px, out); out.push_back({Kind::Space, " ", kGrey, -1, px * 0.42f}); }
   if (with_name) {
     if (l.fighter >= 0) { out.push_back({Kind::Icon, "", port_colour(l.colour), l.fighter, px * 1.1f}); out.push_back({Kind::Space, " ", kGrey, -1, px * 0.25f}); }
     pieces_of(l.name + ":", port_colour(l.colour), px, out);
@@ -452,14 +454,15 @@ void input_line(float x0, float y0, float x1, float y1, float u, float px, const
   }
   float x = x0 + pad;
   const int ch = t->channel;
-  const std::string channel_name = ch == chat::kChTeam ? "Team" : ch == chat::kChParty ? "Party" :
-      ch == chat::kChDm ? t->channel_name : ch == chat::kChPublic ? "Public" : "All";
+  const std::string channel_name = ch == chat::kChTeam ? practice_menu::tr("Team") : ch == chat::kChParty ? practice_menu::tr("Party") :
+      ch == chat::kChDm ? t->channel_name : ch == chat::kChPublic ? practice_menu::tr("Public") : practice_menu::tr("All");
   const ImU32 tc = ch == chat::kChTeam ? kTagTeam : ch == chat::kChParty ? kTagParty : ch == chat::kChDm ? kTagDm
                  : ch == chat::kChPublic ? kTagPublic : kTagAll;
   if (t->join_capture) {
     practice_menu::text(dl(), x, ty, px, kHint, "Code or name:", 0.0f, true);
     x += practice_menu::text_width(px, "Code or name:") + px * 0.65f;
   } else if (g_input_plain) {   // N1 / N2: "[All] name: text", the channel first, as the lines read
+    practice_menu::Verbatim as_written;   // the channel's name is translated above; the player's name as it is
     // N2: the channel the line goes to, in the colour the lines' tags use (Tab / D-pad Up steps it)
     const std::string tag = "[" + channel_name + "]";
     practice_menu::text(dl(), x, ty, px, tc, tag.c_str(), 0.0f, true);
@@ -472,6 +475,7 @@ void input_line(float x0, float y0, float x1, float y1, float u, float px, const
   } else {
   // The typed text keeps room for at least eight letters (chiakii 12-10: in a match the Team box showed nothing typed,
   // the name and "Team:" took the whole plate): the name gives way first.
+  practice_menu::Verbatim as_written;   // the player's name, and the channel's name translated above
   if (show_name && !t->name.empty() &&
       x1 - pad - px * 1.1f - x - practice_menu::text_width(px, t->name.c_str()) - practice_menu::text_width(px, (channel_name + ":").c_str()) - px < px * 8)
     show_name = false;
@@ -577,6 +581,7 @@ float feed_up(const std::vector<Shown>& lines, float x0, float x1, float bottom,
     if (!l.original.empty()) {   // a translated line under the mouse: the sender's own words above it
       const ImVec2 m = ImGui::GetIO().MousePos;
       if (m.x >= x0 && m.x <= x1 && m.y >= y && m.y <= y + h) {
+        practice_menu::Verbatim as_written;
         const float tw = practice_menu::text_width(px * 0.9f, l.original.c_str()) + px;
         dl()->AddRectFilled(ImVec2(x0, y - px * 1.4f), ImVec2(x0 + tw, y - px * 0.1f), IM_COL32(18, 18, 29, 235), 4.0f);
         practice_menu::text(dl(), x0 + px * 0.5f, y - px * 1.25f, px * 0.9f, kHint, l.original.c_str(), 0.0f, true);
@@ -641,7 +646,7 @@ void mute_list(const chat::View& v, float x0, float x1, float bottom, float u, f
   for (int i = 0; i < (int)v.mute_names.size(); ++i) {
     const float y = y0 + pad + lh * (i + 1);
     if (i == sel) dl()->AddRectFilled(ImVec2(x0 + pad * 0.5f, y - px * 0.1f), ImVec2(x1 - pad * 0.5f, y + px * 1.2f), IM_COL32(248, 216, 28, 70), 3 * u);
-    practice_menu::text(dl(), x0 + pad, y, px, kWhite, v.mute_names[(size_t)i].c_str(), 0.0f, true);
+    { practice_menu::Verbatim as_written; practice_menu::text(dl(), x0 + pad, y, px, kWhite, v.mute_names[(size_t)i].c_str(), 0.0f, true); }
     if (v.mute_on[(size_t)i]) {
       const char* m = "Muted";
       practice_menu::text(dl(), x1 - pad - practice_menu::text_width(px, m), y, px, kGold, m, 0.0f, true);
@@ -651,6 +656,7 @@ void mute_list(const chat::View& v, float x0, float x1, float bottom, float u, f
 
 // The word bar's chips: the C-stick's four directions, the partial word's completions.
 float chips(const std::vector<std::string>& words, float x, float y, float x1, float u, float px) {
+  practice_menu::Verbatim as_written;   // the words being typed
   static const char* const kDir[4] = {"<", "^", ">", "v"};
   float cx = x;
   for (size_t k = 0; k < words.size() && k < 4; ++k) {
@@ -758,7 +764,7 @@ float pad_keyboard(const chat::View& v, const chat::Typer& t, float x0, float x1
   if (picks()) melee_plate(x0, y0, x1, bottom, u, 0.97f); else navy_plate(x0, y0, x1, bottom, u, 0.97f);
   float y = y0 + pad + 6 * u;
   if (t.join_capture) {
-    practice_menu::text(dl(), x0 + pad, y0 + pad, cpx, kHint, t.name.c_str(), 0.0f, true);
+    { practice_menu::Verbatim as_written; practice_menu::text(dl(), x0 + pad, y0 + pad, cpx, kHint, t.name.c_str(), 0.0f, true); }
     y += chips_h;
   } else y = chips(chat::pad::word_bar(t.text), x0 + pad, y0 + pad, x1 - pad, u, cpx) + 6 * u;
   if (grid) keys_grid(k, x0 + pad, x1 - pad, y, u, px);
@@ -1196,6 +1202,7 @@ void door_menu(const Frame& f) {
                             on ? IM_COL32(62, 35, 15, 255) : IM_COL32(43, 36, 57, 255), 4 * k);
         dl()->AddCircleFilled(ImVec2(x0 + 21 * k, cy), 4 * k, presence, 12);
         auto fit_line = [&](const std::string& value, float y, float size, ImU32 colour) {
+          practice_menu::Verbatim as_written;   // a friend's name and presence, as YouGame gives them
           const float max_width = right - text_x;
           float px = size * k;
           if (const float width = practice_menu::text_width(px, value.c_str()); width > max_width)

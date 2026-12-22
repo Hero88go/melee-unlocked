@@ -3,6 +3,7 @@
 
 #include "practice_menu.h"
 #include "host_skin.h"
+#include "pc_settings_lang.h"
 
 #include <imgui.h>
 
@@ -221,7 +222,7 @@ void draw(float x0, float y0, float x1, float y1) {
     const float t = since - 0.35f - 0.09f * float(i);   // after the rows settle, one after another
     const float dx = g_offset[2 * i].load(), dy = g_offset[2 * i + 1].load();
     // On the row's middle line, just after its name (it sat 9 pixels above the middle, tilted).
-    sticker(dl, ImVec2(cx + (kRows[i].name_end + 6 - 320 + dx) * u, y0 + (kRows[i].centre + dy) * u), u, t, i == 0 ? g_first_text.load() : kText);
+    sticker(dl, ImVec2(cx + (kRows[i].name_end + 6 - 320 + dx) * u, y0 + (kRows[i].centre + dy) * u), u, t, settings_lang::text(i == 0 ? g_first_text.load() : kText));
   }
   if (dl == g_picture_list) {
     dl->_PopUnusedDrawCmd();

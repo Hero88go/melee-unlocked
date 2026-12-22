@@ -6,6 +6,7 @@
 #include "yougame_agent_paths.h"
 #endif
 #include "host.h"
+#include "../gx/pc_settings_lang.h"
 #include "send_logs.h"
 #if MU_SQUAD
 // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
@@ -1869,8 +1870,26 @@ std::atomic<bool> g_stage_file_modded{false};
 std::atomic<bool> g_stage_water{false};
 std::atomic<bool> g_hide_hud_emblems{false};   // "Hide emblems behind percents", see apply_hud_emblems
 std::atomic<uint32_t> g_community_codes{0};       // "Community codes", MU_DISPLAY_OPTION_CODES_ALL bits
+// The game's language follows the launcher's language picker: Japanese gives the Japanese game (menus, names,
+// announcer), every other language the English one. The launcher's language is launcher.ini's language= (beside the
+// game, or beside its settings file when the game runs from Versions\<version>), else the system's, as the launcher
+// itself decides; read once (the launcher restarts itself when it changes, and the game starts again from it).
+// --language japanese|english (scripted runs) still forces either.
+static bool launcher_is_japanese() {
+  static const bool ja = [] {
+    std::string code = settings_lang::launcher_choice("");
+    code = code.empty() ? settings_lang::system_language() : settings_lang::normalize(code);
+    return code == "ja";
+  }();
+  return ja;
+}
+int game_language_choice() {
+  const int forced = g_game_language.load(std::memory_order_relaxed);
+  if (forced == 1 || forced == 2) return forced;
+  return launcher_is_japanese() ? 1 : 2;
+}
 int game_language_override() {
-  const int choice = g_game_language.load(std::memory_order_relaxed);
+  const int choice = game_language_choice();
   return choice == 1 ? 0 : choice == 2 ? 1 : -1;
 }
 // Static Recomp. The game reads its saved language through three small functions (lblanguage.c:

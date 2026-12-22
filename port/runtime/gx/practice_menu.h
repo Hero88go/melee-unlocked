@@ -122,7 +122,19 @@ ReplayPanel replay_panel(int style, const Frame& f, const ReplayPanelIn& in);
 void show_error(const std::string& s);  // shown in the description box (a bad Direct code)
 
 // Melee's own text: the game's font, decoded from the player's disc at first use (falls back to
-// the PC font when the disc has none).
+// the PC font when the disc has none). Any language: the game's letters where it has them (ASCII, kana, accented
+// Latin built from its letters), the PC font for the rest.
+//
+// Fixed text given to these helpers is shown in the player's language (the launcher's, lang/pc-settings/<code>.txt,
+// looked up by its English wording); text a player wrote (names, chat) is drawn inside a Verbatim scope, so it is
+// never looked up. tr() gives the translation of a word that is joined into a longer string before drawing.
+struct Verbatim {
+  Verbatim();
+  ~Verbatim();
+  Verbatim(const Verbatim&) = delete;
+  Verbatim& operator=(const Verbatim&) = delete;
+};
+const char* tr(const char* english);
 float text_width(float px, const char* s);
 // A row of GameCube button glyphs and words, "A:Take over|X:Tip|S:Menu" (A B X Y Z L R, S Start,
 // D D-pad), centred on `cy`; returns the width (draw false only measures).

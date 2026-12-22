@@ -498,7 +498,7 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, PauseState& st, const th
     float bottom_y = f1.y;
     if (hud) {
       const float grow = 12.0f * u;
-      auto near = [&](float x0, float x1, float y0, float y1) {
+      auto plate_near = [&](float x0, float x1, float y0, float y1) {
         for (int i = 0; i < 4; ++i) {
           const hud::PlateState& ps = hud->plate[i];
           if (!snap.hud_players[i].present || ps.bounds_max.x <= ps.bounds_min.x) continue;
@@ -507,7 +507,7 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, PauseState& st, const th
         }
         return false;
       };
-      if (near(f0.x, f0.x + arm, f1.y - arm, f1.y) || near(f1.x - arm, f1.x, f1.y - arm, f1.y)) bottom_y = g.uy(800.0f);
+      if (plate_near(f0.x, f0.x + arm, f1.y - arm, f1.y) || plate_near(f1.x - arm, f1.x, f1.y - arm, f1.y)) bottom_y = g.uy(800.0f);
     }
     auto bracket = [&](ImVec2 corner, float sx, float sy) {
       theme::rect_m(dl, S, ImVec2(std::min(corner.x, corner.x + sx * arm), std::min(corner.y, corner.y + sy * w)),

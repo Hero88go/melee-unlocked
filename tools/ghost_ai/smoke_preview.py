@@ -23,14 +23,14 @@ def main():
             (d / sub).mkdir(parents=True, exist_ok=True)
         (d / 'user/user.json').write_text('{}')
         settings = d / 'settings.ini'
-        settings.write_text('backend d3d12\nvolume 0\nfps 60\ngamelanguage 2\n')
+        settings.write_text('backend d3d12\nvolume 0\nfps 60\n')
         env = {k: v for k, v in os.environ.items() if not k.startswith(('MELEE_TEST_', 'MELEE_GHOST'))}
         env.update(APPDATA=str(d / 'appdata'), LOCALAPPDATA=str(d / 'appdata'), MELEE_NO_GC_ADAPTER='1',
                    MELEE_TEST_AFTER_SESSION='700', MELEE_TEST_TRAIN_AGAINST=f'950,{char}',
                    MELEE_TEST_PRACTICE_GHOST=str(pro))
         cmd = [str(exe), '--hidden', '--fast', '--iso', str(iso), '--volume', '0', '--frames', '1800',
                '--log-file', str(d / 'port.log'), '--user-dir', str(d / 'user'), '--card-dir', str(d / 'cards'),
-               '--settings-path', str(settings)]
+               '--settings-path', str(settings), '--language', 'english']
         try:
             proc = subprocess.run(cmd, cwd=exe.parent, env=env, creationflags=0x08000000, timeout=150,
                                   capture_output=True)

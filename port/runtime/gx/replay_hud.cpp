@@ -129,13 +129,15 @@ gx::host_skin::Face face_for(float px) {
   return px >= 20.0f * g_u ? gx::host_skin::Face::Title : gx::host_skin::Face::BodyBold;
 }
 float tw(float px, const std::string& s) {
-  if (g_skin) return gx::host_skin::text_size(face_for(px), px * 1.15f, s.c_str()).x;
+  if (g_skin) return gx::host_skin::text_size(face_for(px), px * 1.15f, practice_menu::tr(s.c_str())).x;
   return practice_menu::text_width(px, s.c_str());
 }
 // The game's text with its shadow; titles lean like the game's.
 void say(ImDrawList* dl, float x, float y, float px, ImU32 c, const std::string& s, float skew = 0.0f) {
   if (g_skin) {
-    gx::host_skin::outlined_text(dl, face_for(px), px * 1.15f, ImVec2(x, y - px * 0.1f), c, s.c_str(), std::max(1.0f, 1.5f * g_u));
+    // In the player's language, as practice_menu::text gives it on the stock look.
+    gx::host_skin::outlined_text(dl, face_for(px), px * 1.15f, ImVec2(x, y - px * 0.1f), c, practice_menu::tr(s.c_str()),
+                                 std::max(1.0f, 1.5f * g_u));
     return;
   }
   practice_menu::text(dl, x, y, px, c, s.c_str(), skew, true);
@@ -177,9 +179,16 @@ Combo combo_of(int port, int32_t from, int32_t to) {
   return c;
 }
 
+// "Try 3", in the player's language.
+std::string try_label(int tries) {
+  char b[64];
+  std::snprintf(b, sizeof b, practice_menu::tr("Try %d"), tries);
+  return b;
+}
+
 // What the player did since taking over: the last frame data reading.
 void capture_result(int port, int32_t from, int32_t to) {
-  g.result_head = "Try " + std::to_string(g.tries);
+  g.result_head = try_label(g.tries);
   g.result_value.clear();
   g.result_detail.clear();
   g.result_sign = 0;
@@ -415,7 +424,7 @@ void frame(int style, const practice_menu::Frame& f) {
       else dl->AddRectFilled(ImVec2(x, y + 2 * u), ImVec2(x + bw, y + 22 * u), c_live(1), 4 * u);
       say(dl, x + 8 * u, y + 6 * u, kCaption * u, c_white(1), "LIVE");
       say(dl, x + bw + 10 * u, y, kTitle * u, c_white(1), name, 0.1f);
-      std::string right = "Try " + std::to_string(std::max(1, g.tries));
+      std::string right = try_label(std::max(1, g.tries));
       if (limit) right += "   " + std::to_string(std::max(0, (limit - (st.frame - g.live_frame) + 59) / 60)) + " s";
       say(dl, x + bw + 10 * u + tw(kTitle * u, name) + 16 * u, y + 6 * u, kCaption * u, c_dim(1), right);
     } else {
@@ -447,8 +456,9 @@ void frame(int style, const practice_menu::Frame& f) {
       std::vector<std::string> body = practice_menu::wrap_text(m.advice, kBody * u, w - 120 * u);
       if (body.size() > 2) body.resize(2);
       banner(dl, cxm, top, w, (64 + 20 * (float)body.size()) * u, a);
-      char k[64];
-      std::snprintf(k, sizeof k, "%s   Tip %d of %d", name.c_str(), (int)i + 1, (int)g.moments.size());
+      char tip[96], k[160];
+      std::snprintf(tip, sizeof tip, practice_menu::tr("Tip %d of %d"), (int)i + 1, (int)g.moments.size());
+      std::snprintf(k, sizeof k, "%s   %s", name.c_str(), tip);
       say_centered(dl, cxm, top + 8 * u, kCaption * u, c_gold(a), k);
       const std::string what = fit_to(m.what, kTitle * u + 4 * u, w - 200 * u);
       const float ww = tw(kTitle * u + 4 * u, what), vw = m.value.empty() ? 0 : tw(kTitle * u + 4 * u, m.value) + 14 * u;
@@ -470,8 +480,8 @@ void frame(int style, const practice_menu::Frame& f) {
                  g.result_value.empty() ? std::string("No hits this try") : g.result_value, 0.12f);
     float y = top + 62 * u;
     for (const std::string& line : detail) { say_centered(dl, cxm, y, kBody * u, c_body(1), line); y += 20 * u; }
-    char next[32];
-    std::snprintf(next, sizeof next, "Next try in %d s", std::max(1, (int)(kResultSeconds - (now - g.ended_at) + 0.99)));
+    char next[96];
+    std::snprintf(next, sizeof next, practice_menu::tr("Next try in %d s"), std::max(1, (int)(kResultSeconds - (now - g.ended_at) + 0.99)));
     say_centered(dl, cxm, y + 4 * u, kCaption * u, c_dim(1), next);
   }
 

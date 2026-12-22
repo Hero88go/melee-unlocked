@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "replay_coach.h"
+#include "../gx/pc_settings_lang.h"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <cstdarg>
 #include <cstdio>
 #include <map>
 #include <mutex>
@@ -26,6 +28,18 @@ uint64_t key(const Event& e) {
 }
 
 bool aerial(int move) { return move >= 65 && move <= 69; }
+
+// Readouts and advice in the player's language (lang/pc-settings): T looks a phrase up, F formats a looked-up
+// pattern. Moves are named in English for the checks below and translated where they are written into a line.
+const char* T(const char* english) { return settings_lang::text(english); }
+std::string F(const char* english, ...) {
+  char b[512];
+  va_list args;
+  va_start(args, english);
+  std::vsnprintf(b, sizeof b, T(english), args);
+  va_end(args);
+  return b;
+}
 
 std::string signed_value(int v) {
   char b[16];
@@ -161,6 +175,8 @@ std::string move_name(int m) {
   return "Attack";
 }
 
+static std::string move_text(int m) { return T(move_name(m).c_str()); }
+
 std::string character_name(int kind) {
   static const char* const kNames[] = {
       "Mario", "Fox", "Captain Falcon", "Donkey Kong", "Kirby", "Bowser", "Link", "Sheik", "Ness",
@@ -171,65 +187,62 @@ std::string character_name(int kind) {
 
 Readout readout(const Event& e) {
   Readout r;
-  const std::string move = move_name(e.move);
+  const std::string move = move_text(e.move);
   switch (e.kind) {
     case Kind::Hit:
     case Kind::Shield: {
-      r.head = move + (e.kind == Kind::Shield ? " on shield" : " hit");
+      r.head = F(e.kind == Kind::Shield ? "%s on shield" : "%s hit", move.c_str());
       r.value = signed_value(e.advantage);
       r.sign = e.advantage > 0 ? 1 : e.advantage < 0 ? -1 : 0;
       if (aerial(e.move)) {
-        if (e.lcancel == 1) r.detail = "L-cancelled.";
-        else if (e.lcancel == 2) r.detail = "L-cancel missed.";
+        if (e.lcancel == 1) r.detail = T("L-cancelled.");
+        else if (e.lcancel == 2) r.detail = T("L-cancel missed.");
         if (e.to_land > 0) {
-          char b[64];
-          std::snprintf(b, sizeof b, "%sHit %d frame%s before landing.", r.detail.empty() ? "" : "  ", e.to_land,
-                        e.to_land == 1 ? "" : "s");
-          r.detail += b;
+          if (!r.detail.empty()) r.detail += "  ";
+          r.detail += e.to_land == 1 ? std::string(T("Hit 1 frame before landing.")) : F("Hit %d frames before landing.", e.to_land);
         }
       }
       break;
     }
     case Kind::Landing:
-      r.head = move + " landing";
-      r.detail = e.lcancel == 1 ? "L-cancelled." : e.lcancel == 2 ? "L-cancel missed." : "";
+      r.head = F("%s landing", move.c_str());
+      r.detail = e.lcancel == 1 ? T("L-cancelled.") : e.lcancel == 2 ? T("L-cancel missed.") : "";
       break;
     case Kind::Tech:
-      r.head = e.advantage ? "Tech" : "Missed tech";
+      r.head = T(e.advantage ? "Tech" : "Missed tech");
       break;
     case Kind::Grab:
-      r.head = "Grab";
+      r.head = T("Grab");
       break;
   }
   return r;
 }
 
 std::string advice(const Event& e) {
-  char b[200];
   if (e.kind == Kind::Shield && aerial(e.move)) {
-    if (e.advantage >= 0) return "Safe on shield: you can act first.";
-    if (e.lcancel == 2) return "L-cancel it: press L, R or Z just before you land. It halves the landing lag.";
+    if (e.advantage >= 0) return T("Safe on shield: you can act first.");
+    if (e.lcancel == 2) return T("L-cancel it: press L, R or Z just before you land. It halves the landing lag.");
     // Hitting later in the fall gains a frame each, while the hitbox is still out to do it.
     const int gain = e.to_land > 1 ? (e.late >= 0 ? std::min(e.to_land - 1, e.late) : e.to_land - 1) : 0;
     if (e.to_land > 1 && e.late < 0) {
       // Read from the file, which does not say how long the hitbox stayed out: no number promised.
-      return e.tilt > 30 ? "Hit lower on the shield, later in your fall: each frame later is a frame better.  Their shield was tilted up, which meets aerials early."
-                         : "Hit lower on the shield, later in your fall: each frame later is a frame better.";
+      std::string later = T("Hit lower on the shield, later in your fall: each frame later is a frame better.");
+      if (e.tilt > 30) later += std::string("  ") + T("Their shield was tilted up, which meets aerials early.");
+      return later;
     }
     if (gain > 0 && e.advantage + gain >= 0) {
       const int best = e.advantage + gain;
-      std::snprintf(b, sizeof b, "Hit lower on the shield, later in your fall: up to %s.%s", signed_value(best).c_str(),
-                    e.tilt > 30 ? "  Their shield was tilted up, which meets aerials early." : "");
-      return b;
+      std::string up_to = F("Hit lower on the shield, later in your fall: up to %s.", signed_value(best).c_str());
+      if (e.tilt > 30) up_to += std::string("  ") + T("Their shield was tilted up, which meets aerials early.");
+      return up_to;
     }
-    return "Still minus even hit as low as it can: space it so they cannot reach you, or mix up what follows.";
+    return T("Still minus even hit as low as it can: space it so they cannot reach you, or mix up what follows.");
   }
   if (e.kind == Kind::Shield && e.advantage < 0) {
-    std::snprintf(b, sizeof b, "Punishable: any option out of shield faster than %d frames beats it.", -e.advantage);
-    return b;
+    return F("Punishable: any option out of shield faster than %d frames beats it.", -e.advantage);
   }
-  if (e.kind == Kind::Landing && e.lcancel == 2) return "Press L, R or Z just before you land.";
-  if (e.kind == Kind::Tech && !e.advantage) return "Press L or R just before you hit the ground.";
+  if (e.kind == Kind::Landing && e.lcancel == 2) return T("Press L, R or Z just before you land.");
+  if (e.kind == Kind::Tech && !e.advantage) return T("Press L or R just before you hit the ground.");
   return "";
 }
 
@@ -253,8 +266,8 @@ std::vector<Moment> moments(const std::vector<Event>& events, int player) {
         const Event& n = events[k];
         if ((n.kind == Kind::Hit || n.kind == Kind::Grab) && n.actor == e.target && n.target == player) {
           m.punished = true;
-          m.what += ", punished";
-          m.advice = "Punished by " + move_name(n.move) + ".  " + m.advice;
+          m.what = F("%s, punished", m.what.c_str());
+          m.advice = F("Punished by %s.", move_text(n.move).c_str()) + "  " + m.advice;
           break;
         }
       }
@@ -272,16 +285,13 @@ std::vector<Moment> moments(const std::vector<Event>& events, int player) {
         }
       }
       if (!followed) {
-        char b[160];
-        m.what = "Dropped: " + move_name(e.move);
+        m.what = F("Dropped: %s", move_text(e.move).c_str());
         m.type = Moment::Combo;
-        std::snprintf(b, sizeof b, "You could act %d frames before them and nothing followed. Practice the follow-up from here.",
-                      e.advantage);
-        m.advice = b;
+        m.advice = F("You could act %d frames before them and nothing followed. Practice the follow-up from here.", e.advantage);
         out.push_back(m);
       }
     } else if (e.kind == Kind::Landing && e.lcancel == 2 && e.frame - last_shield > 60) {
-      m.what = "No L-cancel: " + move_name(e.move);
+      m.what = F("No L-cancel: %s", move_text(e.move).c_str());
       m.type = Moment::LCancel;
       out.push_back(m);
     } else if (e.kind == Kind::Tech && !e.advantage) {

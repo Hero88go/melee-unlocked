@@ -206,6 +206,13 @@ inline float measure_type(const Type& t, const char* text, TextOpts o = {}) {
 inline float draw_wrapped_text(ImDrawList* dl, const Type& t, ImVec2 top_left, float max_w,
                                float line_h, int max_lines, ImU32 col, const char* text) {
   if (!text || !*text || max_w <= 8.0f || max_lines <= 0 || theme::alpha_of(col) <= 0.0f) return 0.0f;
+  text = theme::ui_text(text);   // wrapped in the language it is shown in
+  // Chinese, Japanese and Korean break between any two of their characters, with no space added.
+  // (UTF-8 three-byte characters from U+2E80: CJK, kana, hangul and full-width forms.)
+  const auto wide = [](const char* c) {
+    const unsigned char b0 = (unsigned char)c[0];
+    return b0 >= 0xE2 && b0 < 0xF0 && !(b0 == 0xE2 && (unsigned char)c[1] < 0xBA);
+  };
   TextOpts o;
   o.tracking = t.tracking;
   const float asc = theme::ascent(t.font, t.px);
@@ -227,11 +234,18 @@ inline float draw_wrapped_text(ImDrawList* dl, const Type& t, ImVec2 top_left, f
       while (*p == ' ') ++p;
       if (!*p || *p == '\n') break;
       word_start = p;
-      while (*p && *p != ' ' && *p != '\n') ++p;
+      const bool joined = len > 0 && word_start > text && word_start[-1] != ' ';   // met at a wide character
+      if (wide(p)) {   // one wide character is a word
+        ++p;
+        while (((unsigned char)*p & 0xC0u) == 0x80u) ++p;
+      } else
+        while (*p && *p != ' ' && *p != '\n' && !wide(p)) ++p;
       const size_t wlen = (size_t)(p - word_start);
       char trial[160];
       size_t tlen = len;
-      if (tlen > 0 && tlen + 1 < sizeof trial) {
+      if (joined) {
+        std::memcpy(trial, line, tlen);
+      } else if (tlen > 0 && tlen + 1 < sizeof trial) {
         std::memcpy(trial, line, tlen);
         trial[tlen++] = ' ';
       } else if (tlen > 0) {
@@ -263,6 +277,7 @@ inline float draw_wrapped_text(ImDrawList* dl, const Type& t, ImVec2 top_left, f
             break;
           }
           --len;
+          while (len > 0 && ((unsigned char)line[len] & 0xC0u) == 0x80u) --len;   // whole characters
         }
       }
       const float base_y = std::round(top_left.y + (float)lines * line_h + asc);

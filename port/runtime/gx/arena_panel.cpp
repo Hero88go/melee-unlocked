@@ -9,6 +9,7 @@
 #include "arena_panel.h"
 #include "phillip_ai.h"
 #include "arena_hand.h"
+#include "pc_settings_lang.h"
 #include "host_skin.h"
 #include "cosmetic_mods.h"
 #include "host.h"
@@ -28,6 +29,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
 #include <fstream>
 #include <map>
 #include <set>
@@ -306,9 +308,30 @@ struct Ink {
   float spacing = 0;          // letter-spacing, sheet pixels
 };
 
-float text_w(const Ink& k, const std::string& s) {
+// The player's language (lang/pc-settings): text is translated where it is measured and drawn, so the
+// English stays the key everywhere else. A translation is never translated again.
+std::string tr(const std::string& s) { return s.empty() ? s : std::string(settings_lang::text(s.c_str())); }
+// A translated pattern with each %s replaced by the next value, in order.
+std::string fill(const char* english, std::initializer_list<std::string> values) {
+  const std::string p = settings_lang::text(english);
+  std::string out;
+  auto it = values.begin();
+  for (size_t i = 0; i < p.size(); ++i) {
+    if (p[i] == '%' && i + 1 < p.size() && p[i + 1] == 's' && it != values.end()) { out += *it++; ++i; }
+    else out += p[i];
+  }
+  return out;
+}
+bool utf8_tail(char c) { return ((unsigned char)c & 0xC0) == 0x80; }
+size_t utf8_count(const std::string& s) {
+  size_t n = 0;
+  for (char c : s) n += !utf8_tail(c);
+  return n;
+}
+float text_w(const Ink& k, const std::string& in) {
+  const std::string s = tr(in);
   const float w = font_of(k.face)->CalcTextSizeA(size_of(k.face, k.css), 1e6f, 0.f, s.c_str()).x;
-  return w + (s.empty() ? 0 : px(k.spacing) * (float)(s.size() - 1));
+  return w + (s.empty() ? 0 : px(k.spacing) * (float)(utf8_count(s) - 1));
 }
 // The glyph box's top for text set in a line box of `line` sheet pixels starting at y.
 float line_top(const Ink& k, float y, float line) { return y + (px(line) - size_of(k.face, k.css)) * .5f; }
@@ -318,10 +341,13 @@ void raw_text(const Ink& k, float x, float y, ImU32 col, const std::string& s) {
   const float size = size_of(k.face, k.css);
   if (k.spacing == 0) { dl()->AddText(f, size, ImVec2(x, y), col, s.c_str()); return; }
   float pen = x;
-  for (char c : s) {
-    const char one[2] = {c, 0};
-    dl()->AddText(f, size, ImVec2(pen, y), col, one);
-    pen += f->CalcTextSizeA(size, 1e6f, 0.f, one).x + px(k.spacing);
+  for (size_t i = 0; i < s.size();) {
+    size_t n = 1;
+    while (i + n < s.size() && utf8_tail(s[i + n])) ++n;   // one whole character, however many bytes
+    const std::string one = s.substr(i, n);
+    dl()->AddText(f, size, ImVec2(pen, y), col, one.c_str());
+    pen += f->CalcTextSizeA(size, 1e6f, 0.f, one.c_str()).x + px(k.spacing);
+    i += n;
   }
 }
 // Tests (MELEE_TEST_ARENA_TEXTCHECK=1): every string's box, checked against its panel each frame.
@@ -332,8 +358,9 @@ bool textcheck_on() {
 }
 std::vector<TextBox> g_text_boxes;
 // Text with the sheet's shadow, slanted when italic (the vertices are sheared about the line).
-void text(const Ink& k, float x, float y, const std::string& s) {
-  if (s.empty()) return;
+void text(const Ink& k, float x, float y, const std::string& in) {
+  if (in.empty()) return;
+  const std::string s = tr(in);
   if (textcheck_on()) {
     const float h = size_of(k.face, k.css);
     // the glyphs' own height sits inside the line box ImGui reports; italic leans up to 0.16 h right
@@ -353,10 +380,14 @@ void text(const Ink& k, float x, float y, const std::string& s) {
   }
 }
 void text_center(const Ink& k, float cx, float y, const std::string& s) { text(k, cx - text_w(k, s) * .5f, y, s); }
-std::string fit(const Ink& k, const std::string& s, float w) {
+std::string fit(const Ink& k, const std::string& in, float w) {
+  const std::string s = tr(in);
   if (text_w(k, s) <= w) return s;
   std::string t = s;
-  while (!t.empty() && text_w(k, t + ".") > w) t.pop_back();
+  while (!t.empty() && text_w(k, t + ".") > w) {
+    t.pop_back();
+    while (!t.empty() && utf8_tail(t.back())) t.pop_back();   // never half a character
+  }
   return t + ".";
 }
 // A name: set smaller (down to 70%) before it is shortened.
@@ -675,7 +706,7 @@ int watchers_after(const Room& r, uint8_t id) {
 float more_row(float x, float y, float w, int n, const char* what) {
   if (n <= 0) return y;
   const Ink dk{Face::Bold, 11, kDimText};
-  text(dk, x + px(4), line_top(dk, y + px(4), 16), fit(dk, "+" + std::to_string(n) + " more " + what, w - px(4)));
+  text(dk, x + px(4), line_top(dk, y + px(4), 16), fit(dk, fill("+%s more %s", {std::to_string(n), tr(what)}), w - px(4)));
   return y + px(20);
 }
 void open_spot(float x, float y, float w) {
@@ -721,17 +752,29 @@ std::pair<char, std::string> x_action(const View& v) {
   return {'X', "Get in line"};
 }
 
-// Words wrapped to a width.
-std::vector<std::string> wrap(const Ink& k, const std::string& words, float w) {
+// Words wrapped to a width, in the player's language. Chinese, Japanese and Korean script has no spaces
+// to break at, so each of those characters may end a line (lead bytes E3 to EF: kana, CJK, Hangul, fullwidth).
+std::vector<std::string> wrap(const Ink& k, const std::string& english, float w) {
+  const std::string words = tr(english);
+  std::vector<std::string> pieces;   // a word with the space before it, or one wide character
+  std::string cur;
+  for (size_t i = 0; i < words.size();) {
+    const unsigned char c = (unsigned char)words[i];
+    size_t n = 1;
+    while (i + n < words.size() && utf8_tail(words[i + n])) ++n;
+    if (c == ' ') { if (!cur.empty()) pieces.push_back(cur); cur = " "; }
+    else if (c >= 0xE3 && c <= 0xEF) { if (!cur.empty() && cur != " ") pieces.push_back(cur); cur = (cur == " " ? " " : "") + words.substr(i, n); pieces.push_back(cur); cur.clear(); }
+    else cur += words.substr(i, n);
+    i += n;
+  }
+  if (!cur.empty() && cur != " ") pieces.push_back(cur);
   std::vector<std::string> lines;
-  std::string word, line;
-  for (size_t i = 0; i <= words.size(); ++i) {
-    const char c = i < words.size() ? words[i] : ' ';
-    if (c != ' ') { word += c; continue; }
-    const std::string trial = line.empty() ? word : line + " " + word;
-    if (text_w(k, trial) > w && !line.empty()) { lines.push_back(line); line = word; }
+  std::string line;
+  for (const std::string& piece : pieces) {
+    const std::string bare = piece[0] == ' ' ? piece.substr(1) : piece;
+    const std::string trial = line.empty() ? bare : line + piece;
+    if (text_w(k, trial) > w && !line.empty()) { lines.push_back(line); line = bare; }
     else line = trial;
-    word.clear();
   }
   if (!line.empty()) lines.push_back(line);
   return lines;
@@ -746,21 +789,20 @@ std::string next_sentence(const View& v) {
     const auto voters = ar::switch_voters(r);
     int yes = 0;
     for (uint8_t id : voters) if (id < 16 && (r.switch_votes & (1u << id))) ++yes;
-    return std::string(switch_label(r.switch_to)) + ": " + std::to_string(yes) + " of " +
-           std::to_string(voters.size()) + " said yes.";
+    return fill("%s: %s of %s said yes.", {tr(switch_label(r.switch_to)), std::to_string(yes), std::to_string(voters.size())});
   }
   if (r.asker != ar::kNone && r.asker == v.self) return "You asked to play next.";
   if (g.hint_until > ImGui::GetTime()) return "4 in the room: Doubles and Free-for-all available. Y to switch.";
   if (ar::role(r, v.self) != Role::InLine) return "";
   const size_t at = (size_t)(std::find(r.line.begin(), r.line.end(), v.self) - r.line.begin());
-  if (at > 0) return "You are number " + std::to_string(at + 1) + " in line.";
+  if (at > 0) return fill("You are number %s in line.", {std::to_string(at + 1)});
   if (r.mode == ar::Mode::WinnerStays) return "You play the winner next.";
   if (r.mode == ar::Mode::TakeTurns) {
     int out = -1;
     for (int s = 0; s < ar::ring_size(r); ++s)
       if (r.ring[s] != ar::kNone && (out < 0 || r.tenure[s] > r.tenure[out])) out = s;
     const Member* m = out >= 0 ? ar::find(r, r.ring[out]) : nullptr;
-    return m ? "You play the next game. " + m->name + " has been in longest and steps out." : "You play the next game.";
+    return m ? fill("You play the next game. %s has been in longest and steps out.", {m->name}) : "You play the next game.";
   }
   return "You are first in line. Ask to play next.";
 }
@@ -771,26 +813,17 @@ float prompt_height(float w, const View& v, int kind, std::vector<std::string>* 
   std::string question;
   if (kind == 1) {
     const Member* a = ar::find(r, r.asker);
-    question = (a ? a->name : std::string("Someone")) + " asks to play next. Give up your spot?";
+    question = fill("%s asks to play next. Give up your spot?", {a ? a->name : tr("Someone")});
     *options_out = {"Yes", "Yes, and I play the winner", "No"};
   } else {
     const int n = (int)ar::switch_voters(r).size();
     question = r.switch_to == ar::Ring::Singles ? "Back to singles?"
              : r.switch_to == ar::Ring::Doubles ? "Switch the four of you to doubles?"
-             : "Switch the " + std::to_string(n) + " of you to a free-for-all?";
+             : fill("Switch the %s of you to a free-for-all?", {std::to_string(n)});
     *options_out = {"Yes", "No"};
   }
   const Ink qk{Face::Bold, 12, kWhite};
-  std::string word, line;
-  for (size_t i = 0; i <= question.size(); ++i) {
-    const char c = i < question.size() ? question[i] : ' ';
-    if (c != ' ') { word += c; continue; }
-    const std::string trial = line.empty() ? word : line + " " + word;
-    if (text_w(qk, trial) > w - px(16) && !line.empty()) { lines_out->push_back(line); line = word; }
-    else line = trial;
-    word.clear();
-  }
-  if (!line.empty()) lines_out->push_back(line);
+  *lines_out = wrap(qk, question, w - px(16));
   float h = px(7) + lines_out->size() * px(15) + px(5);
   for (const std::string& o : *options_out) {
     const Ink ok{Face::Body, 11.5f, kHintText};
@@ -822,8 +855,16 @@ void prompt_box(float x, float y, float w, const View& v, int kind) {
     if (!two) text(ok, x + px(13), line_top(ok, yy, 22), options[i]);
     else {
       // "Yes, and I play the winner" in two lines, as the sheet wraps it.
-      const std::string& o = options[i];
-      const size_t cut = o.find(' ', o.size() / 2);
+      const std::string o = tr(options[i]);
+      size_t cut = o.find(' ', o.size() / 2);
+      if (cut == std::string::npos) {   // no space (Chinese, Japanese): split at the middle character
+        cut = o.size() / 2;
+        while (cut > 0 && utf8_tail(o[cut])) --cut;
+        text(ok, x + px(13), yy + px(1), o.substr(0, cut));
+        text(ok, x + px(13), yy + px(14), o.substr(cut));
+        yy += oh;
+        continue;
+      }
       text(ok, x + px(13), yy + px(1), o.substr(0, cut));
       text(ok, x + px(13), yy + px(14), cut == std::string::npos ? "" : o.substr(cut + 1));
     }
@@ -869,21 +910,21 @@ std::string bot_text(int choice, int level) {
 // ---------------------------------------------------------------- the pages: rules, add a friend
 void page_box(float x, float y, float w, const View& v) {
   const Ink head{Face::Title, 13, kWhite, true, 2};
-  const Ink small{Face::Body, 10, kGold, false, 0, false, 1.5f};
+  const Ink small_ink{Face::Body, 10, kGold, false, 0, false, 1.5f};
   if (g.page == Page::Rules) {
     const float h = px(!v.my_code.empty() && v.hosting ? 290 : 262);
     glow(x, y, x + w, y + h, px(6), IM_COL32(243, 194, 46, 90), px(10));
     steel(x, y, x + w, y + h, kGold);
-    text(small, x + px(8), y + px(8), "ROOM");
+    text(small_ink, x + px(8), y + px(8), "ROOM");
     text(head, x + px(8), y + px(20), "RULES");
     // Match: the ring's kind, or the one being voted on; a note under it says why a kind is not offered.
     const bool note = g.match_note_until > ImGui::GetTime() && !g.match_note.empty();
-    const std::string match = v.room.switch_pending ? std::string(ar::ring_name(v.room.switch_to)) + " (vote)" : ar::ring_name(v.room.kind);
+    const std::string match = v.room.switch_pending ? fill("%s (vote)", {tr(ar::ring_name(v.room.switch_to))}) : ar::ring_name(v.room.kind);
     // Pro AI: this player's own (it plays beside them in doubles and free-for-alls, on their machine).
     const int bot = my_bot_choice(v);
     const std::string mine = bot < 0 ? std::string("Off") : kBotChoices[bot].name;
     const int level = my_bot_level(v);
-    const std::string level_text = level ? "Level " + std::to_string(level) : std::string("No bot");
+    const std::string level_text = level ? fill("Level %s", {std::to_string(level)}) : std::string("No bot");
     const std::string values[6] = {kModeWords[(int)v.room.mode], match, mine, level_text, kLookNames[(int)g.look], g.tabs ? "Tabs" : "Shown"};
     const bool lobby_host = !v.my_code.empty() && v.hosting;
     const char* labels[6] = {"Mode", "Match", "Your bot", "Bot level", "Look", "Panel"};
@@ -899,7 +940,7 @@ void page_box(float x, float y, float w, const View& v) {
       Ink vk{Face::Bold, 12, g.row == i ? kInk : kWhite};
       text(lk, x + px(12), yy, i == 1 && note && g.row == 1 ? fit(lk, g.match_note, w - px(24))
                                : (i == 2 || i == 3) && bot_note && g.row == i ? fit(lk, g.bot_note, w - px(24)) : labels[i]);
-      text(vk, x + px(12), yy + px(10), fit_name(vk, std::string("< ") + values[i] + " >", w - px(24)));
+      text(vk, x + px(12), yy + px(10), fit_name(vk, "< " + tr(values[i]) + " >", w - px(24)));
     }
     {
       // The last row: leave the room (A). A host's room closes for everyone, and the row says so.
@@ -920,7 +961,7 @@ void page_box(float x, float y, float w, const View& v) {
         for (const auto& m : v.room.members)
           if (m.bot_of == ar::kNone && m.id != v.self && m.id < best) { best = m.id; next_host = m.name; }
       }
-      const std::string why = g.leave_armed ? std::string("Sure?") : lobby_host && !next_host.empty() ? next_host + " hosts next"
+      const std::string why = g.leave_armed ? std::string("Sure?") : lobby_host && !next_host.empty() ? fill("%s hosts next", {next_host})
                               : v.hosting ? std::string("Closes it for all") : std::string("Room");
       text(lk, x + px(12), yy, fit(lk, why, w - px(24)));
       text(vk, x + px(12), yy + px(10), g.leave_armed ? "A again: leave" : !v.my_code.empty() ? "Leave the lobby" : "Leave the room");
@@ -940,7 +981,7 @@ void page_box(float x, float y, float w, const View& v) {
       Ink vk{Face::Bold, 12, sel ? kInk : kWhite};   // fit_name shrinks it to fit
       const std::string who = others.empty() ? std::string("Nobody") : others[(size_t)g.kick_pick % others.size()]->name;
       text(lk, x + px(12), yy, g.kick_armed ? "Sure?" : "Remove");
-      text(vk, x + px(12), yy + px(10), fit_name(vk, g.kick_armed ? "A again: remove " + who : "< " + who + " >", w - px(24)));
+      text(vk, x + px(12), yy + px(10), fit_name(vk, g.kick_armed ? fill("A again: remove %s", {who}) : "< " + tr(who) + " >", w - px(24)));
     }
     if (lobby_host && kPublicRow) {
       // Looking for: < Off | 2v2 | 3v3 | Free-for-all >. On, the Lobby is public on the board (owner 11-28).
@@ -955,7 +996,7 @@ void page_box(float x, float y, float w, const View& v) {
       const Ink lk{Face::Body, 9.5f, sel ? kInk : kDimText};
       Ink vk{Face::Bold, 12, sel ? kInk : kWhite};
       text(lk, x + px(12), yy, "Looking for players");
-      text(vk, x + px(12), yy + px(10), fit_name(vk, std::string("< ") + kWants[v.looking_for & 3] + " >", w - px(24)));
+      text(vk, x + px(12), yy + px(10), fit_name(vk, "< " + tr(kWants[v.looking_for & 3]) + " >", w - px(24)));
     }
     hint(x + px(8), y + h - px(22), 'B', "Back", w - px(16), 1.0f, false);
     return;
@@ -966,11 +1007,11 @@ void page_box(float x, float y, float w, const View& v) {
     steel(x, y, x + w, y + h, kGold);
     const bool lobby = !v.my_code.empty();
     const bool yg = yougame::mode_policy::arena_uses_yougame(yougame::menu_service(), yougame::session());
-    text(small, x + px(8), y + px(8), yg ? "FRIENDS" : lobby ? "LOBBY" : "ROOM");
+    text(small_ink, x + px(8), y + px(8), yg ? "FRIENDS" : lobby ? "LOBBY" : "ROOM");
     text(head, x + px(8), y + px(20), yg || lobby ? "JOIN A FRIEND" : "ADD A FRIEND");
     const Ink dim{Face::Body, 10, kDimText};
     text(dim, x + px(8), y + px(40), yg ? fit(dim, "Their code or name. OK: go to their room", w - px(16))
-                                     : lobby ? fit(dim, !v.public_line.empty() ? "Y: join " + v.public_line : std::string("OK: go to them. X: invite them"), w - px(16))
+                                     : lobby ? fit(dim, !v.public_line.empty() ? fill("Y: join %s", {v.public_line}) : std::string("OK: go to them. X: invite them"), w - px(16))
                                              : std::string("They enter your code too."));
     float yy = y + px(56);
     dl()->AddRectFilled(ImVec2(x + px(7), yy), ImVec2(x + w - px(7), yy + px(22)), IM_COL32(5, 7, 11, 255), px(3));
@@ -1499,7 +1540,7 @@ float corner(float x0, float x1, float y0, bool red, const View& v, int side, bo
     const std::string rec = record(*lead);
     std::string streak;
     for (int k = 0; k < fighters; ++k)
-      if (m[k] && r.streak_id == m[k]->id && r.streak >= 2) streak = "x" + std::to_string(r.streak) + " STREAK";
+      if (m[k] && r.streak_id == m[k]->id && r.streak >= 2) streak = fill("x%s STREAK", {std::to_string(r.streak)});
     // Long records (3 digits) and streaks: the word STREAK goes first, then the record gets smaller.
     const float avail = (x1 - x0) - px(14);
     auto line_w = [&] { return text_w(wl, rec) + (wl.italic ? size_of(wl.face, wl.css) * .16f : 0.f) +
@@ -1808,7 +1849,7 @@ void draw_split(const Bars& b, const View& v) {
   const float x = b.lx0 + pad, w = lw - pad * 2;
   float y = b.y0 + px(10);
   const Member* host = ar::find(r, ar::owner(r));
-  std::string caps = (host ? host->name : std::string("ROOM")) + "'S ROOM";
+  std::string caps = host ? fill("%s'S ROOM", {host->name}) : std::string("ROOM");
   for (char& c : caps) c = (char)std::toupper((unsigned char)c);
   y += mode_block(x, y, w, caps.c_str(), v) + px(12);
   tag_red(x, y, "IN THE RING");
@@ -1934,7 +1975,7 @@ void draw_warmup_card(const Bars& b) {
   // Who on the other side is warming up, centred under the box.
   std::string other;
   for (int i = 0; i < w.peers && i < 3; ++i)
-    if (w.peer[i].state == 2) { other = w.peer[i].name + " is warming up"; break; }
+    if (w.peer[i].state == 2) { other = fill("%s is warming up", {w.peer[i].name}); break; }
   if (!other.empty()) {
     const Ink ok{Face::Bold, 10.5f, IM_COL32(255, 228, 128, 255)};
     const std::vector<std::string> lines = wrap(ok, other, tw);
@@ -2110,7 +2151,7 @@ uint16_t withheld_buttons() { return g.side != 0 && g.page == Page::None ? kPane
 // invite (owner 11-27: the friend gets told in game). Drawn on the foreground list, top centre, small.
 void draw_toast(const Frame& f, const View& v) {
   std::string line = v.toast;
-  if (!v.invite_from.empty()) line = v.invite_from + " invites you to their lobby. On the select: Z to join";
+  if (!v.invite_from.empty()) line = fill("%s invites you to their lobby. On the select: Z to join", {v.invite_from});
   if (line.empty()) return;
   ImDrawList* fg = ImGui::GetForegroundDrawList();
   ImFont* font = ImGui::GetFont();
@@ -2210,10 +2251,10 @@ void frame(const Frame& f) {
     // Over the picture (no bars) only the hand pushed into the edge opens a panel: near the edge the
     // hand is still on the outer icons, which an opening panel would cover.
     const bool notice_here = notice_side == s;
-    const bool near = g.side == s + 1 || (g.page != Page::None && s == 1) || test_open || notice_here ||
+    const bool hand_near = g.side == s + 1 || (g.page != Page::None && s == 1) || test_open || notice_here ||
                       (!overlay && have_hand && (s == 0 ? hand_x <= -30.0f : hand_x >= 21.0f)) ||
                       (s == 0 ? mouse.x >= 0 && mouse.x < bar : mouse.x > f.display_w - bar && mouse.x <= f.display_w);
-    if (near) g.pop_seen[s] = f.time;
+    if (hand_near) g.pop_seen[s] = f.time;
     const bool out = f.time - g.pop_seen[s] < 0.6;
     g.pop[s] = std::clamp(g.pop[s] + (float)(dt / 0.28) * (out ? 1.f : -1.f), 0.f, 1.f);
   }

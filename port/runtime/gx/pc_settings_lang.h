@@ -54,15 +54,32 @@ inline std::string normalize(std::string tag) {
   return "en";
 }
 
-// launcher.ini's language= line in `folder` ("" when there is none: the launcher then follows the system too).
+// The launcher's own folder, when the game runs from another one: the Windows launcher starts a game it keeps under
+// Versions\<version> in that folder, while launcher.ini stays beside the launcher. The game is told where through
+// --settings-path (port-settings.ini sits beside launcher.ini then), and main.cpp passes that file's folder here.
+inline std::string& launcher_folder() { static std::string folder; return folder; }
+inline void set_launcher_folder(const std::string& settings_file) {
+  const size_t slash = settings_file.find_last_of("\\/");
+  launcher_folder() = slash == std::string::npos ? std::string() : settings_file.substr(0, slash);
+}
+
+// launcher.ini's language= line in `folder` ("" when there is none: the launcher then follows the system too), or
+// in the launcher's folder when `folder` has no launcher.ini.
 inline std::string launcher_choice(const std::string& folder) {
-  std::ifstream in(folder.empty() ? std::string("launcher.ini") : folder + "/launcher.ini", std::ios::binary);
-  std::string line;
-  while (std::getline(in, line)) {
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (line.rfind("language=", 0) == 0) return trim(line.substr(9));
-  }
-  return {};
+  auto read = [](const std::string& dir, bool& found) -> std::string {
+    std::ifstream in(dir.empty() ? std::string("launcher.ini") : dir + "/launcher.ini", std::ios::binary);
+    found = (bool)in;
+    std::string line;
+    while (std::getline(in, line)) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (line.rfind("language=", 0) == 0) return trim(line.substr(9));
+    }
+    return {};
+  };
+  bool found = false;
+  std::string code = read(folder, found);
+  if (!found && !launcher_folder().empty() && launcher_folder() != folder) code = read(launcher_folder(), found);
+  return code;
 }
 
 inline std::string system_language() {
@@ -139,7 +156,10 @@ inline void init(const std::string& folder = "") {
   if (code == "en") return;
   Table table;
   const std::string base = folder.empty() ? std::string("lang/pc-settings/") : folder + "/lang/pc-settings/";
-  if (!read_file(base + code + ".txt", table)) return;
+  if (!read_file(base + code + ".txt", table) &&
+      (!folder.empty() || launcher_folder().empty() ||
+       !read_file(launcher_folder() + "/lang/pc-settings/" + code + ".txt", table)))
+    return;
   s.code = code;
   s.table = std::move(table);
   for (const auto& entry : s.table) s.shown.insert(entry.second.c_str());

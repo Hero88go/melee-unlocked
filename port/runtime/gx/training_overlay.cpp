@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "training_overlay.h"
 #include "host_skin.h"
+#include "pc_settings_lang.h"
 #include <imgui.h>
 #include <cstdio>
 #include <cstdlib>
@@ -201,14 +202,14 @@ void draw(bool enabled, float width, float height) {
     box(dl, o, ImVec2(o.x + panel_w, o.y + panel_h), 175);
     if (gx::host_skin::active()) gx::host_skin::port_chip(dl, ImVec2(o.x + panel_w - 40.0f, o.y + 6.0f), 18.0f, i);
     gx::host_skin::Recolor palette(dl);
-    char line[96];
+    char line[160];
     const char* name = action_name(f.action);
     if (*name) std::snprintf(line, sizeof line, "P%d  %s", i + 1, name);
-    else std::snprintf(line, sizeof line, "P%d  action %u", i + 1, f.action);
+    else std::snprintf(line, sizeof line, settings_lang::text("P%d  action %u"), i + 1, f.action);
     say(dl, ImVec2(o.x + 8, o.y + 6), IM_COL32(236, 240, 246, 255), line);
-    std::snprintf(line, sizeof line, "frame %.0f   %.1f%%", bits_to_float(f.anim_frame), bits_to_float(f.percent));
+    std::snprintf(line, sizeof line, settings_lang::text("frame %.0f   %.1f%%"), bits_to_float(f.anim_frame), bits_to_float(f.percent));
     say(dl, ImVec2(o.x + 8, o.y + 22), IM_COL32(200, 206, 218, 255), line);
-    std::snprintf(line, sizeof line, "speed %.2f, %.2f", bits_to_float(f.vel_x), bits_to_float(f.vel_y));
+    std::snprintf(line, sizeof line, settings_lang::text("speed %.2f, %.2f"), bits_to_float(f.vel_x), bits_to_float(f.vel_y));
     say(dl, ImVec2(o.x + 8, o.y + 38), IM_COL32(160, 168, 184, 255), line);
     draw_pad(dl, ImVec2(o.x + 40, o.y + 56), now.pads[i]);
   }
@@ -220,8 +221,9 @@ void draw(bool enabled, float width, float height) {
   }
   if (shown > 0 && kind != 0) {
     const ImVec2 o(16.0f, 16.0f + panel_h + 8.0f);
-    char line[64];
-    std::snprintf(line, sizeof line, "Frame advantage  %+d  on %s", adv, kind == 2 ? "shield" : "hit");
+    char line[160];
+    std::snprintf(line, sizeof line, settings_lang::text("Frame advantage  %+d  on %s"), adv,
+                  settings_lang::text(kind == 2 ? "shield" : "hit"));
     box(dl, o, ImVec2(o.x + panel_w, o.y + 24.0f), 175);
     gx::host_skin::Recolor palette(dl);
     say(dl, ImVec2(o.x + 8, o.y + 5),

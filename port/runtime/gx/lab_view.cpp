@@ -5,6 +5,7 @@
 // (computeRenderData), src/components/viewer/{Player,Stage,Item,Camera}.tsx. Where this file
 // differs, the comment says why.
 #include "test_env.h"
+#include "pc_settings_lang.h"
 #include "lab_view.h"
 #include "../abi/mu_look_snapshot.h"
 #include "gx_core.h"
@@ -1372,7 +1373,7 @@ void draw_hud(ImDrawList* dl, const GameInfo& info, const Frame& f, float w, flo
     const ImVec2 pc = at(0.197f + slot, 0.890f);   // outlined_text takes the baseline: centre + 0.3 of the size
     outlined_text(dl, font, pct_px, ImVec2(pc.x, pc.y + pct_px * 0.3f), col, pct, fit);
     std::string name = info.ports[port].name;
-    if (name.empty() && p.character < sizeof kCharacterNames / sizeof *kCharacterNames) name = kCharacterNames[p.character];
+    if (name.empty() && p.character < sizeof kCharacterNames / sizeof *kCharacterNames) name = settings_lang::text(kCharacterNames[p.character]);
     const ImVec2 nc = at(0.197f + slot, 0.955f);
     outlined_text(dl, font, name_px, ImVec2(nc.x, nc.y + name_px * 0.3f), col, name.c_str(), fit * 0.6f);
   }
@@ -1474,6 +1475,7 @@ void draw(bool enabled, float width, float height) {
     std::string notice;
     { std::lock_guard<std::mutex> lock(g_notice_mutex); notice = g_notice; }
     if (!notice.empty()) {
+      notice = settings_lang::text(notice.c_str());   // the player's language, when the line is one we know
       ImFont* font = ImGui::GetFont();
       const float size = std::max(13.0f, 13.0f * area_h / 600.0f);
       const ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0, notice.c_str());
