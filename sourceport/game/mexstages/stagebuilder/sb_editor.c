@@ -148,12 +148,15 @@ static const char* const k_textures[] = {
     "sand", "checker", "white", "water", "tile", "grate", "cloud", "space"
 };
 static const char* const k_behaviours[] = {
-    "none", "move", "spin", "crumble", "bounce", "conveyor", "breakable", "swing", "pendulum"
+    "none", "move", "spin", "crumble", "bounce", "conveyor", "breakable", "swing", "pendulum", "seesaw", "bridge",
+    "cannon", "loop", "topple", "portal", "vine", "log", "sand", "crater", "bumper", "orb"
 };
 static const char* const k_props[] = {
     "tree", "bush", "rock", "crate", "pipe", "column", "flag", "torch"
 };
-static const char* const k_hosts[] = { "battlefield", "finaldestination" };
+static const char* const k_hosts[SB_HOST_COUNT] = {
+    "battlefield", "finaldestination", "dreamland", "yoshistory", "fountain"
+};
 static const char* const k_bgs[] = { "sky", "space", "sunset", "night", "host" };
 static const char* const k_music[] = {
     "mutecity", "battlefield", "finaldestination", "fountain", "yoshistory", "corneria",
@@ -170,7 +173,7 @@ static const char* const k_items[] = {
     "poke_ball"
 };
 static const char* const k_presets[] = {
-    "Starter", "Battlefield", "Final Dest", "Yoshi's", "Stadium", "Fountain"
+    "Starter", "Battlefield", "Final Dest", "Yoshi's", "Stadium", "Fountain", "Dream Land"
 };
 
 static float snap_val(float v, bool snap) {
@@ -280,6 +283,13 @@ void sb_editor_load_preset(SbEditor* ed, uint8_t preset) {
         d->shapes[d->shape_count - 1].behav_period = 360;
         add_preset_shape(d, 3, 2, 12, 0,   0.0f, 43.0f,  28.0f,  4.0f);
         break;
+    case SB_PRESET_DREAM_LAND: /* Dream Land N64: a long floor and three platforms */
+        d->blast[0] = -255.0f; d->blast[1] = 255.0f; d->blast[2] = 250.0f; d->blast[3] = -123.0f;
+        add_preset_shape(d, 0, 1, 1, 1,   0.0f, -15.0f, 154.0f, 30.0f);
+        add_preset_shape(d, 3, 2, 4, 0, -43.0f,  30.0f,  38.0f,  4.0f);
+        add_preset_shape(d, 3, 2, 4, 0,  43.0f,  30.0f,  38.0f,  4.0f);
+        add_preset_shape(d, 3, 2, 4, 0,   0.0f,  51.0f,  38.0f,  4.0f);
+        break;
     default: /* SB_PRESET_STARTER */
         add_preset_shape(d, 0, 1, 0, 1,   0.0f, -15.0f, 180.0f, 30.0f);
         break;
@@ -363,8 +373,10 @@ bool sb_editor_mirror_selected(SbEditor* ed, uint8_t port) {
             for (uint8_t j = 0; j < copy.poly_count; j++) copy.poly_pts[j][0] = -copy.poly_pts[j][0];
         }
         if (copy.behav_kind == SB_BH_MOVE || copy.behav_kind == SB_BH_CONVEYOR || copy.behav_kind == SB_BH_SWING ||
-            copy.behav_kind == SB_BH_PENDULUM)
+            copy.behav_kind == SB_BH_PENDULUM || copy.behav_kind == SB_BH_SPIN || /* a spin's pivot offset */
+            copy.behav_kind == SB_BH_CANNON || copy.behav_kind == SB_BH_LOOP) /* a cannon's apex, a loop's way */
             copy.behav_a = -copy.behav_a;
+        if (copy.behav_kind == SB_BH_TOPPLE) copy.behav_cw ^= SB_TOPPLE_FLAG_RIGHT; /* it falls the other way */
         uint16_t idx = ed->doc.shape_count++;
         ed->doc.shapes[idx] = copy;
         pl->sel_kind = SB_SEL_SHAPE;
@@ -768,7 +780,7 @@ static void step_private_menu(SbEditor* ed, SbPlayerState* pl, const SbEditorInp
             ed->export_request = (uint8_t)(1u + (uint8_t)(pl - ed->players)); /* changes nothing: no undo step */
         } else if (pl->menu_page == SB_MENU_STAGE) {
             push_undo(ed);
-            if (pl->menu_row == 0) ed->doc.host = (uint8_t)((ed->doc.host + 1u) % 2u);
+            if (pl->menu_row == 0) ed->doc.host = (uint8_t)((ed->doc.host + 1u) % SB_HOST_COUNT);
             else if (pl->menu_row == 1) ed->doc.music = (uint8_t)((ed->doc.music + 1u) % 12u);
             else if (pl->menu_row == 2) ed->doc.light = (uint8_t)((ed->doc.light + 1u) % 8u);
             else if (pl->menu_row == 3) ed->doc.backgrounds[0] = (uint8_t)((ed->doc.backgrounds[0] + 1u) % 5u);
@@ -981,12 +993,16 @@ static void step_one_player(SbEditor* ed, uint8_t port, const SbEditorInput* in)
         if (in->pressed & SB_BTN_Y) {
             s->behav_kind = (uint8_t)((s->behav_kind + 1u) % SB_BH_COUNT);
             s->behav_period = 0;
+            s->behav_cw = 0; /* a spin's direction is not a topple's side */
             s->behav_a = (s->behav_kind == SB_BH_MOVE) ? 30.0f :
                          (s->behav_kind == SB_BH_BOUNCE) ? SB_DEFAULT_BOUNCE_POWER :
                          (s->behav_kind == SB_BH_CONVEYOR) ? SB_DEFAULT_CONVEYOR_SPEED :
-                         (s->behav_kind == SB_BH_SWING) ? SB_DEFAULT_SWING_ANGLE : 0.0f;
+                         (s->behav_kind == SB_BH_SWING) ? SB_DEFAULT_SWING_ANGLE :
+                         (s->behav_kind == SB_BH_LOOP) ? 60.0f : 0.0f;
             s->behav_b = (s->behav_kind == SB_BH_SWING) ? SB_DEFAULT_SWING_LENGTH :
-                         (s->behav_kind == SB_BH_PENDULUM) ? SB_DEFAULT_PEND_LENGTH : 0.0f;
+                         (s->behav_kind == SB_BH_PENDULUM) ? SB_DEFAULT_PEND_LENGTH :
+                         (s->behav_kind == SB_BH_CANNON) ? 100.0f : /* a cannon shoots straight up by default */
+                         (s->behav_kind == SB_BH_LOOP) ? 25.0f : 0.0f;
         }
     } else if (pl->sel_kind == SB_SEL_OBJECT && pl->sel_index >= 0 && pl->sel_index < (int32_t)ed->doc.obj_count) {
         SbEdObject* ob = &ed->doc.objects[pl->sel_index];
@@ -1016,7 +1032,10 @@ static void put_bef32(uint8_t* p, float f) { uint32_t b = 0; memcpy(&b, &f, 4); 
 
 /* Behaviours the native module runs from the SBB2 table (move, spin and swing are animations). */
 static bool sb_native_behaviour(uint8_t k) {
-    return (k >= SB_BH_CRUMBLE && k <= SB_BH_BREAKABLE) || k == SB_BH_PENDULUM;
+    return (k >= SB_BH_CRUMBLE && k <= SB_BH_BREAKABLE) || k == SB_BH_PENDULUM || k == SB_BH_SEESAW || k == SB_BH_BRIDGE ||
+           k == SB_BH_CANNON || k == SB_BH_TOPPLE || k == SB_BH_PORTAL ||
+           k == SB_BH_VINE || k == SB_BH_LOG || k == SB_BH_SAND || k == SB_BH_CRATER || k == SB_BH_BUMPER ||
+           k == SB_BH_ORB;
 }
 
 int sb_editor_build_sbb2(const SbEditor* ed, uint8_t* out, uint32_t cap) {
@@ -1041,7 +1060,7 @@ int sb_editor_build_sbb2(const SbEditor* ed, uint8_t* out, uint32_t cap) {
         const SbEdShape* s = &ed->doc.shapes[i];
         if (!sb_native_behaviour(s->behav_kind)) continue;
         out[off + 0] = s->behav_kind;
-        out[off + 1] = s->behav_cw ? 1u : 0u;
+        out[off + 1] = s->behav_cw; /* topple: falls right; portal: mirror, exit only */
         if (sb_editor_shape_pristine(ed, i)) {
             /* still drawn by the baked stage: its effect works on the baked group and joint, as baked */
             const int16_t* ref = ed->baked_ref[s->baked - 1u];
@@ -1100,7 +1119,7 @@ static int save_json_to(const SbEditor* ed, const char* path) {
     const SbEdDoc* d = &ed->doc;
     fprintf(f, "{\n");
     fprintf(f, "  \"name\": \"%s\",\n", d->name);
-    fprintf(f, "  \"host\": \"%s\",\n", k_hosts[d->host % 2u]);
+    fprintf(f, "  \"host\": \"%s\",\n", k_hosts[d->host % SB_HOST_COUNT]);
     fprintf(f, "  \"music\": \"%s\",\n", k_music[d->music % 12u]);
     fprintf(f, "  \"light\": \"%s\",\n", k_lights[d->light % 8u]);
     fprintf(f, "  \"backgrounds\": [");
@@ -1151,13 +1170,40 @@ static int save_json_to(const SbEditor* ed, const char* path) {
         if (s->baked && ed->baked_count) fprintf(f, ", \"baked\": %u", (unsigned)(s->baked - 1u));
         if (s->behav_kind > 0 && s->behav_kind < SB_BH_COUNT) {
             fprintf(f, ", \"behaviour\": {\"type\": \"%s\"", k_behaviours[s->behav_kind]);
-            if (s->behav_period) fprintf(f, ", \"period\": %u", s->behav_period);
+            if (s->behav_period && s->behav_kind != SB_BH_CANNON) fprintf(f, ", \"period\": %u", s->behav_period);
             if (s->behav_kind == SB_BH_MOVE) fprintf(f, ", \"dx\": %.2f, \"dy\": %.2f", s->behav_a, s->behav_b);
-            else if (s->behav_kind == SB_BH_SPIN) fprintf(f, ", \"clockwise\": %s", s->behav_cw ? "true" : "false");
+            else if (s->behav_kind == SB_BH_SPIN) {
+                fprintf(f, ", \"clockwise\": %s", (s->behav_cw & SB_SPIN_FLAG_CW) ? "true" : "false");
+                if (s->behav_cw & SB_SPIN_FLAG_EASE) fprintf(f, ", \"ease\": true");
+                if (s->behav_a != 0.0f || s->behav_b != 0.0f) /* a shared pivot, in world units (stagedoc) */
+                    fprintf(f, ", \"pivot\": [%.2f, %.2f]", s->x + s->behav_a, s->y + s->behav_b);
+            }
             else if (s->behav_kind == SB_BH_BOUNCE) fprintf(f, ", \"power\": %.2f", s->behav_a);
             else if (s->behav_kind == SB_BH_CONVEYOR) fprintf(f, ", \"speed\": %.2f", s->behav_a);
+            else if (s->behav_kind == SB_BH_CRUMBLE && s->behav_a >= 1.0f)
+                fprintf(f, ", \"wear\": %.0f, \"meteor\": %.2f", s->behav_a, s->behav_b);
             else if (s->behav_kind == SB_BH_SWING || s->behav_kind == SB_BH_PENDULUM)
                 fprintf(f, ", \"angle\": %.2f, \"length\": %.2f", s->behav_a, s->behav_b);
+            else if (s->behav_kind == SB_BH_SEESAW && s->behav_a != 0.0f) fprintf(f, ", \"tilt\": %.2f", s->behav_a);
+            else if (s->behav_kind == SB_BH_BRIDGE && s->behav_a >= 0.5f) fprintf(f, ", \"chain\": %d", (int)(s->behav_a + 0.5f));
+            else if (s->behav_kind == SB_BH_LOOP) fprintf(f, ", \"width\": %.2f, \"height\": %.2f", s->behav_a, s->behav_b);
+            else if (s->behav_kind == SB_BH_SAND && s->behav_a >= 0.5f) fprintf(f, ", \"pit\": %d", (int)(s->behav_a + 0.5f));
+            else if (s->behav_kind == SB_BH_CRATER && (s->behav_cw & SB_CRATER_FLAG_SWITCH)) fprintf(f, ", \"switch\": true");
+            else if (s->behav_kind == SB_BH_BUMPER && (s->behav_cw & SB_BUMPER_FLAG_UP)) fprintf(f, ", \"up\": true");
+            else if (s->behav_kind == SB_BH_TOPPLE) {
+                if (s->behav_a >= 1.0f) fprintf(f, ", \"damage\": %.0f", s->behav_a);
+                if (s->behav_cw & SB_TOPPLE_FLAG_RIGHT) fprintf(f, ", \"falls\": \"right\"");
+            }
+            else if (s->behav_kind == SB_BH_PORTAL) {
+                fprintf(f, ", \"pair\": %d", (int)(s->behav_a + 0.5f));
+                if (s->behav_cw & SB_PORTAL_FLAG_MIRROR) fprintf(f, ", \"mirror\": true");
+                if (s->behav_cw & SB_PORTAL_FLAG_EXIT) fprintf(f, ", \"exit\": true");
+            }
+            else if (s->behav_kind == SB_BH_CANNON) {
+                fprintf(f, ", \"apex\": [%.2f, %.2f]", s->x + s->behav_a, s->y + s->behav_b);
+                if (s->behav_period & 0xFFu) fprintf(f, ", \"hold\": %u", (unsigned)(s->behav_period & 0xFFu));
+                if (s->behav_period >> 8) fprintf(f, ", \"flight\": %u", (unsigned)(s->behav_period >> 8));
+            }
             fprintf(f, "}");
         }
         fprintf(f, "}%s\n", (i + 1u < d->shape_count) ? "," : "");
@@ -1224,6 +1270,23 @@ static bool json_extract_num(const char* obj, const char* key, float* out) {
     float v = 0.0f;
     if (!sb_parse_float(p, &v)) return false;
     *out = v;
+    return true;
+}
+
+/* "key": [x, y] within the object's first {...} level (as a spin's pivot is read). */
+static bool json_extract_vec2(const char* obj, const char* key, float out[2]) {
+    char pat[40];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char* pv = strstr(obj, pat);
+    const char* lb = pv ? strchr(pv, '[') : NULL;
+    const char* end = strchr(obj, '}');
+    if (!lb || (end && lb > end)) return false;
+    float x = 0.0f, y = 0.0f;
+    const char* ep = sb_parse_float(lb + 1, &x);
+    while (ep && (*ep == ' ' || *ep == '\t')) ep++;
+    if (!(ep && *ep == ',' && sb_parse_float(ep + 1, &y))) return false;
+    out[0] = x;
+    out[1] = y;
     return true;
 }
 
@@ -1308,15 +1371,128 @@ static bool parse_shape(const char* item, SbEdShape* s) {
         float fv = 0.0f;
         if (json_extract_num(bh, "period", &fv)) s->behav_period = (uint16_t)sb_clampf(fv, 0.0f, SB_LOAD_PERIOD_MAX);
         if (s->behav_kind == SB_BH_MOVE) { json_extract_num(bh, "dx", &s->behav_a); json_extract_num(bh, "dy", &s->behav_b); }
-        else if (s->behav_kind == SB_BH_SPIN) { if (json_extract_bool(bh, "clockwise", &bval)) s->behav_cw = bval ? 1u : 0u; }
+        else if (s->behav_kind == SB_BH_SPIN) {
+            if (json_extract_bool(bh, "clockwise", &bval)) s->behav_cw = bval ? SB_SPIN_FLAG_CW : 0u;
+            if (json_extract_bool(bh, "ease", &bval) && bval) s->behav_cw |= SB_SPIN_FLAG_EASE;
+            /* pivot: [x, y] in world units, kept as the offset from the shape's centre (stagedoc.normalize) */
+            const char* pv = strstr(bh, "\"pivot\"");
+            const char* lb = pv ? strchr(pv, '[') : NULL;
+            const char* end = strchr(bh, '}');
+            if (lb && (!end || lb < end)) {
+                float px = 0.0f, py = 0.0f;
+                const char* ep = sb_parse_float(lb + 1, &px);
+                while (ep && (*ep == ' ' || *ep == '\t')) ep++;
+                if (ep && *ep == ',' && sb_parse_float(ep + 1, &py)) {
+                    s->behav_a = px - s->x;
+                    s->behav_b = py - s->y;
+                } else {
+                    exact = false;
+                }
+            }
+            if (!(s->behav_a == s->behav_a) || !(s->behav_b == s->behav_b)) { s->behav_a = 0.0f; s->behav_b = 0.0f; }
+            s->behav_a = sb_clampf(s->behav_a, -SB_SPIN_PIVOT_MAX, SB_SPIN_PIVOT_MAX);
+            s->behav_b = sb_clampf(s->behav_b, -SB_SPIN_PIVOT_MAX, SB_SPIN_PIVOT_MAX);
+        }
         else if (s->behav_kind == SB_BH_BOUNCE) json_extract_num(bh, "power", &s->behav_a);
         else if (s->behav_kind == SB_BH_CONVEYOR) json_extract_num(bh, "speed", &s->behav_a);
+        else if (s->behav_kind == SB_BH_CRUMBLE) {
+            /* wear: frames of wear to fall (0: the classic crumble); meteor: wear per point of downward hit
+             * strength (stagedoc.normalize) */
+            json_extract_num(bh, "wear", &s->behav_a);
+            json_extract_num(bh, "meteor", &s->behav_b);
+            if (!(s->behav_a == s->behav_a)) s->behav_a = 0.0f;
+            if (!(s->behav_b == s->behav_b)) s->behav_b = 0.0f;
+            s->behav_a = sb_clampf(s->behav_a, 0.0f, SB_WEAR_MAX_FRAMES);
+            s->behav_a = (float)(int)s->behav_a;
+            s->behav_b = s->behav_a >= 1.0f ? sb_clampf(s->behav_b, 0.0f, SB_WEAR_METEOR_MAX) : 0.0f;
+        }
         else if (s->behav_kind == SB_BH_SWING || s->behav_kind == SB_BH_PENDULUM) {
             /* angle: swing either way / starting angle, degrees; length: centre to pivot (stagedoc.normalize) */
             json_extract_num(bh, "angle", &s->behav_a);
             json_extract_num(bh, "length", &s->behav_b);
             s->behav_a = sb_clampf(s->behav_a, -180.0f, 180.0f);
             s->behav_b = sb_clampf(s->behav_b, 0.0f, SB_PEND_MAX_LENGTH);
+        }
+        else if (s->behav_kind == SB_BH_SEESAW) {
+            /* tilt: the stops, degrees either way (0: the default 25; stagedoc.normalize) */
+            json_extract_num(bh, "tilt", &s->behav_a);
+            if (!(s->behav_a == s->behav_a)) s->behav_a = 0.0f;
+            s->behav_a = sb_clampf(s->behav_a, 0.0f, SB_SEESAW_MAX_TILT);
+        }
+        else if (s->behav_kind == SB_BH_LOOP) {
+            /* width: along the top edge (+ left first); height: down; period: frames a loop (stagedoc.normalize) */
+            json_extract_num(bh, "width", &s->behav_a);
+            json_extract_num(bh, "height", &s->behav_b);
+            if (!(s->behav_a == s->behav_a)) s->behav_a = 0.0f;
+            if (!(s->behav_b == s->behav_b)) s->behav_b = 0.0f;
+            s->behav_a = sb_clampf(s->behav_a, -SB_LOOP_MAX_SIZE, SB_LOOP_MAX_SIZE);
+            s->behav_b = sb_clampf(s->behav_b, -SB_LOOP_MAX_SIZE, SB_LOOP_MAX_SIZE);
+        }
+        else if (s->behav_kind == SB_BH_CANNON) {
+            /* apex: where the shot tops out, world units (kept as the offset from the centre); hold, flight: frames
+             * (1..120; 0 the defaults), kept in period as hold | flight << 8 (stagedoc.normalize) */
+            float ap[2] = { 0.0f, 0.0f }, hold = 0.0f, flight = 0.0f;
+            s->behav_a = 0.0f;
+            s->behav_b = 100.0f;
+            if (json_extract_vec2(bh, "apex", ap) && ap[0] == ap[0] && ap[1] == ap[1]) {
+                s->behav_a = sb_clampf(ap[0] - s->x, -SB_LOAD_BEHAV_MAX, SB_LOAD_BEHAV_MAX);
+                s->behav_b = sb_clampf(ap[1] - s->y, -SB_LOAD_BEHAV_MAX, SB_LOAD_BEHAV_MAX);
+            }
+            json_extract_num(bh, "hold", &hold);
+            json_extract_num(bh, "flight", &flight);
+            if (!(hold == hold)) hold = 0.0f;
+            if (!(flight == flight)) flight = 0.0f;
+            s->behav_period = (uint16_t)((uint32_t)sb_clampf(hold, 0.0f, (float)SB_CANNON_MAX_FRAMES) |
+                                         ((uint32_t)sb_clampf(flight, 0.0f, (float)SB_CANNON_MAX_FRAMES) << 8));
+        }
+        else if (s->behav_kind == SB_BH_TOPPLE) {
+            /* damage: to topple it (1..999 whole; 0 the default 30); falls: "left" or "right"; period: frames it lies
+             * down (stagedoc.normalize) */
+            json_extract_num(bh, "damage", &s->behav_a);
+            if (!(s->behav_a == s->behav_a)) s->behav_a = 0.0f;
+            s->behav_a = (float)(int)sb_clampf(s->behav_a, 0.0f, SB_TOPPLE_MAX_DAMAGE);
+            s->behav_b = 0.0f;
+            s->behav_cw = (json_extract_str(bh, "falls", tmp, sizeof(tmp)) && strcmp(tmp, "right") == 0)
+                              ? SB_TOPPLE_FLAG_RIGHT : 0u;
+        }
+        else if (s->behav_kind == SB_BH_SAND) {
+            /* pit: which pit (0 or 1) the segment belongs to (stagedoc.normalize) */
+            json_extract_num(bh, "pit", &s->behav_a);
+            if (!(s->behav_a == s->behav_a)) s->behav_a = 0.0f;
+            s->behav_a = (float)(int)(sb_clampf(s->behav_a, 0.0f, (float)(SB_MAX_SANDS - 1u)) + 0.5f);
+            s->behav_b = 0.0f;
+            s->behav_cw = 0u;
+        }
+        else if (s->behav_kind == SB_BH_BUMPER) {
+            /* up: launches straight up (a plunger pad), not away from it (stagedoc.normalize) */
+            s->behav_a = s->behav_b = 0.0f;
+            s->behav_cw = (json_extract_bool(bh, "up", &bval) && bval) ? SB_BUMPER_FLAG_UP : 0u;
+        }
+        else if (s->behav_kind == SB_BH_CRATER) {
+            /* switch: this shape is the field's switch, not a segment (stagedoc.normalize) */
+            s->behav_a = s->behav_b = 0.0f;
+            s->behav_cw = (json_extract_bool(bh, "switch", &bval) && bval) ? SB_CRATER_FLAG_SWITCH : 0u;
+        }
+        else if (s->behav_kind == SB_BH_VINE || s->behav_kind == SB_BH_LOG || s->behav_kind == SB_BH_ORB) {
+            s->behav_a = s->behav_b = 0.0f; /* nothing to set: it hangs from its top edge, as long as it is tall */
+            s->behav_cw = 0u;
+        }
+        else if (s->behav_kind == SB_BH_PORTAL) {
+            /* pair: which pair (0..7); mirror: comes out mirrored along its mouth; exit: sends nobody
+             * (stagedoc.normalize) */
+            json_extract_num(bh, "pair", &s->behav_a);
+            if (!(s->behav_a == s->behav_a)) s->behav_a = 0.0f;
+            s->behav_a = (float)(int)(sb_clampf(s->behav_a, 0.0f, (float)(SB_PORTAL_MAX_PAIRS - 1u)) + 0.5f);
+            s->behav_b = 0.0f;
+            s->behav_cw = 0u;
+            if (json_extract_bool(bh, "mirror", &bval) && bval) s->behav_cw |= SB_PORTAL_FLAG_MIRROR;
+            if (json_extract_bool(bh, "exit", &bval) && bval) s->behav_cw |= SB_PORTAL_FLAG_EXIT;
+        }
+        else if (s->behav_kind == SB_BH_BRIDGE) {
+            /* chain: which bridge (0 or 1) the plank belongs to (stagedoc.normalize) */
+            json_extract_num(bh, "chain", &s->behav_a);
+            if (!(s->behav_a == s->behav_a)) s->behav_a = 0.0f;
+            s->behav_a = (float)(int)(sb_clampf(s->behav_a, 0.0f, (float)(SB_MAX_BRIDGES - 1u)) + 0.5f);
         }
         s->behav_a = sb_clampf(s->behav_a, -SB_LOAD_BEHAV_MAX, SB_LOAD_BEHAV_MAX);
         s->behav_b = sb_clampf(s->behav_b, -SB_LOAD_BEHAV_MAX, SB_LOAD_BEHAV_MAX);
@@ -1370,7 +1546,7 @@ int sb_editor_load_json(SbEditor* ed, const char* path) {
     sb_editor_init(ed, name);
     char tmp[32];
     int idx;
-    if (json_extract_str(buf, "host", tmp, sizeof(tmp)) && (idx = find_name_idx(tmp, k_hosts, 2)) >= 0) ed->doc.host = (uint8_t)idx;
+    if (json_extract_str(buf, "host", tmp, sizeof(tmp)) && (idx = find_name_idx(tmp, k_hosts, SB_HOST_COUNT)) >= 0) ed->doc.host = (uint8_t)idx;
     if (json_extract_str(buf, "music", tmp, sizeof(tmp)) && (idx = find_name_idx(tmp, k_music, 12)) >= 0) ed->doc.music = (uint8_t)idx;
     if (json_extract_str(buf, "light", tmp, sizeof(tmp)) && (idx = find_name_idx(tmp, k_lights, 8)) >= 0) ed->doc.light = (uint8_t)idx;
     bool tc = true;
@@ -1678,7 +1854,7 @@ int sb_editor_export_sbstage(const SbEditor* ed, const char* dir, char* out_path
     int mn = snprintf(meta, sizeof(meta),
                       "{\n  \"format\": \"sbstage\",\n  \"format_version\": %d,\n  \"name\": \"%s\",\n"
                       "  \"host\": \"%s\",\n  \"needs_native\": %s,\n  \"made_with\": \"in-game editor\"\n}\n",
-                      SB_SBSTAGE_FORMAT_VERSION, name, ed->doc.host % 2u ? "finaldestination" : "battlefield",
+                      SB_SBSTAGE_FORMAT_VERSION, name, k_hosts[ed->doc.host % SB_HOST_COUNT],
                       sb_needs_native(&ed->doc) ? "true" : "false");
     if (mn <= 0 || mn >= (int)sizeof(meta)) return -1;
 
@@ -1917,7 +2093,12 @@ bool sb_editor_shape_pristine(const SbEditor* ed, uint16_t i) {
     const SbEdShape* s = &ed->doc.shapes[i];
     if (!s->baked || s->baked > ed->baked_count || !ed->baked_ok[s->baked - 1u]) return false;
     /* a pendulum moves by what happens in the match: the live pool always draws it, never the baked copy */
-    if (s->behav_kind == SB_BH_PENDULUM) return false;
+    if (s->behav_kind == SB_BH_PENDULUM || s->behav_kind == SB_BH_SEESAW || s->behav_kind == SB_BH_BRIDGE ||
+        s->behav_kind == SB_BH_LOOP || s->behav_kind == SB_BH_TOPPLE || s->behav_kind == SB_BH_PORTAL ||
+        s->behav_kind == SB_BH_VINE || s->behav_kind == SB_BH_LOG || s->behav_kind == SB_BH_SAND ||
+        s->behav_kind == SB_BH_CRATER || s->behav_kind == SB_BH_BUMPER || s->behav_kind == SB_BH_ORB) return false; /* a loop is never baked as it moves */
+    /* nor a worn crumble: it darkens and falls without collision, which only the pool can draw */
+    if (s->behav_kind == SB_BH_CRUMBLE && s->behav_a >= 1.0f) return false;
     /* the first shape carrying this tag is the baked one; a copy (pasted, mirrored) is a new shape */
     for (uint16_t j = 0; j < i; j++) if (ed->doc.shapes[j].baked == s->baked) return false;
     return same_shape(s, &ed->baked[s->baked - 1u]);
@@ -2098,8 +2279,25 @@ static const char* const k_texture_names[] = {
     "Sand", "Checker", "White", "Water", "Tile", "Grate", "Cloud", "Space"
 };
 static const char* const k_effect_names[] = { "None", "Move", "Spin", "Crumble", "Bounce", "Conveyor", "Breakable",
-                                              "Swing", "Pendulum" };
-static const char* const k_host_names[] = { "Battlefield", "Final Dest" };
+                                              "Swing", "Pendulum", "Seesaw", "Bridge", "Cannon", "Loop", "Topple", "Portal", "Vine", "Log", "Sand",
+                                              "Crater", "Bumper", "Orb" };
+static const char* const k_host_names[SB_HOST_COUNT] = {
+    "Battlefield", "Final Dest", "Dream Land", "Yoshi's Story", "Fountain"
+};
+
+const char* sb_editor_host_key(unsigned h) { return k_hosts[h % SB_HOST_COUNT]; }
+const char* sb_editor_host_label(unsigned h) { return k_host_names[h % SB_HOST_COUNT]; }
+
+static const int k_host_stages[SB_HOST_COUNT] = { 31, 32, 28, 8, 2 };
+
+int sb_editor_host_stage(unsigned h) { return k_host_stages[h % SB_HOST_COUNT]; }
+
+int sb_editor_host_of_stage(int stage) {
+    for (int h = 0; h < SB_HOST_COUNT; h++) {
+        if (k_host_stages[h] == stage) return h;
+    }
+    return -1;
+}
 static const char* const k_music_names[] = {
     "Mute City", "Battlefield", "Final Dest", "Fountain", "Yoshi's Story", "Corneria",
     "Big Blue", "Brinstar", "Peach's Castle", "Great Bay", "Temple", "Rainbow Cruise"
@@ -2202,7 +2400,7 @@ bool sb_editor_hud_layout(const SbEditor* ed, uint8_t local_port, SbHud* h) {
         else if (strlen(ed->doc.name) <= 16u) snprintf(shown_name, sizeof(shown_name), "%s", ed->doc.name);
         else snprintf(shown_name, sizeof(shown_name), "%.16s..", ed->doc.name);
         const char* vals[SB_STAGE_ROWS] = {
-            k_host_names[ed->doc.host % 2u], k_music_names[ed->doc.music % 12u],
+            k_host_names[ed->doc.host % SB_HOST_COUNT], k_music_names[ed->doc.music % 12u],
             k_light_names[ed->doc.light % 8u], k_bg_names[ed->doc.backgrounds[0] % 5u],
             ed->doc.title_card ? "On" : "Off", shown_name,
             sb_editor_export_named(ed) ? "named file" : "dated file"

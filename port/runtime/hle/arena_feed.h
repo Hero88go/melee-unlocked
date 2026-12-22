@@ -15,6 +15,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "native_replay_stream.h"
+#include "sb_replay_stage.h"
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -29,7 +30,8 @@ constexpr uint8_t kVersion = 2;   // 2: Slippi 3.7.0's 92-byte post-frame event
 constexpr uint16_t kFrameStartSize = 12, kPreFrameSize = 66, kPostFrameSize = 92, kGameEndSize = 6;
 constexpr int32_t kFirstFrame = -123;
 
-enum Kind : uint8_t { kStart = 1, kFrame = 2, kEnd = 3 };
+enum Kind : uint8_t { kStart = 1, kFrame = 2, kEnd = 3,
+                      kStage = 4 };   // one part of the custom stage (sb_replay_stage.h); an older watcher refuses only this message
 
 // A game's tag: a hash of its Game Start payload's settings and seed (the first 0x1A0 bytes), which
 // both fighters' recordings share (the player names after them are each side's own), and any Squad
@@ -122,6 +124,8 @@ class Receiver {
   uint32_t tag_ = 0;
   NativeReplayStream stream_;
   bool started_ = false, ended_ = false;
+  bool named_stage_ = false;            // the Game Start names a custom stage
+  sb_replay_stage::Assembler stage_;    // its parts written so far
   int32_t next_ = kFirstFrame;
   std::map<uint16_t, uint8_t> character_;   // slot << 8 | follower -> the post-frame's character
   std::string error_;

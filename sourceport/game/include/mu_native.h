@@ -586,6 +586,12 @@ const void* sb_dvd_override(const char* path, unsigned int* size);
 void sb_play_begin(const char* path);
 void sb_play_end(void);
 int sb_play_active(void);
+/* Custom stages in replays (mexstages/stagebuilder_fork/sb_replay.c): recording stamps the stage being played into
+ * the Game Info block's callback slots (0x40..0x5B); playback plays a stamped replay on that stage when the player
+ * has it. */
+void sb_replay_stamp(unsigned char* info, int stage);
+void sb_replay_stamped(const unsigned char* info);
+void sb_replay_load(const unsigned char* info);
 void sb_sss_enter(void* camera_gobj); /* stage select's camera, made just before: the list's text draws with it */
 void sb_sss_cursor(float x, float y);
 float sb_sss_left(void);                  /* the cursor's left limit while the tile is offered */

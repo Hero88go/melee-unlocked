@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "arena_feed.h"
 #include "slippilib/SlippiGame.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -35,11 +36,22 @@ struct Fighter {
     sender.set_out([this](const uint8_t* d, uint32_t n) { sent.emplace_back(d, d + n); });
     recording.set_event_sink([this](const uint8_t* d, uint32_t n) { sender.event(d, n); });
   }
-  void start() {
+  void start(bool custom_stage = false) {
     std::vector<uint8_t> start(0x2F8);
     start[0] = 3; start[1] = 18;
+    if (custom_stage) { start[0x44] = 'S'; start[0x45] = 'B'; start[0x46] = 1; start[0x47] = 31; }
     const std::vector<uint8_t> codes(1500, 0xAB);   // a code list long enough to need three parts
     CHECK(recording.begin_slippi(start, codes, 1700000000));
+  }
+  // The custom stage, as the game sends it after Game Start (sb_online.c, sb_online_record_stage).
+  void stage(const std::vector<uint8_t>& json) {
+    for (size_t at = 0; at < json.size(); at += sb_replay_stage::kPart) {
+      std::vector<uint8_t> e(sb_replay_stage::kEventSize);
+      e[0] = 'S'; e[1] = 'B'; e[2] = sb_replay_stage::kVersion;
+      put32(&e[4], uint32_t(json.size())); put32(&e[8], uint32_t(at));
+      std::memcpy(&e[sb_replay_stage::kHeader], &json[at], std::min(json.size() - at, sb_replay_stage::kPart));
+      CHECK(recording.append(sb_replay_stage::kEvent, e.data(), uint32_t(e.size())));
+    }
   }
   // One frame with two fighters (slots 0 and 1); `stick` is what the inputs were on this pass.
   void frame(int32_t f, float stick, int32_t final_frame, int fighters = 2) {
@@ -78,7 +90,7 @@ void remove_file(const std::string& path) {
   std::filesystem::remove(std::filesystem::u8path(path), ec);
 }
 
-size_t count_events(const std::string& path, uint8_t command) {
+size_t count_events(const std::string& path, uint8_t command, sb_replay_stage::Assembler* stage = nullptr) {
   // Walks the live file's events with the sizes its own table declares.
   FILE* f = std::fopen(path.c_str(), "rb");
   CHECK(f);
@@ -95,9 +107,16 @@ size_t count_events(const std::string& path, uint8_t command) {
     const uint8_t c = d[pos];
     CHECK(sizes[c] >= 0);
     if (c == command) ++found;
+    if (stage && c == sb_replay_stage::kEvent) CHECK(stage->add(&d[pos + 1], size_t(sizes[c])));
     pos += 1u + size_t(sizes[c]);
   }
   return found;
+}
+
+std::vector<uint8_t> stage_in(const std::string& path) {
+  sb_replay_stage::Assembler stage;
+  count_events(path, sb_replay_stage::kEvent, &stage);
+  return stage.json();
 }
 
 }  // namespace
@@ -269,6 +288,34 @@ int main() {
     CHECK(got[0] == 0 && got[1] == 0 && got[2] == 1 && got[3] == 1);
     feed::port_teams(start.data(), 0x20, got);
     CHECK(got[0] == 0 && got[3] == 0);
+  }
+
+  // A match on a custom stage (sb_replay_stage.h): the stage.json reaches the watcher's file whole and once, with
+  // both fighters sending, and Slippi's parser still reads the match around it.
+  {
+    std::vector<uint8_t> json(8157);
+    for (size_t i = 0; i < json.size(); ++i) json[i] = uint8_t(i * 7 + 1);
+    const std::string path = temp_file("arena_feed_test_stage.slp");
+    Fighter a(9), b(9), plain(9);
+    for (Fighter* f : {&a, &b}) { f->start(true); f->stage(json); }
+    Receiver r;
+    CHECK(r.open(path, codes, 9));
+    for (int32_t f = -123; f <= -120; ++f) { a.frame(f, 0.5f, f); b.frame(f, 0.5f, f); }
+    a.game_end();
+    for (size_t i = 0; i < std::max(a.sent.size(), b.sent.size()); ++i) {
+      if (i < a.sent.size()) CHECK(r.message(0, a.sent[i].data(), uint32_t(a.sent[i].size())));
+      if (i < b.sent.size()) CHECK(r.message(1, b.sent[i].data(), uint32_t(b.sent[i].size())));
+    }
+    CHECK(r.ended() && r.stats().frames == 4 && r.stats().gaps == 0);
+    CHECK(count_events(path, sb_replay_stage::kEvent) == 8);
+    CHECK(stage_in(path) == json);
+    auto game = Slippi::SlippiGame::FromFile(path);
+    CHECK(game && game->AreSettingsLoaded() && game->DoesFrameExist(-120) && game->IsProcessingComplete());
+    game.reset();
+    remove_file(path);
+    // A recording that names no stage does not declare the event, and refuses one.
+    plain.start();
+    CHECK(!plain.recording.append(sb_replay_stage::kEvent, a.sent[1].data() + 5, uint32_t(sb_replay_stage::kEventSize)));
   }
 
   // The upload a fighter pays: bytes per second of match for two fighters at 60 frames a second.

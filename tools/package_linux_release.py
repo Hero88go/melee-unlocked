@@ -121,8 +121,8 @@ Stage Builder
   VS Mode > Stage Builder starts a match on a stage you build in game (press Y for the stage menu;
   Export writes Mods/StageBuilder/exports/<name>.sbstage). Shared stages go in
   Mods/StageBuilder/imports. On VS stage select, the Custom stage tile plays any of them. Online,
-  both players need the same .sbstage; with Opponent stages on (the launcher's button under
-  Try the Beta lobby) the game downloads the opponent's stage. The StageBuilder folder holds the
+  both players need the same .sbstage; unless Enable Custom Stages (the launcher's button
+  under Try the Beta lobby) is on Disable, the game downloads the opponent's stage. The StageBuilder folder holds the
   editor's base stage overlays (data only, PolyForm Noncommercial, StageBuilder/LICENSE.md); the
   game joins them onto the stages from your own disc. Keep it beside the game.
 
@@ -356,7 +356,7 @@ def main():
         raise SystemExit(f'the launcher was built before VERSION became {version}')
     # The Stage Builder is part of every full build: the editor in both game libraries (sourceport/patches/
     # stagebuilder-native.patch hooks it into Battlefield and Final Destination, so the sources must have been
-    # prepared by tools/prepare_native_sources.py), the stage transfer in the host, the Opponent stages switch in the
+    # prepared by tools/prepare_native_sources.py), the stage transfer in the host, Enable Custom Stages in the
     # launcher, and the kit beside the game.
     for library in (args.game_build_dir / 'melee_game.dbg', args.compat_game_build_dir / 'melee_game.dbg'):
         symbols = subprocess.run(['nm', str(library)], capture_output=True, text=True).stdout
@@ -374,7 +374,8 @@ def main():
         if marker not in binary.read_bytes():
             raise SystemExit(f'{binary} has no Stage Builder support ({marker.decode()!r} missing)')
     kit = args.stagebuilder_kit
-    for need in ('base_battlefield.overlay.dat', 'base_finaldestination.overlay.dat', 'VERSION', 'LICENSE.md'):
+    hosts = ('battlefield', 'finaldestination', 'dreamland', 'yoshistory', 'fountain')
+    for need in tuple(f'base_{h}.overlay.dat' for h in hosts) + ('VERSION', 'LICENSE.md'):
         if not (kit / need).is_file():
             raise SystemExit(f'missing {kit / need} (run tools/build_stagebuilder_kit.py first)')
     module = (ROOT / 'sourceport/game/mexstages/stagebuilder/UPSTREAM').read_text().strip()

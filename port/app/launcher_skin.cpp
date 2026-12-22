@@ -7,6 +7,7 @@
 #define NOMINMAX
 #endif
 #include "launcher_skin.h"
+#include "launcher_custom_stages.h"
 #include "launcher_emoji.h"
 #include "../runtime/hle/room_attributes.h"
 #include "../runtime/hle/room_theme.h"
@@ -166,8 +167,8 @@ enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL
            A_CR_KEEP, A_CR_STEP, A_CR_CANCEL, A_CR_GO, A_INV_ACCEPT, A_INV_DECLINE, A_CHAT_NEWEST, A_BETA, A_SB_DOWNLOADS, A_MENTION, A_REACT_LINE, A_REACT_ADD, A_REACT_CHIP, A_CHAT_DELETE, A_REACT_QUICK, A_MSG_TRANSLATE, A_MSG_REPLY, A_MSG_MORE, A_MSG_CANCEL };   // A_CR_*: the Create room dialog (launcher_skin_beta.inl)   // the last four: the lobby beta (launcher_skin_beta.inl)
 // The lobby beta (set_beta, launcher_beta.h): the RS7 Play page and the PF2 rail. Off: this look exactly as before.
 bool g_beta = false;
-bool g_sb_downloads = false;               // Stage Builder: "Opponent stages" (launcher.cpp toggle_sb_downloads)
-std::function<void()> g_sb_downloads_toggle;
+int g_custom_stages = launcher::custom_stages::kMatches;   // "Enable Custom Stages" (launcher.cpp pick_custom_stages)
+std::function<void()> g_custom_stages_pick;
 std::function<void()> g_beta_toggle;   // set_beta_switch: the sidebar's beta button (launcher.cpp toggle_lobby_beta)
 bool g_gpu_accel = false;
 bool g_chat_times = true;                              // the beta chat's Times switch
@@ -460,8 +461,8 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
   mt(dc, L"Melee Unlocked", 22, 17, 25, RGB(242, 242, 242));
   const double height = H * 96.0 / dpi();
   const double start = height < 530 ? 43 : 52.5;
-  // The Beta switch and Stage Builder's "Opponent stages" switch sit under the pages, 42 each.
-  const double beta_h = (g_beta_toggle ? 42 : 0) + (g_sb_downloads_toggle ? 42 : 0);
+  // The Beta switch and "Enable Custom Stages" sit under the pages, 42 each and 14 for its name.
+  const double beta_h = (g_beta_toggle ? 42 : 0) + (g_custom_stages_pick ? 56 : 0);
   // Reserve the account and footer first. The four secondary rows use 90% spacing.
   const double step = std::min(40., (height - 94 - start - beta_h - 10) / 9.6);
   const int icons[6] = {I_PLAY, I_EYE, I_RULES, I_FILM, I_MODS, I_BUILD};
@@ -476,7 +477,7 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
     mt(dc, names[i], 56, y + step/2 - 8.2, 21, sel ? RGB(255, 255, 255) : RGB(201, 201, 201), 120 + o);
     if (i == 1 && d.known && !d.live.empty()) tx(dc, std::to_wstring(d.live.size()), 150 + o, y + step/2 - 8, g_f12, P.dim, 41, DT_RIGHT);
   }
-  // Owner 12-13: the pages, then Leaderboard and Friends, then the lobby Beta and Opponent stages switches under them.
+  // Owner 12-13: the pages, then Leaderboard and Friends, then the lobby Beta and Enable Custom Stages under them.
   const double after_pages = start + step * 6;
   const double tools_y = after_pages;   // owner 12-15: one list with the pages, no gap that set them apart
   const double row = step;   // owner 12-14: Leaderboard and Friends the same size and look as the pages above them
@@ -520,9 +521,12 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
   }
   const double switches_y = tools_y + row * 2 + 10;   // under Leaderboard and Friends
   if (g_beta_toggle) frame_button(dc, 12, switches_y, 191 + o, 34, g_beta ? L"Leave the lobby Beta" : L"Try the lobby Beta", 16, A_BETA);
-  if (g_sb_downloads_toggle)   // Stage Builder's "Opponent stages" switch, under the Beta's
-    frame_button(dc, 12, switches_y + (g_beta_toggle ? 42 : 0), 191 + o, 34,
-                 g_sb_downloads ? L"Opponent stages: On" : L"Opponent stages: Off", 16, A_SB_DOWNLOADS);
+  const auto words = [](const std::string& s) { return std::wstring(s.begin(), s.end()); };   // plain ASCII
+  if (g_custom_stages_pick) {   // "Enable Custom Stages", under the Beta's: its name, then a button with the choice
+    const double y = switches_y + (g_beta_toggle ? 42 : 0);
+    tx(dc, words(launcher::custom_stages::kTitle), 12, y - 3, g_f12, P.dim, 191 + o, DT_CENTER);
+    frame_button(dc, 12, y + 14, 191 + o, 34, words(launcher::custom_stages::value(g_custom_stages)), 16, A_SB_DOWNLOADS);
+  }
   // you, then the tools row
   const double my = (H * 96.0 / dpi()) - 88.5;   // 622.5 in a 711 px window
   // Bailey between the pages and your card, whole, centred in that space (as on the Classic rail)
@@ -1436,7 +1440,7 @@ void act(int a, int arg) {
     case A_ME: launcher::yglobby::open_yougame_page(); return;
     case A_RAIL_ART: if (g_cb.rail_picture) g_cb.rail_picture(); return;
     case A_BETA: if (g_beta_toggle) g_beta_toggle(); return;
-    case A_SB_DOWNLOADS: if (g_sb_downloads_toggle) g_sb_downloads_toggle(); return;
+    case A_SB_DOWNLOADS: if (g_custom_stages_pick) g_custom_stages_pick(); return;
     case A_STATUS:
       if (g_cb.status_click) g_cb.status_click(arg);
       InvalidateRect(g_window, nullptr, FALSE);
@@ -1931,12 +1935,12 @@ bool dismiss_create() {
   SetFocus(g_window);
   return true;
 }
-void set_sb_downloads_switch(bool on, std::function<void()> toggle) {
-  g_sb_downloads = on;
-  g_sb_downloads_toggle = std::move(toggle);
+void set_custom_stages_button(int choice, std::function<void()> pick) {
+  g_custom_stages = choice;
+  g_custom_stages_pick = std::move(pick);
   repaint();
 }
-void set_sb_downloads(bool on) { g_sb_downloads = on; repaint(); }
+void set_custom_stages(int choice) { g_custom_stages = choice; repaint(); }
 bool is_compact() { return g_compact; }
 namespace {
 // Draws for another window in its pixels: the skin's units at that window's own DPI while it lasts.

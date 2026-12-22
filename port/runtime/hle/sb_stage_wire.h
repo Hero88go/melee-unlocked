@@ -46,9 +46,10 @@ constexpr uint8_t kOpFetch = 3;       // key[8]; reply: 0 asked, 3 no peer takes
 constexpr uint8_t kOpStatus = 4;      // reply: state (0 waiting, 1 here, 2 refused, 3 nobody), total u32
 constexpr uint8_t kOpRead = 5;        // offset u32; reply: up to kChunk bytes
 constexpr size_t kChunk = 1024;
-// kOpFetch's reply when the player has "Opponent stages" off in the launcher (MELEE_SB_DOWNLOADS): nothing is asked.
+// kOpFetch's reply when the player has "Enable Custom Stages" on Disable in the launcher (MELEE_SB_DOWNLOADS): nothing is asked.
 constexpr uint8_t kFetchOff = 4;
-// "Opponent stages": on only when MELEE_SB_DOWNLOADS is exactly "1" (both launchers set it so; --sb-downloads too).
+// "Enable Custom Stages": MELEE_SB_DOWNLOADS (online matches; or --sb-downloads) and MELEE_SB_REPLAYS (the stage a replay
+// carries; or --sb-replays) are on only when exactly "1", as both launchers set them.
 // Missing, empty or anything else is off, so a stage is never downloaded by mistake.
 inline bool downloads_on(const char* env) { return env && env[0] == '1' && env[1] == 0; }
 // The agreement with several peers (kPropose..kPlain above):

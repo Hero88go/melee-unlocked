@@ -606,3 +606,14 @@ lobby.alone = Suche nach Spielern. Andere erscheinen, wenn sie ebenfalls auf Onl
 @Add your Lunar Melee upload key to upload replays. = Füge deinen Lunar-Melee-Upload-Schlüssel hinzu, um Replays hochzuladen.
 @Lunar Melee did not take your upload key. Add a new one to upload replays. = Lunar Melee hat deinen Upload-Schlüssel nicht angenommen. Füge einen neuen hinzu, um Replays hochzuladen.
 @Lunar Melee stopped taking uploads: {reason} = Lunar Melee nimmt keine Uploads mehr an: {reason}
+# "Enable Custom Stages" (Play page, sidebar)
+@Enable Custom Stages = Eigene Stages aktivieren
+@Direct Matches = Direct-Matches
+@Matches + Replays = Matches + Replays
+@Disable = Deaktivieren
+@Matches = Matches
+@Disabled = Deaktiviert
+@Custom stages: applies from the next game start. = Eigene Stages: gilt ab dem nächsten Spielstart.
+@Custom stages from other players are off. = Eigene Stages anderer Spieler sind aus.
+@Custom stages load in online matches, and from replays and broadcasts you watch. = Eigene Stages werden in Online-Matches und aus Replays und Übertragungen geladen, die du ansiehst.
+@Custom stages load in online matches, not from replays or broadcasts. = Eigene Stages werden in Online-Matches geladen, nicht aus Replays oder Übertragungen.

@@ -607,3 +607,14 @@ lobby.alone = Buscando jugadores. Los demás aparecen cuando también pulsan Con
 @Add your Lunar Melee upload key to upload replays. = Añade tu clave de subida de Lunar Melee para subir repeticiones.
 @Lunar Melee did not take your upload key. Add a new one to upload replays. = Lunar Melee no aceptó tu clave de subida. Añade una nueva para subir repeticiones.
 @Lunar Melee stopped taking uploads: {reason} = Lunar Melee dejó de aceptar subidas: {reason}
+# "Enable Custom Stages" (Play page, sidebar)
+@Enable Custom Stages = Activar escenarios personalizados
+@Direct Matches = Partidas Direct
+@Matches + Replays = Partidas + repeticiones
+@Disable = Desactivar
+@Matches = Partidas
+@Disabled = Desactivado
+@Custom stages: applies from the next game start. = Escenarios personalizados: se aplica al volver a iniciar el juego.
+@Custom stages from other players are off. = Los escenarios personalizados de otros jugadores están desactivados.
+@Custom stages load in online matches, and from replays and broadcasts you watch. = Los escenarios personalizados se cargan en las partidas en línea y desde las repeticiones y transmisiones que veas.
+@Custom stages load in online matches, not from replays or broadcasts. = Los escenarios personalizados se cargan en las partidas en línea, no desde repeticiones ni transmisiones.

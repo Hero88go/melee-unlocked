@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_replay_stream.h"
+#include "sb_replay_stage.h"   // the custom stage a recording carries
 #include <algorithm>
 #include <cstring>
 #include <ctime>
@@ -80,6 +81,8 @@ bool NativeReplayStream::begin_slippi(const std::vector<uint8_t>& start,
   table_ = {{0x36, uint16_t(start.size())}, {0x37, 66}, {0x38, 92}, {0x39, 6}, {0x3A, 12},
             {0x3B, 44}, {0x3C, 8}, {0x3D, uint16_t(codes.size())}, {0x10, 516}, {0x3F, 9},
             {0x40, 5}, {0x41, 8}};
+  if (sb_replay_stage::named(start.data(), start.size()))
+    table_.push_back({sb_replay_stage::kEvent, uint16_t(sb_replay_stage::kEventSize)});
   for (const auto& entry : table_) sizes_[entry.first] = entry.second;
   active_ = true;
   if (sink_) {   // the command table event, as encode() writes it

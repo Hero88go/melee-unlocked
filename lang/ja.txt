@@ -606,3 +606,14 @@ lobby.alone = プレイヤーを検索中です。相手もオンラインにす
 @Add your Lunar Melee upload key to upload replays. = リプレイをアップロードするには、Lunar Melee アップロードキーを追加してください。
 @Lunar Melee did not take your upload key. Add a new one to upload replays. = Lunar Meleeがアップロードキーを受け付けませんでした。新しいキーを追加してください。
 @Lunar Melee stopped taking uploads: {reason} = Lunar Melee がアップロードを受け付けなくなりました: {reason}
+# "Enable Custom Stages" (Play page, sidebar)
+@Enable Custom Stages = カスタムステージを有効化
+@Direct Matches = Direct対戦
+@Matches + Replays = 対戦 + リプレイ
+@Disable = 無効にする
+@Matches = 対戦
+@Disabled = 無効
+@Custom stages: applies from the next game start. = カスタムステージ：次回のゲーム起動から適用されます。
+@Custom stages from other players are off. = 他のプレイヤーのカスタムステージは無効です。
+@Custom stages load in online matches, and from replays and broadcasts you watch. = カスタムステージをオンライン対戦と、視聴するリプレイや配信から読み込みます。
+@Custom stages load in online matches, not from replays or broadcasts. = カスタムステージをオンライン対戦で読み込みます。リプレイや配信からは読み込みません。

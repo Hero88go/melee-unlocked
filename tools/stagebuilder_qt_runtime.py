@@ -4,7 +4,7 @@
   tools/stagebuilder_qt_runtime.py <folder with MeleeUnlocked and melee_source*>
 
 The zips replace the player's MeleeUnlocked with the Qt launcher (port/linux/launcher/qt) that carries the
-"Opponent stages" button. An install whose own launcher is the older ImGui one has no Qt in lib/, so the Qt launcher
+"Enable Custom Stages" button. An install whose own launcher is the older ImGui one has no Qt in lib/, so the Qt launcher
 would not start there. This bundles what tools/package_linux_release.py bundles (the same helpers): every
 non-system library the launcher, its Qt plugins and the zip's melee_source need, the plugins in lib/qt/plugins,
 qt.conf and Qt's LGPL text, then checks they all resolve inside lib/. Every one is bundled, not only the ones the

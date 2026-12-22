@@ -144,6 +144,7 @@
 #include "slippi_arena.h"
 #include "slippi_net.h"
 #include "sb_stage_wire.h"   // Stage Builder stage transfer: its command must reach slippi::online::handle
+#include "sb_replay_stage.h"   // the custom stage a replay carries
 #include "native_recording_codes.h"
 #include "slippilib/SlippiGame.h"
 #include "arena_feed.h"
@@ -3169,6 +3170,7 @@ std::vector<uint8_t> g_squad_playback_desc;
 
 // The Stage Builder transfer (hle/sb_stage_wire.h) has its own command: the game's reads went unanswered while it
 // shared 0xDA with the character select frame (1.0.65+), whose five-byte form takes the lambda below first.
+std::vector<uint8_t> g_replay_custom_stage;   // --replay: the stage.json the recording carries (sb_replay_stage.h), or none
 static_assert(sb_stage::kCommand != CMD_CSS_FRAME && sb_stage::kCommand != CMD_ARENA_HAND &&
               sb_stage::kCommand != CMD_ARENA_PICK && sb_stage::kCommand != CMD_ARENA_PAIRING &&
               sb_stage::kCommand != CMD_ZELDA_AS_SHEIK && sb_stage::kCommand != CMD_BUTTON_LABEL &&
@@ -3279,6 +3281,8 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
       MU_SLIPPI_RESPONSE_CAPACITY, true,
       [](uint8_t c, const uint8_t* p, uint32_t n, std::vector<uint8_t>& reply) {
         // Stage Builder stage transfer first, so no host command with the same number can answer it.
+        if (c == sb_stage::kCommand && n && p[0] >= sb_replay_stage::kOpReplayStage)
+          return sb_replay_stage::command(g_replay_custom_stage, p, n, reply);   // the replay's own copy
         if (c == sb_stage::kCommand) return slippi::online::handle(c, p, n, reply);
 #if defined(YOUGAME_AGENT_TEST_HOOK) || (defined(YOUGAME_RANKED_BRANCH) && YOUGAME_RANKED_BRANCH)
         // CPU prep uses the ordinary B3/B5/BF/C0/C1 bridge, entirely locally.
@@ -5729,7 +5733,9 @@ uint8_t replay_gate(int32_t frame, uint8_t phase) {
 }
 
 // The Game Start event's payload, from the file's raw element (the recording reuses it as is).
-std::vector<uint8_t> read_replay_event(const std::string& path, uint8_t wanted) {
+// With `all`, every such event before the first frame goes there instead (the custom stage's parts).
+std::vector<uint8_t> read_replay_event(const std::string& path, uint8_t wanted,
+                                       std::vector<std::vector<uint8_t>>* all = nullptr) {
   std::ifstream f(path, std::ios::binary);
   std::vector<uint8_t> d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   static const char tag[] = "raw[$U#l";
@@ -5753,7 +5759,12 @@ std::vector<uint8_t> read_replay_event(const std::string& path, uint8_t wanted) 
     const uint8_t command = d[pos++];
     if (sizes[command] < 0 || (size_t)sizes[command] > end - pos) return {};
     const size_t size = (size_t)sizes[command];
-    if (command == wanted) return std::vector<uint8_t>(d.begin() + pos, d.begin() + pos + size);
+    if (all && command == 0x3A) return {};
+    if (command == wanted) {
+      std::vector<uint8_t> event(d.begin() + pos, d.begin() + pos + size);
+      if (!all) return event;
+      all->push_back(std::move(event));
+    }
     pos += size;
   }
   return {};
@@ -6886,6 +6897,21 @@ bool set_replay(const char* path) {
     host::log("replay: cannot start recording: %s", g_replay_stream.error().c_str());
     g_replay.reset();
     return false;
+  }
+  g_replay_custom_stage.clear();
+  if (sb_replay_stage::named(g_replay_game_start.data(), g_replay_game_start.size())) {
+    std::vector<std::vector<uint8_t>> parts;
+    read_replay_event(path, sb_replay_stage::kEvent, &parts);
+    sb_replay_stage::Assembler stage;
+    for (const auto& part : parts)
+      if (stage.add(part.data(), part.size()))
+        g_replay_stream.append(sb_replay_stage::kEvent, part.data(), (uint32_t)part.size());   // a takeover's copy keeps it
+    g_replay_custom_stage = stage.json();
+    // Only with "Enable Custom Stages" on Matches + Replays; the player's own copy of the stage is used either way.
+    const bool on = sb_stage::downloads_on(std::getenv("MELEE_SB_REPLAYS"));
+    host::log("replay: custom stage in the recording: %zu bytes%s", g_replay_custom_stage.size(),
+              on ? "" : ", not loaded (Enable Custom Stages is not on Matches + Replays)");
+    if (!on) g_replay_custom_stage.clear();
   }
   g_replay_written = false;
   g_replay_stream.set_mod_profile(g_replay_mod_profile);

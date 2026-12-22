@@ -187,6 +187,24 @@ int main(int argc,char** argv) {
     if(!old.valid || old.players.size()!=4 || old.players[0].name!="Fox player" || old.players[0].code!="FOX#123" ||
        !old.players[3].code.empty()) return 8;
   }
+  // Stage Builder: a match on a custom stage names it (sb_replay.c's stamp at 0x40 of the
+  // Game Info block); a callback address there (a Dolphin recording) is no stamp.
+  {
+    Bytes events{0x35,7,0x36,3,0,0x38,0,84};
+    Bytes custom=start;
+    const uint8_t stamp[12]={'S','B',1,31,1,2,3,4,5,6,7,8};
+    std::memcpy(custom.data()+5+0x40,stamp,sizeof stamp);
+    std::memcpy(custom.data()+5+0x4c,"Lava Pit",8);
+    events.insert(events.end(),custom.begin(),custom.end());
+    auto played=inspect_raw(events);
+    if(!played.valid || played.custom_stage!="Lava Pit" || played.stage!="Lava Pit (Battlefield)" || played.stage_id!=31) return 40;
+    Bytes dolphin=start;
+    dolphin[5+0x40]=0x80;dolphin[5+0x41]=0x1a;
+    Bytes plain{0x35,7,0x36,3,0,0x38,0,84};
+    plain.insert(plain.end(),dolphin.begin(),dolphin.end());
+    auto vanilla=inspect_raw(plain);
+    if(!vanilla.valid || !vanilla.custom_stage.empty() || vanilla.stage!="Battlefield") return 41;
+  }
   // A frame far past the ones read so far is skipped instead of growing the frame list to reach it.
   {
     Bytes events=raw;

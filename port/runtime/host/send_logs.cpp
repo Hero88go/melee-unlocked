@@ -129,7 +129,10 @@ std::string build_session_text(Clock::time_point at) {
     << "Opened at " << stamp(at) << " (the lines below end there)\n"
     << "Version " << MELEE_PORT_VERSION << " | " << narrow(window_title_debug()) << "\n"
     << "Beta lobby: " << (lobby_beta() ? "on" : "off") << "\n"
-    << "Opponent stages: " << ([] { const char* v = std::getenv("MELEE_SB_DOWNLOADS"); return v && v[0] == '1' && v[1] == 0; }() ? "on" : "off") << "\n";
+    << "Custom stages: " << ([] {
+         const auto on = [](const char* name) { const char* v = std::getenv(name); return v && v[0] == '1' && v[1] == 0; };
+         return on("MELEE_SB_REPLAYS") ? "Matches + Replays" : on("MELEE_SB_DOWNLOADS") ? "Matches" : "Disabled";
+       }()) << "\n";
   char sc[96]; std::snprintf(sc, sizeof sc, "Scene: major 0x%X minor 0x%X, match frame %u\n", major, minor, match_frame);
   o << sc;
   // The last 12 s of online frames (empty offline): ping, rollbacks, waits, the local inputs as sent.

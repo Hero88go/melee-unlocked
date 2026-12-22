@@ -995,6 +995,7 @@ ReplayStart replay_start(const std::filesystem::path& file,int place=0,int count
     if(const char* log_path=std::getenv("MELEE_LAUNCHER_TEST_LAUNCH_LOG"))
       if(FILE* f=std::fopen(log_path,"ab")) { std::fprintf(f,"%s\n",file.filename().u8string().c_str()); std::fclose(f); }
   }
+  set_custom_stages_env();
   PROCESS_INFORMATION process{}; DWORD error=launcher::start_process(widen(exe),command,widen(cwd),0,process);
   if(error) { report_launch_error(error,exe,cwd); replay_status("The replay could not be started."); return ReplayStart::Failed; }
   CloseHandle(process.hThread); crash_report::note_launch(); g_playing=true; g_replay_active=true; g_replay_pid=process.dwProcessId;

@@ -74,7 +74,7 @@ struct GamePage: View {
         }
         if !a["yougame"]["signed_in"].b && !a["yougame"]["message"].s.isEmpty { Text(a["yougame"]["message"].s).font(.callout).foregroundStyle(.secondary) }
         Toggle(L("Launch with YouGame extension"), isOn: Binding(get: { o["yg_extension"].b }, set: { Core.act("option", ["s": "yg_extension", "b": $0]) }))
-        Toggle(L("Opponent stages (Stage Builder)"), isOn: Binding(get: { o["sb_downloads"].b }, set: { Core.act("option", ["s": "sb_downloads", "b": $0]) }))
+        Toggle(L("Enable Custom Stages"), isOn: Binding(get: { o["sb_downloads"].b }, set: { Core.act("option", ["s": "sb_downloads", "b": $0]) }))
       }
       Section(L("Replays")) {
         Toggle(L("Save my replays"), isOn: Binding(get: { o["save_replays"].b }, set: { Core.act("option", ["s": "save_replays", "b": $0]) }))

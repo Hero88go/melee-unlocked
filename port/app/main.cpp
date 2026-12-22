@@ -1919,7 +1919,8 @@ static int melee_main(int argc, char** argv) {
   // The log and YouGame startup both precede the full parser. The lobby reads its switch once.
   for (int i = 1; i < argc; ++i)
     if (std::strcmp(argv[i], "--lobby-beta") == 0) _putenv_s("MELEE_LOBBY_BETA", "1");
-    else if (std::strcmp(argv[i], "--sb-downloads") == 0) _putenv_s("MELEE_SB_DOWNLOADS", "1");   // Stage Builder: opponent stages
+    else if (std::strcmp(argv[i], "--sb-downloads") == 0) _putenv_s("MELEE_SB_DOWNLOADS", "1");   // custom stages in online matches
+    else if (std::strcmp(argv[i], "--sb-replays") == 0) _putenv_s("MELEE_SB_REPLAYS", "1");   // and from replays
   // --prewarm-only must run from the same working directory as a normal launch.
   if (app::prewarm_only::requested(argc, argv)) {
     const int result = run_prewarm_only(argc, argv);
@@ -2435,7 +2436,7 @@ static int melee_main(int argc, char** argv) {
     else if (a == "--capture-sim-frame") gfx.capture_sim_frame = std::strtoull(next(), nullptr, 0);
     else if (a == "--script") { if (!host::input_load_script(next())) { std::fprintf(stderr, "cannot load input script\n"); return 1; } scripted = true; }
     else if (a == "--lobby-beta") continue; // applied before startup
-    else if (a == "--sb-downloads") continue; // applied before startup (Stage Builder: opponent stages)
+    else if (a == "--sb-downloads" || a == "--sb-replays") continue; // applied before startup (custom stages)
     else if (a == "--allow-matchmaking") allow_matchmaking = true;
     // The launcher restarted this game in the release YouGame is on: open that YouGame mode at once.
     else if (a == "--online-mode") { const std::string m = next(); yougame::set_online_mode_arg(m == "direct" ? 2 : m == "ranked" ? 1 : 0); }

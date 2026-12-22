@@ -606,3 +606,14 @@ lobby.alone = 正在搜索玩家。其他玩家也点击上线后才会出现，
 @Add your Lunar Melee upload key to upload replays. = 添加你的 Lunar Melee 上传密钥以上传回放。
 @Lunar Melee did not take your upload key. Add a new one to upload replays. = Lunar Melee 未接受你的上传密钥。请添加新的密钥以上传回放。
 @Lunar Melee stopped taking uploads: {reason} = Lunar Melee 已停止接受上传：{reason}
+# "Enable Custom Stages" (Play page, sidebar)
+@Enable Custom Stages = 启用自定义场地
+@Direct Matches = Direct 对战
+@Matches + Replays = 对战 + 回放
+@Disable = 禁用
+@Matches = 对战
+@Disabled = 已禁用
+@Custom stages: applies from the next game start. = 自定义场地：下次启动游戏时生效。
+@Custom stages from other players are off. = 已关闭其他玩家的自定义场地。
+@Custom stages load in online matches, and from replays and broadcasts you watch. = 在线对战以及你观看的回放和直播都会加载自定义场地。
+@Custom stages load in online matches, not from replays or broadcasts. = 在线对战会加载自定义场地，回放和直播不会加载。

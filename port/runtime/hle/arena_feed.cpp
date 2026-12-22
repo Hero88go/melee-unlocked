@@ -165,6 +165,13 @@ void Sender::event(const uint8_t* data, uint32_t size) {
       started_ = false;
       break;
     }
+    case sb_replay_stage::kEvent: {   // the custom stage the match is on: the watcher may not have it
+      if (!started_) break;
+      std::vector<uint8_t> m = header(kStage, tag_);
+      m.insert(m.end(), payload, payload + length);
+      send(m);
+      break;
+    }
     default:
       break;   // items, stage events, the code list: not needed to play the match
   }
@@ -225,6 +232,14 @@ bool Receiver::message(int source, const uint8_t* data, uint32_t size) {
       if (!stream_.begin_slippi(start, codes_, int64_t(std::time(nullptr)))) return fail("cannot start the live recording");
       file_.flush();
       started_ = true;
+      named_stage_ = sb_replay_stage::named(start.data(), start.size());
+      return true;
+    }
+    case kStage: {
+      // Before the first frame only, each part once: the other fighter's copy and anything malformed are left out.
+      if (!started_ || ended_ || !named_stage_ || next_ != kFirstFrame || !stage_.add(p, n)) return true;
+      if (!stream_.append(sb_replay_stage::kEvent, p, n)) return fail("cannot write the custom stage");
+      file_.flush();
       return true;
     }
     case kFrame: {

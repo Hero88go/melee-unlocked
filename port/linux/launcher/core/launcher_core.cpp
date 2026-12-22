@@ -26,6 +26,7 @@
 #include <cerrno>
 #endif
 #include "launcher_beta.h"
+#include "launcher_custom_stages.h"
 #include "launcher_engine.h"
 #include "disc_rvz.h"
 #include "launcher_melee_assets.h"
@@ -92,7 +93,7 @@ bool g_lobby_beta = false;        // launcher.ini lobbybeta=1: "Beta: new lobby 
 #ifdef __APPLE__
 bool g_lobby_beta_chosen = false; // preserve an explicit opt-out as lobbybeta=0
 #endif
-bool g_sb_downloads = false;      // launcher.ini sbdownloads=1: Stage Builder "Opponent stages" (as the Windows launcher)
+int g_custom_stages = launcher::custom_stages::kMatches;   // launcher.ini sbdownloads=: "Enable Custom Stages"
 bool g_restart_self = false;      // the beta switch changed: start this launcher again on the way out
 std::string g_replay_folder;      // launcher.ini replaydir=: where replays are saved; empty = <g_dir>/Replays
 bool g_replay_as_played = false;
@@ -222,7 +223,7 @@ void load_ini() {
 #ifdef __APPLE__
   g_lobby_beta_chosen = false;
 #endif
-  g_sb_downloads = false;
+  g_custom_stages = launcher::custom_stages::kMatches;
   g_replay_folder.clear(); g_replay_as_played = false; g_replay_sort = 0; g_replay_hide_short = false;
   g_skin_color = -1; g_skin_w = g_skin_h = 0;
   g_cpu_build = launcher::CPU_AUTO; g_active_version.clear(); g_auto_update = false; g_notes_seen.clear(); g_vanilla = {};
@@ -241,7 +242,7 @@ void load_ini() {
     else if (line == launcher::beta::kIniOff) { g_lobby_beta = false; g_lobby_beta_chosen = true; }
 #endif
     else if (line == "compressreplays=1") g_compress_replays = true;
-    else if (line == "sbdownloads=1") g_sb_downloads = true;
+    else if (launcher::custom_stages::read_ini(line, g_custom_stages)) {}
     else if (line.rfind("replaydir=", 0) == 0) g_replay_folder = line.substr(10);
     else if (line == "replayasplayed=1") g_replay_as_played = true;
     else if (line == "replayhideshort=1") g_replay_hide_short = true;
@@ -297,7 +298,7 @@ void save_ini() {
   else if (g_lobby_beta_chosen) f << launcher::beta::kIniOff << "\n";
 #endif
   if (g_compress_replays) f << "compressreplays=1\n";
-  if (g_sb_downloads) f << "sbdownloads=1\n";
+  f << launcher::custom_stages::ini_line(g_custom_stages) << "\n";
   if (!g_replay_folder.empty()) f << "replaydir=" << g_replay_folder << "\n";
   if (g_replay_as_played) f << "replayasplayed=1\n";
   if (g_replay_hide_short) f << "replayhideshort=1\n";
@@ -465,7 +466,8 @@ bool start_process(const std::vector<std::string>& argv, pid_t* foreground = nul
   std::vector<std::string> env_store;
   for (char** e = environ; *e; ++e)
     if (std::strncmp(*e, "YOUGAME_", 8) != 0 && std::strncmp(*e, "MELEE_YOUGAME_", 14) != 0 &&
-        std::strncmp(*e, "MELEE_LOBBY_BETA=", 17) != 0 && std::strncmp(*e, "MELEE_SB_DOWNLOADS=", 19) != 0)
+        std::strncmp(*e, "MELEE_LOBBY_BETA=", 17) != 0 && std::strncmp(*e, "MELEE_SB_DOWNLOADS=", 19) != 0 &&
+        std::strncmp(*e, "MELEE_SB_REPLAYS=", 17) != 0)
       env_store.push_back(*e);
   // This launcher signs in through the YouGame app (Connect, sign_in_app): it holds no YouGame sign-in of
   // its own, so its bridge answers every game request "Connect YouGame in the launcher" (the launcher said
@@ -494,10 +496,12 @@ bool start_process(const std::vector<std::string>& argv, pid_t* foreground = nul
     env_store.push_back(std::string(launcher::beta::kGameEnv) + "=1");
     std::fprintf(stderr, "beta: new lobby system on: the game starts with it (MELEE_LOBBY_BETA=1)\n");
   }
-  // Stage Builder: "Opponent stages" (the sidebar switch under the Beta's). Off, or an inherited value dropped above:
-  // a Slippi Direct opponent's custom stage is never downloaded and the match is played on the plain stage.
-  if (g_sb_downloads) env_store.push_back("MELEE_SB_DOWNLOADS=1");
-  std::fprintf(stderr, "stage builder: opponent stages %s\n", g_sb_downloads ? "on (downloaded)" : "off (never downloaded)");
+  // "Enable Custom Stages" (the sidebar button under the Beta's), for a match or a replay. An inherited value was
+  // dropped above: what is not chosen is never loaded, and the match or replay shows the plain stage.
+  namespace cs = launcher::custom_stages;
+  if (cs::matches(g_custom_stages)) env_store.push_back(std::string(cs::kMatchEnv) + "=1");
+  if (cs::replays(g_custom_stages)) env_store.push_back(std::string(cs::kReplayEnv) + "=1");
+  std::fprintf(stderr, "stage builder: custom stages: %s\n", cs::value(g_custom_stages));
   std::vector<char*> env;
   for (auto& s : env_store) env.push_back(s.data());
   env.push_back(nullptr);
@@ -1459,9 +1463,11 @@ std::optional<int> run_cli(int argc, char** argv) {
   const int beta_env = in::g_lobby_beta ? setenv(launcher::beta::kGameEnv, "1", 1)
                                         : unsetenv(launcher::beta::kGameEnv);
   if (beta_env != 0) { std::perror("Melee Unlocked could not prepare the lobby setting"); return 1; }
-  // Stage Builder's "Opponent stages", as the windowed launcher: never inherited when the switch is off.
-  const int sb_env = in::g_sb_downloads ? setenv("MELEE_SB_DOWNLOADS", "1", 1) : unsetenv("MELEE_SB_DOWNLOADS");
-  if (sb_env != 0) { std::perror("Melee Unlocked could not prepare the Opponent stages setting"); return 1; }
+  // "Enable Custom Stages", as the windowed launcher: never inherited.
+  namespace cs = launcher::custom_stages;
+  const int match_env = cs::matches(in::g_custom_stages) ? setenv(cs::kMatchEnv, "1", 1) : unsetenv(cs::kMatchEnv);
+  const int replay_env = cs::replays(in::g_custom_stages) ? setenv(cs::kReplayEnv, "1", 1) : unsetenv(cs::kReplayEnv);
+  if (match_env != 0 || replay_env != 0) { std::perror("Melee Unlocked could not prepare the custom stages setting"); return 1; }
   // The extension is a separate opt-in. Keep any explicit YouGame stdio launch
   // intact, but do not inherit the desktop extension when the box is unchecked.
   const int ext_env = in::g_yg_extension ? setenv("MELEE_YOUGAME_EXTENSION", "1", 1)
@@ -1629,7 +1635,7 @@ Options options() {
   o.compress_replays = in::g_compress_replays;
   o.yg_extension = in::g_yg_extension;
   o.lobby_beta = in::g_lobby_beta;
-  o.sb_downloads = in::g_sb_downloads;
+  o.custom_stages = in::g_custom_stages;
   o.replay_as_played = in::g_replay_as_played;
   o.replay_hide_short = in::g_replay_hide_short;
   o.replay_sort = in::g_replay_sort;
@@ -1647,8 +1653,9 @@ void set_options(const Options& o) {
   in::g_compress_replays = o.compress_replays;
   in::g_yg_extension = o.yg_extension;
   if (launcher::beta::kShips) in::g_lobby_beta = o.lobby_beta;
-  if (o.sb_downloads != in::g_sb_downloads) host::log("stage builder: opponent stages %s", o.sb_downloads ? "on" : "off");
-  in::g_sb_downloads = o.sb_downloads;   // read by the game when it starts: no restart
+  const int stages = launcher::custom_stages::valid(o.custom_stages);
+  if (stages != in::g_custom_stages) host::log("stage builder: custom stages: %s", launcher::custom_stages::value(stages));
+  in::g_custom_stages = stages;   // read by the game when it starts: no restart
   in::g_replay_as_played = o.replay_as_played;
   in::g_replay_hide_short = o.replay_hide_short;
   in::g_replay_sort = std::clamp(o.replay_sort, 0, 3);

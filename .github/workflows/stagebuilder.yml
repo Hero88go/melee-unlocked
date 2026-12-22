@@ -73,7 +73,7 @@ jobs:
           key: ${{ steps.host.outputs.key }}
 
       - name: Install GCC 14
-        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-14 g++-14 ninja-build ccache
+        run: sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -q && sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -q gcc-14 g++-14 ninja-build ccache
 
       - name: Compiler cache for the game library
         if: github.workflow != 'Release Stage Builder game libraries'
@@ -116,8 +116,10 @@ jobs:
       # two generated headers, made from the symbol map (tools/gen_port_headers.py): no game data.
       - name: Install the host's libraries
         if: steps.host-cache.outputs.cache-hit != 'true'
+        # A download that stops partway is retried by apt (above); this ends a hung step instead of the 6-hour job limit.
+        timeout-minutes: 20
         run: |
-          sudo apt-get install -y -q libcurl4-openssl-dev libusb-1.0-0-dev libsdl2-dev libglew-dev libgl-dev \
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -q libcurl4-openssl-dev libusb-1.0-0-dev libsdl2-dev libglew-dev libgl-dev \
             libx11-dev libxext-dev libssl-dev libavformat-dev libavcodec-dev libswscale-dev libswresample-dev \
             libavutil-dev glslang-tools spirv-cross \
             qt6-base-dev qt6-svg-dev qt6-wayland qt6-base-dev-tools patchelf
@@ -132,14 +134,14 @@ jobs:
             -DYOUGAME_AGENT_TEST_HOOK=OFF -DYOUGAME_RANKED_BRANCH=ON -DMELEE_DOUBLES=ON -DMELEE_SQUAD_STRIKE=ON \
             -DMELEE_PORT_GEN="$RUNNER_TEMP/port-gen"
           name=melee_source; [ "${{ matrix.cpu }}" = AVX2 ] || name=melee_source_compat
-          # The launcher too (MeleeUnlocked): it carries the Stage Builder's "Opponent stages" switch, as on Windows.
+          # The launcher too (MeleeUnlocked): it carries the Stage Builder's "Enable Custom Stages" button, as on Windows.
           # The launcher is the Qt one (MELEE_LAUNCHER_UI=qt, the default), with the switch
           # right under the sidebar's Beta button; its core test checks the sbdownloads= line.
           cmake --build build-host --target "$name" melee_launcher linux_launcher_core_test --parallel
           build-host/port/linux/full/launcher/linux_launcher_core_test
           cp "build-host/port/linux/full/launcher/MeleeUnlocked" build-game/MeleeUnlocked
           strip --strip-unneeded build-game/MeleeUnlocked
-          strings build-game/MeleeUnlocked | grep -q "MELEE_SB_DOWNLOADS" || { echo "::error::no Opponent stages switch in the launcher"; exit 1; }
+          strings build-game/MeleeUnlocked | grep -q "MELEE_SB_DOWNLOADS" || { echo "::error::no Enable Custom Stages in the launcher"; exit 1; }
           cp "build-host/port/linux/full/$name" build-game/
           strip --strip-unneeded "build-game/$name"
           test "$("build-game/$name" --version)" = "$(tr -d '[:space:]' < VERSION)"
@@ -189,12 +191,14 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Install GCC 14
-        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-14 g++-14
+        run: sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -q && sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -q gcc-14 g++-14
 
       - name: Stage transfer tests and fuzzing
         run: |
           g++-14 -std=c++17 -Wall -Wextra -Werror -Iport/runtime/hle port/tests/sb_stage_wire_test.cpp -o "$RUNNER_TEMP/sb_wire_test"
           "$RUNNER_TEMP/sb_wire_test"
+          g++-14 -std=c++17 -Wall -Wextra -Werror -Iport/runtime/hle port/tests/sb_replay_stage_test.cpp -o "$RUNNER_TEMP/sb_replay_stage_test"
+          "$RUNNER_TEMP/sb_replay_stage_test"
           g++-14 -std=c++17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror \
             -Iport/runtime/hle port/tests/sb_stage_wire_fuzz.cpp -o "$RUNNER_TEMP/sb_wire_fuzz"
           for seed in 1 2 3 4; do "$RUNNER_TEMP/sb_wire_fuzz" "$seed" 20000; done
@@ -291,7 +295,7 @@ jobs:
             "-DPORT_GEN=$gen" -DMELEE_CPU_BASELINE=${{ matrix.cpu }} -DYOUGAME_AGENT_TEST_HOOK=OFF `
             -DYOUGAME_RANKED_BRANCH=ON -DMELEE_DOUBLES=ON -DMELEE_SQUAD_STRIKE=ON
           if ($LASTEXITCODE) { exit 1 }
-          # The launcher too (MeleeUnlockedLauncher.exe): it carries the Stage Builder's "Opponent stages" switch
+          # The launcher too (MeleeUnlockedLauncher.exe): it carries the Stage Builder's "Enable Custom Stages" button
           # (MELEE_SB_DOWNLOADS), beside the Beta lobby's.
           # UseMultiToolTask: MSBuild compiles a project's files in parallel too (else one cl at a time per project,
           # and the host's runtime library alone is ~150 files).
@@ -299,8 +303,11 @@ jobs:
             /p:UseMultiToolTask=true /p:EnforceProcessCountAcrossBuilds=true
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item build-host/port/Release/MeleeUnlockedLauncher.exe build-game/MeleeUnlockedLauncher.exe
-          $lb = [IO.File]::ReadAllText((Resolve-Path build-game/MeleeUnlockedLauncher.exe), [Text.Encoding]::Unicode)
-          if (-not $lb.Contains('MELEE_SB_DOWNLOADS')) { Write-Host "::error::no Opponent stages switch in the launcher"; exit 1 }
+          # The variable's name is a narrow string since the Custom Stages setting (launcher_custom_stages.h kMatchEnv,
+          # widened when it is set), a wide one before: look for either.
+          $lp = (Resolve-Path build-game/MeleeUnlockedLauncher.exe)
+          $lb = [IO.File]::ReadAllText($lp, [Text.Encoding]::Unicode) + [IO.File]::ReadAllText($lp, [Text.Encoding]::ASCII)
+          if (-not $lb.Contains('MELEE_SB_DOWNLOADS')) { Write-Host "::error::no Enable Custom Stages in the launcher"; exit 1 }
           $name = if ('${{ matrix.cpu }}' -eq 'AVX2') { 'melee_source.exe' } else { 'melee_source_compat.exe' }
           Copy-Item build-host/port/Release/melee_source.exe "build-game/$name"
           $ver = (Get-Content VERSION -Raw).Trim()
@@ -378,11 +385,11 @@ jobs:
       # by hsdtool verify and compared joint by joint; then mutated inputs under ASan/UBSan.
       - name: The game's join matches hsdtool's bake
         run: |
-          sudo apt-get install -y -q gcc >/dev/null
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -q gcc >/dev/null
           gcc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror -o /tmp/merge \
             port/tests/sb_base_merge_test.c sourceport/game/mexstages/stagebuilder_fork/sb_base_merge.c
           h="dotnet /tmp/hsdtool/hsdtool.dll"
-          for host in battlefield finaldestination; do
+          for host in battlefield finaldestination dreamland yoshistory fountain; do
             for kind in plain rich; do
               $h synth-base /tmp/host.dat $host $kind
               /tmp/merge /tmp/host.dat kit/StageBuilder/base_$host.overlay.dat /tmp/joined.dat

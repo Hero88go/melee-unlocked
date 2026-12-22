@@ -224,6 +224,11 @@ void mu_replay_prepare_scene(void)
         }
     }
 #endif
+    /* Stage Builder: a replay played on a custom stage plays on it again, before the stage file is
+     * preloaded (mexstages/stagebuilder_fork/sb_replay.c). */
+    if (mu_replay_abi_active()) {
+        sb_replay_load(info);
+    }
     lbDvd_80018254();
     lbDvd_80018C2C(199);
     lbDvd_80017700(4);
@@ -430,6 +435,7 @@ void mu_replay_start_melee(StartMeleeData* data)
 #if MU_SQUAD
         gmSquad_ApplyLiveStart(data);
 #endif
+        sb_replay_load(info);   /* Stage Builder: the custom stage, found at the preload already */
 #if MU_MAKER
         /* Melee Maker: the builds the replay carries (maker/platform/replay_builds.c). */
         if (mu_bm_maker()) {

@@ -5608,8 +5608,8 @@ struct SbStageCmd {
   std::vector<uint8_t> got;
 } g_sb;
 
-// "Opponent stages" in the launcher (MELEE_SB_DOWNLOADS=1, or --sb-downloads): off by default, so a Direct opponent's
-// custom stage is downloaded only when the player turned it on. Plain getenv, as lobby_beta.h: it must work under
+// "Enable Custom Stages" in the launcher (MELEE_SB_DOWNLOADS=1, or --sb-downloads): off when not set, so an opponent's
+// custom stage is downloaded only when the launcher says so. Plain getenv, as lobby_beta.h: it must work under
 // YouGame. Offering this player's own stage to others does not depend on it.
 bool sb_downloads_on() {
   static const bool on = sb_stage::downloads_on(std::getenv("MELEE_SB_DOWNLOADS"));
@@ -5638,7 +5638,7 @@ bool sb_stage_command(const uint8_t* payload, uint32_t len, std::vector<uint8_t>
       if (len != 1 + sb_stage::kKeyBytes) return false;
       g_sb.got.clear();
       if (!sb_downloads_on()) {
-        host::log("sb stage: the opponent's stage is not downloaded: Opponent stages is off in the launcher");
+        host::log("sb stage: the opponent's stage is not downloaded: Enable Custom Stages is on Disable in the launcher");
         q.push_back(sb_stage::kFetchOff);
         return true;
       }

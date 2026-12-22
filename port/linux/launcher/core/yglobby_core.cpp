@@ -353,6 +353,7 @@ Data current() {
   o.me_known = d.me_known; o.players_known = d.players_known;
   o.me_matches = d.me_matches; o.me_wins = d.me_wins; o.me_losses = d.me_losses;
   o.me_tier = yg::my_tier(d); o.me_label = in::utf8(d.me_label); o.me_history = d.me_history;
+  for (const auto& r : d.leaders) o.leaders.push_back({in::utf8(r.name), in::utf8(r.user), r.place, r.rating, r.wins, r.matches});
   return o;
 }
 std::string status_line(const std::string& what) {

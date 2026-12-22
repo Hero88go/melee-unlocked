@@ -10,6 +10,7 @@
 #include "backends/imgui_impl_opengl3.h"
 #include "launcher_core.h"
 #include "launcher_beta.h"
+#include "launcher_custom_stages.h"
 #include "launcher_stage_builder.h"
 #include <spawn.h>
 #include <sys/wait.h>
@@ -217,8 +218,14 @@ void yougame_line() {
   if (ImGui::Checkbox("Launch with YouGame extension", &o.yg_extension)) core::settings::set_options(o);
   // As the Windows launcher's version menu: saved, then the launcher starts again in that mode.
   if (launcher::beta::kShips && ImGui::Checkbox(launcher::beta::kLabel, &o.lobby_beta)) core::settings::set_options(o);
-  // Stage Builder: "Opponent stages", under the Beta's switch as in the Qt window. Applies from the next game start.
-  if (ImGui::Checkbox("Opponent stages: download Slippi Direct opponents' custom stages", &o.sb_downloads)) core::settings::set_options(o);
+  // Under the Beta's switch as in the Qt window. Applies from the next game start.
+  namespace cs = launcher::custom_stages;
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12);
+  if (ImGui::BeginCombo(cs::kTitle, cs::value(o.custom_stages))) {
+    for (const int c : cs::kMenu)
+      if (ImGui::Selectable(cs::option(c), c == o.custom_stages)) { o.custom_stages = c; core::settings::set_options(o); }
+    ImGui::EndCombo();
+  }
   if (!a.message.empty() && !a.signed_in) ImGui::TextWrapped("%s", a.message.c_str());
   game_friends_room_line();
 }

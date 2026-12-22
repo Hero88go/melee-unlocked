@@ -23,6 +23,8 @@
 #include <melee/ft/ft_081B.h>
 #include <melee/ft/ftdevice.h>
 #include <melee/ft/ftlib.h>
+#include <melee/ft/ftparts.h>
+#include <melee/ft/kinds/ftCommon/ftCo_Bury.h>
 #include <melee/ft/kinds/ftCommon/ftCo_Fall.h>
 #include <melee/gr/ground.h>
 #include <melee/gr/grdatfiles.h>
@@ -32,6 +34,7 @@
 #include <melee/if/ifall.h>
 #include <melee/it/inlines.h>
 #include <melee/it/it_26B1.h>
+#include <melee/it/itdrop.h>
 #include <melee/it/item.h>
 #include <melee/it/kinds/itflipper.h>
 #include <melee/it/types.h>
@@ -113,6 +116,7 @@ typedef struct SbRuntimeCtx {
     SbPoolLive   live;             /* crumbled / broken shapes and crumble offsets in playtest */
     HSD_ImageDesc* palette[SB_TEXTURES]; /* the bank textures, from the palette joint (NULL: older bake) */
     CmSubject*   cam_subject;
+    CmSubject*   stage_cam[SB_MAX_CAMERAS]; /* camera subjects the stage moves (a pendulum's ball), made on first use */
     bool         cam_saved;
     StageCameraInfo saved_cam;
     uint8_t      saved_subject_state[SB_MAX_FIGHTERS];
@@ -129,7 +133,8 @@ typedef struct SbRuntimeCtx {
     char         import_paths[SB_IMPORT_MAX][96]; /* the Load stage page's files, as import_names lists them */
     uint32_t     save_tick;        /* frames since the in-game layer was last checked for changes, while editing */
     uint32_t     saved_hash;       /* sb_doc_hash of the layer as last written to SB_INGAME_STAGE */
-    uint8_t      run_host;         /* the host this match runs on: 0 Battlefield, 1 Final Destination */
+    uint8_t      run_host;         /* the host this match runs on (SbHost) */
+    uint8_t      sync_mover;       /* re-sync the mover gobj's collision links each frame (its host's code does not) */
     bool         host_note;        /* the "host changes next session" message has shown for this change */
     bool         play;             /* a custom stage picked on stage select (sb_play_begin): no editing, VS rules */
     HSD_DObj*    baked_dobj[SB_ED_MAX_SHAPES]; /* static shape k's DObj on map gobj 0's layout joint */
@@ -240,6 +245,7 @@ static void host_set_joint_offset(void* ctx, uint16_t jobj_idx, float dx, float 
     SbRuntimeCtx* rc = (SbRuntimeCtx*)ctx;
     if (SB_ED_IS_SHAPE_KEY(jobj_idx)) {
         uint16_t i = (uint16_t)(jobj_idx & 0x7FFFu);
+        if (i >= SB_ED_MAX_SHAPES) return;
         rc->live.offset[i][0] = dx;
         rc->live.offset[i][1] = dy;
         return;
@@ -382,6 +388,21 @@ static void* host_spawn_item(void* ctx, uint8_t item_kind, float x, float y) {
     sp.facing_dir = 1.0f;
     sp.x48_ground_or_air = GA_Air;
     return Item_80268B18(&sp);
+}
+
+/* Crater Field's buried items: the item-drop spawner (enemies too), popping up at vy. */
+static void* host_spawn_drop(void* ctx, uint8_t item_kind, float x, float y, float vy) {
+    (void)ctx;
+    Vec3 pos = { x, y, 0.0f };
+    Item_GObj* g = it_8026F5C8(NULL, (ItemKind)item_kind, &pos);
+    if (g != NULL) {
+        Item* ip = GET_ITEM((HSD_GObj*)g);
+        if (ip != NULL) {
+            ip->x40_vel.x = 0.0f;
+            ip->x40_vel.y = vy;
+        }
+    }
+    return g;
 }
 
 static void host_query_item(void* ctx, void* item_gobj, SbItemStatus* out) {
@@ -630,7 +651,7 @@ static bool sb_text_ensure(SbRuntimeCtx* rc) {
     /* The menu's whole buffer at once (1.0.78 crash, "Memory Empty" at sislib.c:86 in sb_text_set after ~5000 frames
      * of editing in a match): each sub-text that outgrew the buffer took a new, larger block and freed the old one,
      * which this allocator never hands out again for a larger size, until the match's 18 KB text heap ran out. The
-     * buffer only shrinks its contents in place, so after this it never grows. */
+     * buffer only shrinks its contents in place, so after this it never grows. (From Melee Unlocked's copy.) */
     {
         SisBuffer* a = t->alloc_data;
         const u32 want = 0x1400;   /* every sub-text full: about 3 KB with the rewrite's own margin */
@@ -852,6 +873,204 @@ static void sb_hide_icons(SbRuntimeCtx* rc) {
         if (rc->icon[k]) HSD_JObjSetFlagsAll(rc->icon[k], JOBJ_HIDDEN);
 }
 
+/* Worn crumble: a shape placed in the editor darkens in the live pool (SbPoolLive.tint). Baked joints keep their
+ * material. */
+static void host_set_tint(void* ctx, uint16_t jobj_idx, uint32_t rgb) {
+    SbRuntimeCtx* rc = (SbRuntimeCtx*)ctx;
+    if (!SB_ED_IS_SHAPE_KEY(jobj_idx)) return;
+    uint16_t i = (uint16_t)(jobj_idx & 0x7FFFu);
+    if (i < SB_ED_MAX_SHAPES) rc->live.tint[i] = rgb;
+}
+
+/* Worn crumble: falling, a shape stops colliding but is still drawn: a pool shape is drawn as a ghost
+ * (SbPoolLive.ghost), a baked one loses its collision group while its joint stays. */
+static void host_set_solid(void* ctx, uint16_t group_idx, bool solid) {
+    SbRuntimeCtx* rc = (SbRuntimeCtx*)ctx;
+    if (SB_ED_IS_SHAPE_KEY(group_idx)) {
+        uint16_t i = (uint16_t)(group_idx & 0x7FFFu);
+        if (i >= SB_ED_MAX_SHAPES) return;
+        if (solid) rc->live.ghost &= ~((uint64_t)1u << i);
+        else rc->live.ghost |= (uint64_t)1u << i;
+        return;
+    }
+    if (group_idx == SB_NO_INDEX || group_idx >= 256) return;
+    CollJoint* joints = mpGetGroundCollJoint();
+    if (!joints || !joints[group_idx].inner) return;
+    if (solid) mpJointUnhide(group_idx);
+    else mpJointHide(group_idx);
+}
+
+/* A stage sound: the game's common sound ids, full volume, centred (Crumble Tiles' crack and fall). */
+static void host_play_sound(void* ctx, int32_t sfx) {
+    (void)ctx;
+    if (sfx < 0 || sfx > 0xFFFF) return;
+    lbAudioAx_800237A8(sfx, 127, 64);
+}
+
+/* Worn crumble unfolding, bridge plank stretching: a shape placed in the editor is drawn narrower or wider
+ * (SbPoolLive.scale_x). Baked shapes keep their width. */
+static void host_set_joint_scale(void* ctx, uint16_t jobj_idx, float sx) {
+    SbRuntimeCtx* rc = (SbRuntimeCtx*)ctx;
+    if (!SB_ED_IS_SHAPE_KEY(jobj_idx)) return;
+    uint16_t i = (uint16_t)(jobj_idx & 0x7FFFu);
+    if (i >= SB_ED_MAX_SHAPES) return;
+    rc->live.scale_x[i] = (sx == sx && sx > 0.0f && sx <= 4.0f) ? sx : 1.0f;
+}
+
+/* Worn crumble: its countdown, drawn by the pool under a shape placed in the editor (SbPoolLive.counter). */
+static void host_set_counter(void* ctx, uint16_t jobj_idx, uint16_t tenths) {
+    SbRuntimeCtx* rc = (SbRuntimeCtx*)ctx;
+    if (!SB_ED_IS_SHAPE_KEY(jobj_idx)) return;
+    uint16_t i = (uint16_t)(jobj_idx & 0x7FFFu);
+    if (i < SB_ED_MAX_SHAPES) rc->live.counter[i] = tenths;
+}
+
+/* A stage camera subject (Pendulum Pit's physics.c: Camera_80029020, then its state, position and framing each
+ * frame). Made on first use, in this match's camera pool; while editing the editor's own subject frames the cursor
+ * alone (force_inactive). */
+static void host_set_camera(void* ctx, uint8_t idx, bool active, float x, float y, float ext) {
+    SbRuntimeCtx* rc = (SbRuntimeCtx*)ctx;
+    if (idx >= SB_MAX_CAMERAS || rc->editor.active) return;
+    if (!(x == x) || !(y == y) || !(ext == ext) || fabsf(x) > 20000.0f || fabsf(y) > 20000.0f) return;
+    if (ext < 0.0f) ext = 0.0f;
+    if (ext > 500.0f) ext = 500.0f;
+    if (!rc->stage_cam[idx]) {
+        if (!active) return;
+        rc->stage_cam[idx] = Camera_80029020();
+        if (!rc->stage_cam[idx]) return;
+    }
+    CmSubject* cs = rc->stage_cam[idx];
+    cs->state = active ? CmSubjectState_Active : CmSubjectState_Inactive;
+    cs->pos.x = x;
+    cs->pos.y = y;
+    cs->pos.z = 0.0f;
+    cs->bone_pos = cs->pos;
+    cs->target_ext.h.x = -ext;
+    cs->target_ext.h.y = ext;
+    cs->target_ext.v.x = ext;
+    cs->target_ext.v.y = -ext;
+    cs->target_ext.v.z = 0.0f;
+}
+
+/* What a stage does to a fighter (SbFighterCommand): Fall, a teleport (every last position moves with it, as the old
+ * stages' shiftFighter), its own speed, facing, jumps given back, and quicksand's slowing. */
+static void host_command_fighter(void* ctx, void* fighter_gobj, const SbFighterCommand* cmd) {
+    (void)ctx;
+    HSD_GObj* fg = (HSD_GObj*)fighter_gobj;
+    if (!fg || !cmd) return;
+    Fighter* fp = GET_FIGHTER(fg);
+    if (!fp) return;
+    uint32_t f = cmd->flags;
+    if ((f & SB_FC_FALL) && fp->motion_id != ftCo_MS_Fall) ftCo_Fall_Enter(fg);
+    if (f & SB_FC_SHIFT) {
+        float dx = cmd->dx, dy = cmd->dy;
+        if (dx == dx && dy == dy && fabsf(dx) <= 1000.0f && fabsf(dy) <= 1000.0f) {
+            fp->cur_pos.x += dx;
+            fp->cur_pos.y += dy;
+            fp->prev_pos.x += dx;
+            fp->prev_pos.y += dy;
+            fp->coll_data.cur_pos = fp->cur_pos;
+            fp->coll_data.prev_pos = fp->cur_pos;
+            fp->coll_data.last_pos = fp->cur_pos;
+        }
+    }
+    if (f & SB_FC_VEL) {
+        float vx = cmd->vx == cmd->vx ? cmd->vx : 0.0f, vy = cmd->vy == cmd->vy ? cmd->vy : 0.0f;
+        vx = vx < -20.0f ? -20.0f : vx > 20.0f ? 20.0f : vx;
+        vy = vy < -20.0f ? -20.0f : vy > 20.0f ? 20.0f : vy;
+        if (fp->ground_or_air == GA_Ground) fp->gr_vel = vx;
+        fp->self_vel.x = vx;
+        fp->self_vel.y = vy;
+        fp->x8c_kb_vel.x = fp->x8c_kb_vel.y = 0.0f;
+        fp->xF0_ground_kb_vel = 0.0f;
+    }
+    if (f & SB_FC_FACING) fp->facing_dir = cmd->facing < 0.0f ? -1.0f : 1.0f;
+    /* the model's turn is TopN's rotation Y, facing x pi/2 (as every motion change sets it); a bury faces the camera */
+    if (f & SB_FC_MODEL_FACING) ftPartSetRotY(fp, 0, fp->facing_dir * (3.14159265f / 2.0f));
+    if ((f & SB_FC_JUMPS) && fp->x1968_jumpsUsed > cmd->jumps) fp->x1968_jumpsUsed = cmd->jumps;
+    if (f & SB_FC_SLOW) {
+        float k = cmd->scale == cmd->scale ? cmd->scale : 1.0f;
+        k = k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k;
+        fp->self_vel.x *= k;
+        if (fp->self_vel.y > 0.0f) fp->self_vel.y *= k;
+        fp->gr_vel *= k;
+    }
+    if (f & SB_FC_TURN) {
+        float m[4];
+        for (int i = 0; i < 4; i++) {
+            m[i] = cmd->turn[i] == cmd->turn[i] ? cmd->turn[i] : 0.0f;
+            m[i] = m[i] < -1.0f ? -1.0f : m[i] > 1.0f ? 1.0f : m[i];
+        }
+        float sx = fp->self_vel.x, sy = fp->self_vel.y, kx = fp->x8c_kb_vel.x, ky = fp->x8c_kb_vel.y;
+        fp->self_vel.x = m[0] * sx + m[1] * sy;
+        fp->self_vel.y = m[2] * sx + m[3] * sy;
+        fp->x8c_kb_vel.x = m[0] * kx + m[1] * ky;
+        fp->x8c_kb_vel.y = m[2] * kx + m[3] * ky;
+    }
+    if ((f & SB_FC_BURY) && fp->ground_or_air == GA_Ground && fp->motion_id != ftCo_MS_Bury &&
+        fp->motion_id != ftCo_MS_BuryWait)
+        ftCo_800C0D0C(fg); /* the pitfall entry: Bury, then BuryWait until it mashes out */
+    if (f & SB_FC_ADDVEL) {
+        float vx = cmd->vx == cmd->vx ? cmd->vx : 0.0f, vy = cmd->vy == cmd->vy ? cmd->vy : 0.0f;
+        fp->self_vel.x += vx < -20.0f ? -20.0f : vx > 20.0f ? 20.0f : vx;
+        fp->self_vel.y += vy < -20.0f ? -20.0f : vy > 20.0f ? 20.0f : vy;
+    }
+    if ((f & SB_FC_MIRROR) && cmd->dy == cmd->dy && fabsf(cmd->dy) <= 1000.0f) {
+        /* Gravity Flip: across y = dy / 2, keeping the space its ECB covers (gravity_flip.c flipWorld) */
+        float pad = cmd->vx == cmd->vx && cmd->vx >= 0.0f && cmd->vx <= 10.0f ? cmd->vx : 1.0f;
+        float off = fp->coll_data.ecb.top.y + fp->coll_data.ecb.bottom.y + pad;
+        if (fp->ground_or_air == GA_Ground) { /* standing: it falls, its ground speed kept as air speed */
+            fp->self_vel.x = fp->gr_vel;
+            fp->self_vel.y = 0.0f;
+            ftCo_Fall_Enter(fg);
+        }
+        fp->cur_pos.y = cmd->dy - fp->cur_pos.y - off;
+        fp->prev_pos.y = cmd->dy - fp->prev_pos.y - off;
+        fp->coll_data.cur_pos.y = fp->coll_data.prev_pos.y = fp->coll_data.last_pos.y = fp->cur_pos.y;
+        fp->self_vel.y = -fp->self_vel.y;
+        fp->x8c_kb_vel.y = -fp->x8c_kb_vel.y;
+    }
+    if ((f & SB_FC_REFRESH) && fp->ground_or_air == GA_Air && fp->motion_id >= ftCo_MS_FallSpecial &&
+        fp->motion_id <= ftCo_MS_FallSpecialB) {
+        /* helpless after an up-B: Fall, so it can act again; Fall's entry clamps its drift, so its own speed and
+         * knockback are put back exactly (Portal Gap's refreshUpB) */
+        Vec3 sv = fp->self_vel, kv = fp->x8c_kb_vel;
+        ftCo_Fall_Enter(fg);
+        fp->self_vel = sv;
+        fp->x8c_kb_vel = kv;
+    }
+}
+
+/* Gravity Flip: the match camera drawn upside down while gravity is reversed. The view itself is the CObj flag
+ * SB_COBJ_FLIP_Y on the match camera's CObj (re-set every frame; a new match's camera starts without it), which the
+ * renderer reads; on a change the camera's positions are mirrored too (gravity_flip.c flipWorld). */
+#define SB_COBJ_FLIP_Y 0x00100000u
+extern Camera game_camera;
+static bool s_view_flipped = false;
+
+static void sb_mirror_cam(CameraTransformState* t, float axis2) {
+    t->interest.y = axis2 - t->interest.y;
+    t->target_interest.y = axis2 - t->target_interest.y;
+    t->position.y = axis2 - t->position.y;
+    t->target_position.y = axis2 - t->target_position.y;
+}
+
+static void host_set_view_flip(void* ctx, bool flipped, float axis2, uint8_t quake) {
+    (void)ctx;
+    if (!(axis2 == axis2) || fabsf(axis2) > 1000.0f) axis2 = 0.0f;
+    if (flipped != s_view_flipped) {
+        sb_mirror_cam(&game_camera.transform, axis2);
+        sb_mirror_cam(&game_camera.transform_copy, axis2);
+        s_view_flipped = flipped;
+    }
+    HSD_CObj* cobj = game_camera.gobj ? GET_COBJ(game_camera.gobj) : NULL;
+    if (cobj) cobj->flags = flipped ? (cobj->flags | SB_COBJ_FLIP_Y) : (cobj->flags & ~SB_COBJ_FLIP_Y);
+    if (quake) { /* Brinstar Depths' rumble */
+        Vec3 pos = { 0.0f, 0.0f, 0.0f };
+        Camera_RequestQuake(1, &pos);
+    }
+}
+
 static const SbHostOps k_host_ops = {
     .set_group_enabled = host_set_group_enabled,
     .set_joint_hidden  = host_set_joint_hidden,
@@ -866,6 +1085,15 @@ static const SbHostOps k_host_ops = {
     .attacker_hit      = host_attacker_hit,
     .shield_hit        = host_shield_hit,
     .set_owner         = host_set_owner,
+    .set_tint          = host_set_tint,
+    .set_solid         = host_set_solid,
+    .play_sound        = host_play_sound,
+    .set_joint_scale   = host_set_joint_scale,
+    .set_counter       = host_set_counter,
+    .set_camera        = host_set_camera,
+    .command_fighter   = host_command_fighter,
+    .spawn_drop        = host_spawn_drop,
+    .set_view_flip     = host_set_view_flip,
 };
 
 /* ---- Pendulum hits on fighters: the game's per-fighter stage hazard check (ftCo_800C07F8, device type 1, the
@@ -885,14 +1113,8 @@ static float sb_bone_scale(HSD_JObj* bone) {
     return sqrtf(a * a + b * b + c * c);
 }
 
-static bool sb_pend_device(Ground_GObj* gobj, Fighter_GObj* fobj, Vec3* arg) {
-    (void)gobj;
-    SbRuntimeCtx* rc = s_pend_rc;
-    if (!rc || !fobj || !arg || rc->editor.active) return false;
-    Fighter* fp = GET_FIGHTER(fobj);
-    if (!fp) return false;
-    bool any = false;
-    for (uint16_t i = 0; i < rc->state.behav_count && !any; i++) any = rc->state.behaviours[i].desc.kind == SB_BH_PENDULUM;
+/* A pendulum touching one of the fighter's hurtboxes (sb_pendulum_contact) fills *hit. */
+static bool sb_pend_hurt(SbRuntimeCtx* rc, Fighter* fp, uint8_t slot, bool any, SbStageHit* hit) {
     if (!any) return false;
     SbHurtCapsule caps[15];
     uint32_t n = 0;
@@ -909,9 +1131,27 @@ static bool sb_pend_device(Ground_GObj* gobj, Fighter_GObj* fobj, Vec3* arg) {
         caps[n].radius = hc->scale * sb_bone_scale(hc->bone);
         n++;
     }
+    if (!sb_pendulum_contact(&rc->state, slot, fp->player_idx, fp->x221B_b0, fp->facing_dir, caps, n, hit)) return false;
+    if (hit->sfx > 0) lbAudioAx_800237A8(hit->sfx, 127, 64); /* Pendulum Pit's home-run bat smash; bumpers: none */
+    return true;
+}
+
+static bool sb_pend_device(Ground_GObj* gobj, Fighter_GObj* fobj, Vec3* arg) {
+    (void)gobj;
+    SbRuntimeCtx* rc = s_pend_rc;
+    if (!rc || !fobj || !arg || rc->editor.active) return false;
+    Fighter* fp = GET_FIGHTER(fobj);
+    if (!fp) return false;
+    /* The game has one stage hazard slot (ft_804D6570): pendulums, bumpers, seesaws, rope bridges and topples share it. */
     uint8_t slot = sb_fighter_slot(fp);
     SbStageHit hit;
-    if (!sb_pendulum_contact(&rc->state, slot, fp->player_idx, fp->x221B_b0, fp->facing_dir, caps, n, &hit)) return false;
+    bool any = false, seesaw = false;
+    for (uint16_t i = 0; i < rc->state.behav_count; i++) {
+        uint8_t k = rc->state.behaviours[i].desc.kind;
+        if (k == SB_BH_PENDULUM || k == SB_BH_BUMPER) any = true; /* both hit hurtboxes through sb_pendulum_contact */
+        if (k == SB_BH_SEESAW || k == SB_BH_BRIDGE || k == SB_BH_TOPPLE) seesaw = true; /* all launch through sb_seesaw_launch */
+    }
+    if (!(seesaw && sb_seesaw_launch(&rc->state, slot, &hit)) && !sb_pend_hurt(rc, fp, slot, any, &hit)) return false;
     lbColl_80008D30_arg1* d = &s_pend_hit[slot];
     memset(d, 0, sizeof(*d));
     d->state = HitCapsule_Enabled;
@@ -1394,6 +1634,9 @@ static void sb_export_step(SbRuntimeCtx* rc) {
 static void sb_proc(HSD_GObj* gobj) {
     SbRuntimeCtx* rc = (SbRuntimeCtx*)gobj->user_data;
     if (!rc) return;
+    /* A host whose code does not re-sync the mover gobj's collision each frame: the pool's lines follow its joints
+     * through this call instead, as Battlefield's gobj 6 does it (grBattle_GObj6_Callback2). */
+    if (rc->sync_mover && rc->mover_gobj) Ground_UpdateMapColl((Ground_GObj*)rc->mover_gobj);
     if (!rc->pool_synced) sb_pool_sync(rc); /* shapes loaded from ingame_stage.json show from the first frame */
     if (!rc->play) {
         /* Stage testing has no use for the match clock, and it sits over the editor's menu: keep it hidden
@@ -1528,6 +1771,26 @@ static void sb_proc(HSD_GObj* gobj) {
         }
         sn->slot = sb_fighter_slot(fp);
         sn->port = fp->player_idx;
+        /* on a ledge: CliffCatch through CliffJumpQuick2, the twelve ledge states (Crumble Tiles' crumble_tiles.c) */
+        sn->on_ledge = fp->motion_id >= ftCo_MS_CliffCatch && fp->motion_id <= ftCo_MS_CliffCatch + 11;
+        sn->facing = fp->facing_dir;
+        sn->weight = fp->co_attrs.weight;         /* seesaws: weight x distance tips them */
+        sn->vel_y = fp->self_vel.y;               /* and the speed a fighter lands with */
+        sn->idle = fp->motion_id == ftCo_MS_Wait; /* standing still slides downhill */
+        sn->vel_x = sn->grounded ? fp->gr_vel : fp->self_vel.x;
+        sn->mid_y = fp->cur_pos.y + fp->coll_data.ecb.top.y * 0.5f; /* the ECB's top is relative to its feet */
+        sn->damaged = fp->motion_id >= ftCo_MS_DamageHi1 && fp->motion_id <= ftCo_MS_DamageFlyRoll;
+        /* dead or reviving, on a ledge, grabbing or grabbed (the old stages' stateOwnsPosition) */
+        sn->busy = fp->motion_id <= ftCo_MS_RebirthWait || sn->on_ledge || fp->victim_gobj || fp->x1A5C;
+        sn->jumps_used = fp->x1968_jumpsUsed;
+        sn->jumps_max = (uint8_t)(fp->co_attrs.max_jumps > 0 && fp->co_attrs.max_jumps < 255 ? fp->co_attrs.max_jumps : 2);
+        sn->pressed = (uint32_t)fp->input.pressed_buttons;
+        sn->stick_x = fp->input.lstick[0].x;
+        sn->stick_y = fp->input.lstick[0].y;
+        sn->percent = fp->dmg.x1830_percent;
+        sn->motion = (uint16_t)(fp->motion_id >= 0 && fp->motion_id < 0xFFFF ? fp->motion_id : 0xFFFF);
+        sn->kb_vel_y = fp->x8c_kb_vel.y; /* a meteor slams into Crater Field's ground */
+        sn->held = (uint32_t)fp->input.held_buttons[0];
         sn->shield = fp->x221B_b0 && fp->shield_hit.bone;
         sn->shield_x = sn->shield_y = sn->shield_r = 0.0f;
         if (sn->shield) {
@@ -1546,7 +1809,7 @@ static void sb_proc(HSD_GObj* gobj) {
  * mu_test_vs_stage), the match is a time match with no clock, which one player can start (gm_80167BC8, mncharsel.c), and the editor opens as it starts.
  * Going back to the menus ends the session. The session stage is a stage installed in another slot when
  * SB_SESSION_STAGE names one (mu_export.py --install --slot), else the host of the stage the editor saved
- * (SB_INGAME_STAGE: Battlefield 31, Final Destination 32), so the Host row and a loaded stage take effect on the next
+ * (SB_INGAME_STAGE: its host's stage id, sb_editor_host_stage), so the Host row and a loaded stage take effect on the next
  * session; else the id in SB_SESSION_STAGE, else Battlefield. */
 #define SB_SESSION_STAGE "Mods/StageBuilder/session_stage.txt"
 #define SB_SESSION_DEFAULT_STAGE 31
@@ -1568,8 +1831,11 @@ static int sb_saved_stage_host(void) {
         while (*c == ' ' || *c == ':' || *c == '\t' || *c == '\n' || *c == '\r') c++;
         if (*c != '"') return -1;
         c++;
-        if (strncmp(c, "finaldestination\"", 17) == 0) return 32;
-        if (strncmp(c, "battlefield\"", 12) == 0) return 31;
+        for (unsigned h = 0; h < SB_HOST_COUNT; h++) {
+            const char* name = sb_editor_host_key(h);
+            const size_t n = strlen(name);
+            if (strncmp(c, name, n) == 0 && c[n] == '"') return sb_editor_host_stage(h);
+        }
         return -1;
     }
     return -1;
@@ -1584,7 +1850,8 @@ int sb_session_stage(void) {
         if (digits && n <= 1023) installed = n;
     }
     /* A stage installed in another stage's slot (mu_export.py --install --slot) is played there; otherwise the host
-     * the editor saved wins over an older 31 or 32 in the file. */
+     * the editor saved wins over an older 31 or 32 in the file. (Only mu_export.py writes the file, so 28, 8, 2 or 3
+     * there is a stage installed in that slot, not the Dream Land, Yoshi's Story, Fountain or Stadium host.) */
     if (installed >= 0 && installed != 31 && installed != 32) return installed;
     if (saved > 0) return saved;
     return installed >= 0 ? installed : SB_SESSION_DEFAULT_STAGE;
@@ -1616,7 +1883,8 @@ static void sb_apply_doc_ranges(const SbEdDoc* d) {
              (int)c[3], (int)c[2], (int)b[0], (int)b[1], (int)b[3], (int)b[2]);
 }
 
-static void sb_attach_common(int mover_map_id, bool always_attach) {
+static void sb_attach_common(int mover_map_id, int host, unsigned flags, bool always_attach) {
+    s_view_flipped = false; /* a new match: its camera starts the right way up */
     HSD_Archive* archive = grDatFiles_801C6330(0)->unk0;
     const uint8_t* sbb = archive ? (const uint8_t*)HSD_ArchiveGetPublicAddress(archive, "sb_behaviours") : NULL;
     if (!always_attach && !sbb && !s_session && !s_play_path[0]) {
@@ -1656,7 +1924,8 @@ static void sb_attach_common(int mover_map_id, bool always_attach) {
     }
     bool baked_loaded = !rc->play && sb_editor_load_baked(&rc->editor, SB_BASE_STAGE) > 0;
     if (rc->play || s_session) sb_apply_doc_ranges(&rc->editor.doc);
-    rc->run_host = mover_map_id == 3 ? 1u : 0u;
+    rc->run_host = (uint8_t)((unsigned)host % SB_HOST_COUNT);
+    rc->sync_mover = (flags & SB_ATTACH_SYNC) ? 1u : 0u;
 
     /* Locate the mover map gobj (6 on Battlefield, 3 on Final Destination).
      * Ground_GetStageGObj creates stage GObjs on p_link 5 (NOT 3). */
@@ -1664,6 +1933,10 @@ static void sb_attach_common(int mover_map_id, bool always_attach) {
         if (g == ctrl || g->classifier != HSD_GOBJ_CLASS_STAGE || g->user_data_kind != 3) continue;
         Ground* gp = GET_GROUND(g);
         if (gp && gp->map_id == mover_map_id) { rc->mover_gobj = g; break; }
+    }
+    if (rc->mover_gobj && (flags & SB_ATTACH_BIND)) {
+        /* A host whose code never binds this gobj's collision links: bind them here (as Ground_JObjInline1). */
+        Ground_InitMapColl(GET_JOBJ(rc->mover_gobj), mover_map_id);
     }
     if (rc->mover_gobj) {
         /* hsdtool ends map gobj 6/3 with [box slots][triangle slots][cursor][palette][info]; the info joint's
@@ -1780,7 +2053,12 @@ static void sb_attach_common(int mover_map_id, bool always_attach) {
 }
 
 void sb_attach_runtime(int mover_map_id) {
-    sb_attach_common(mover_map_id, false);
+    /* Battlefield's mover gobj is 6, Final Destination's 3; both hosts' code binds and re-syncs its collision. */
+    sb_attach_common(mover_map_id, mover_map_id == 3 ? SB_HOST_FINAL_DESTINATION : SB_HOST_BATTLEFIELD, 0u, false);
+}
+
+void sb_attach_runtime_host(int mover_map_id, int host, unsigned flags) {
+    sb_attach_common(mover_map_id, host, flags, false);
 }
 
 static void sb_on_init(void) {
@@ -1792,7 +2070,7 @@ static void sb_on_init(void) {
     mu_gr_wind_gobj();
     Ground_801C39C0();
     Ground_801C3BB4();
-    sb_attach_common(6, true);
+    sb_attach_common(6, SB_HOST_BATTLEFIELD, 0u, true);
 }
 
 const MuGrStage mu_gr_stagebuilder = { .name = "Stage Builder", .file = "GrNBa.dat", .map_gobjs = NULL, .on_init = sb_on_init, .on_demo_init = mu_gr_demo_nop, .on_load = mu_gr_event_nop, .on_start = mu_gr_event_nop, .callback4 = mu_gr_false, .on_touch_line = mu_gr_no_touch_line, .on_check_shadow_render = mu_gr_shadow_always, .flags = MU_GR_READY };

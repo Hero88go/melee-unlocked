@@ -67,6 +67,7 @@
 #include "launcher_melee_assets.h"
 #include "launcher_melee_look.h"
 #include "launcher_beta.h"
+#include "launcher_custom_stages.h"   // "Enable Custom Stages"
 #include "../runtime/hle/yougame_friends_room_contract.h"
 #include "launcher_skin.h"
 #include "../runtime/gx/settings_search.h"
@@ -274,8 +275,7 @@ std::atomic<bool> g_building{false}, g_playing{false};
 // the versions menu and the update prompt's checkbox turn it on. Never while a game runs.
 bool g_auto_update = false;
 bool g_lobby_beta_saved = false;   // the ini's line, kept while this build does not offer the beta
-bool g_sb_downloads = false;   // launcher.ini sbdownloads=1: "Opponent stages", Stage Builder custom stages downloaded
-                               // from Slippi Direct opponents (MELEE_SB_DOWNLOADS; off: never downloaded)
+int g_custom_stages = launcher::custom_stages::kMatches;   // launcher.ini sbdownloads=: "Enable Custom Stages"
 HWND g_sb_downloads_btn = nullptr;
 bool g_lobby_beta = launcher::beta::kShips;   // on by default (owner 12-13); launcher.ini lobbybeta=0: the player left it
 int g_look_saved = -1;       // the beta shows the Brawl Online look; the player's own look stays saved (-1: not in the beta)
@@ -555,7 +555,7 @@ void load_ini() {
       }
       else if (line == "warmcache=1") g_warm_cache_on_play = true;
       else if (line == "autoupdate=1") g_auto_update = true;
-      else if (line == "sbdownloads=1") g_sb_downloads = true;
+      else if (launcher::custom_stages::read_ini(line, g_custom_stages)) {}
       else if (line == launcher::beta::kIniLine) { g_lobby_beta_saved = true; g_lobby_beta = launcher::beta::kShips; }
       else if (line == launcher::beta::kIniOff) { g_lobby_beta_saved = false; g_lobby_beta = false; }
       else if (line.rfind("selectionlauncher=", 0) == 0) saved_launcher_version = line.substr(18);
@@ -630,7 +630,7 @@ void save_ini() {
     if (g_auto_update) f << "autoupdate=1\n";
     if (launcher::beta::kShips ? g_lobby_beta : g_lobby_beta_saved) f << launcher::beta::kIniLine << "\n";
     else if (launcher::beta::kShips) f << launcher::beta::kIniOff << "\n";   // left: stays off (the default is on)
-    if (g_sb_downloads) f << "sbdownloads=1\n";
+    f << launcher::custom_stages::ini_line(g_custom_stages) << "\n";
     if (!g_notes_seen.empty()) f << "notesseen=" << g_notes_seen << "\n";
     if (g_dlss5_asked) f << "dlss5asked=1\n";
     if (g_replay_as_played) f << "replayasplayed=1\n";
@@ -1673,6 +1673,8 @@ void place_play_children() {
 
 void paint_play(HDC dc) {
   place_play_children();
+  draw_text(dc, widen(launcher::custom_stages::kTitle).c_str(), LR(404, 4, 144, 17), g_font_small, C_DIM,
+            DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
   draw_text(dc, L"MELEE NTSC 1.02 DISC IMAGE", LR(CX, 32, CW, 18), g_font_label, C_FAINT,
             DT_LEFT | DT_SINGLELINE | DT_VCENTER, S(1));
   round_rect(dc, LR(CX, 58, 274, 34), 7, C_FIELD, C_FIELD, C_FIELD_BORDER);
@@ -1824,6 +1826,13 @@ void paint_build(HDC dc) {
 
 namespace crash_report { void note_launch(); }   // launcher_crash.inl, below: the replay viewer counts as a launch too
 void settings_standby_stop();
+// "Enable Custom Stages" for the game about to start, a match's or a replay's.
+void set_custom_stages_env() {
+  namespace cs = launcher::custom_stages;
+  SetEnvironmentVariableW(widen(cs::kMatchEnv).c_str(), cs::matches(g_custom_stages) ? L"1" : nullptr);
+  SetEnvironmentVariableW(widen(cs::kReplayEnv).c_str(), cs::replays(g_custom_stages) ? L"1" : nullptr);
+  log_line("stage builder: custom stages: %s", cs::value(g_custom_stages));
+}
 #include "launcher_replays.inl"
 #include "launcher_lunar.inl"
 #include "launcher_match_character.inl"
@@ -2950,9 +2959,7 @@ void launch_game_now() {
   SetEnvironmentVariableW(L"MELEE_YOUGAME_EXTENSION", hybrid ? L"1" : nullptr);
   // Beta: new lobby system: this start only (never a saved game setting); off leaves the game exactly as stable.
   SetEnvironmentVariableW(L"MELEE_LOBBY_BETA", g_lobby_beta ? L"1" : nullptr);
-  // Stage Builder: a Slippi Direct opponent's custom stage is downloaded only with "Opponent stages" on (sb_stage_wire.h).
-  SetEnvironmentVariableW(L"MELEE_SB_DOWNLOADS", g_sb_downloads ? L"1" : nullptr);
-  log_line("stage builder: opponent stages %s", g_sb_downloads ? "on (downloaded)" : "off (never downloaded)");
+  set_custom_stages_env();
   if (g_lobby_beta) log_line("beta: new lobby system on: the game starts with it (MELEE_LOBBY_BETA=1)");
   // The game's Friends row waits for the app's channel (YouGame's friend flow) only when the app is there to come up.
   SetEnvironmentVariableW(L"MELEE_YOUGAME_APP_EXPECTED", hybrid && launcher::yougame::app_expected() ? L"1" : nullptr);
@@ -3276,19 +3283,26 @@ void show_changelog() {
 
 // The lobby beta switched (Choose version's item, and the sidebar's button: owner 12-08 "very obvious"): saved, then
 // the launcher starts again in that mode, as a language change does.
-// Stage Builder's "Opponent stages" switch (beside the Beta's, on both looks): saved at once; the game reads it when
-// it starts, so a running game keeps the setting it started with.
-const wchar_t* sb_downloads_label() { return g_sb_downloads ? L"Opponent stages: On" : L"Opponent stages: Off"; }
-void toggle_sb_downloads() {
-  g_sb_downloads = !g_sb_downloads;
+// "Enable Custom Stages" (beside the Beta's button, on both looks): its menu. Saved at once; the game reads it when it
+// starts, so a running game keeps the setting it started with.
+void pick_custom_stages() {
+  namespace cs = launcher::custom_stages;
+  HMENU menu = CreatePopupMenu();
+  AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, launcher::lang::txw(widen(cs::kTitle)).c_str());
+  for (const int c : cs::kMenu)
+    AppendMenuW(menu, MF_STRING | (c == g_custom_stages ? MF_CHECKED : 0), 1 + c, launcher::lang::txw(widen(cs::option(c))).c_str());
+  POINT at{};
+  if (launcher::skin::shown() || !g_sb_downloads_btn) GetCursorPos(&at);
+  else { RECT r{}; GetWindowRect(g_sb_downloads_btn, &r); at = {r.left, r.bottom}; }
+  const int pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, 0, g_main, nullptr);
+  DestroyMenu(menu);
+  if (pick <= 0 || pick - 1 == g_custom_stages) return;
+  g_custom_stages = cs::valid(pick - 1);
   save_ini();
-  log_line("stage builder: opponent stages %s", g_sb_downloads ? "on" : "off");
-  if (g_sb_downloads_btn) set_text(g_sb_downloads_btn, g_sb_downloads ? "Opponent stages: On" : "Opponent stages: Off");
-  launcher::skin::set_sb_downloads(g_sb_downloads);
-  launcher::skin::toast_text(launcher::lang::txw(
-      g_playing ? L"Opponent stages: applies from the next game start."
-                : g_sb_downloads ? L"Opponent stages on: Direct opponents can send you their custom stages."
-                                 : L"Opponent stages off: custom stages are not downloaded."));
+  log_line("stage builder: custom stages: %s", cs::value(g_custom_stages));
+  if (g_sb_downloads_btn) set_text(g_sb_downloads_btn, cs::value(g_custom_stages));
+  launcher::skin::set_custom_stages(g_custom_stages);
+  launcher::skin::toast_text(launcher::lang::txw(widen(cs::changed(g_custom_stages, g_playing))));
 }
 
 void toggle_lobby_beta() {
@@ -3434,8 +3448,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       // The lobby beta's switch on this look's Play page too (owner 12-08: "it needs to be very obvious"); the beta itself
       // always shows the sidebar look, whose button reads Leave the Beta.
       g_play[i++] = launcher::beta::kShips ? make(L"BUTTON", L"Try the lobby Beta", BS_OWNERDRAW, 554, 22, 144, 28, ID_BETA_SWITCH) : nullptr;
-      // Stage Builder: its "Opponent stages" switch beside the Beta's, the same way (Classic look).
-      g_play[i++] = g_sb_downloads_btn = make(L"BUTTON", sb_downloads_label(), BS_OWNERDRAW, 404, 22, 144, 28, ID_SB_DOWNLOADS);
+      // "Enable Custom Stages" beside the Beta's (Classic look); its name is painted above it.
+      g_play[i++] = g_sb_downloads_btn = make(L"BUTTON", widen(launcher::custom_stages::value(g_custom_stages)).c_str(), BS_OWNERDRAW, 404, 22, 144, 28, ID_SB_DOWNLOADS);
       g_play[i++] = make(L"BUTTON", L"Wii Setup", BS_OWNERDRAW, 602, 58, 96, 34, ID_WII_SETUP);
       {
         HWND tips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP,
@@ -3903,7 +3917,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           break;
         case ID_VERSIONS: choose_version(); break;
         case ID_BETA_SWITCH: toggle_lobby_beta(); break;
-        case ID_SB_DOWNLOADS: toggle_sb_downloads(); break;
+        case ID_SB_DOWNLOADS: pick_custom_stages(); break;
         case ID_THEME: show_look_menu(); break;
         case ID_LANGUAGE: if (test_scripted()) { test_action("language"); break; } pick_language(); break;
         case ID_MODS: mod_manager::open(); break;
@@ -4553,7 +4567,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
       }});
   launcher::skin::set_play_listed(play_yougame_on);   // YouGame has not listed this release: its button
   if (launcher::beta::kShips) launcher::skin::set_beta_switch([] { toggle_lobby_beta(); });
-  launcher::skin::set_sb_downloads_switch(g_sb_downloads, [] { toggle_sb_downloads(); });
+  launcher::skin::set_custom_stages_button(g_custom_stages, [] { pick_custom_stages(); });
   launcher::skin::set_busy([] { return g_playing || g_building || g_launch_after_compat || GetTickCount64() < g_start_pressed_until; });   // its Play buttons dark meanwhile
   launcher::yglobby::set_playing_probe(playing_now_character);   // "playing now" beside you in everyone's list
   launcher::yglobby::set_sign_in([] { yougame_connect(); });   // Add a friend while signed out: no browser

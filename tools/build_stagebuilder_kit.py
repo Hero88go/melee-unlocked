@@ -22,7 +22,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = 'https://github.com/GHCANX/melee-stagebuilder'
-HOSTS = ('battlefield', 'finaldestination')
+HOSTS = ('battlefield', 'finaldestination', 'dreamland', 'yoshistory', 'fountain')
 README = """The Stage Builder's base stage kit, from GHCANX/melee-stagebuilder {sha}.
 Keep this folder beside the game. The game joins these overlays (the editor's live pool, collision and
 backdrop, no game data) onto the stage files from your own disc to make the editor's base stages, in
