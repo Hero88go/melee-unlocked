@@ -1,6 +1,6 @@
 // The arena room in the side bars (see arena_panel.h).
 //
-// Drawn to the room sheet Chandler picked (the combined look and its four options), measured in the
+// Drawn to the room sheet the owner picked (the combined look and its four options), measured in the
 // sheet's pixels: a bar there is 152 pixels wide, and everything scales with the real bar. The
 // sheet's lettering is Arial Black (corner titles, records, tags), a heavy sans for names and
 // Bahnschrift for the small print; each font's size here is the sheet's CSS size times the font's

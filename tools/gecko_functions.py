@@ -38,7 +38,7 @@ REPO = Path(__file__).resolve().parents[1]
 SYMBOLS = REPO / "sourceport" / "extern" / "melee" / "config" / "GALE01" / "symbols.txt"
 OUT = {False: REPO / "sourceport" / "game" / "shim" / "mu_gecko_functions.inc",
        True: REPO / "sourceport" / "game" / "shim" / "mu_gecko_functions_linux.inc"}
-OBJDUMP_WIN = Path("C:/Users/Chandler/toolchains/winlibs-gcc-15.3/mingw64/bin/objdump.exe")
+OBJDUMP_WIN = Path.home() / "toolchains/winlibs-gcc-15.3/mingw64/bin/objdump.exe"
 
 DIE = re.compile(r"^\s*<(\d+)><([0-9a-f]+)>: Abbrev Number: (\d+)(?: \((DW_TAG_\w+)\))?")
 ATTR = re.compile(r"^\s*<[0-9a-f]+>\s+(DW_AT_\w+)\s*:\s*(.*)$")
