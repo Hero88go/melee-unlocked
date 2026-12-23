@@ -1,7 +1,7 @@
 # Arena free-for-all and Pro AI seats (feat/arena-ffa)
 
-Branch `feat/arena-ffa` in worktree `C:\Users\Chandler\NEW project\melee-ffa`, merged with next994 at 1.0.14.
-Plans: `C:\Users\Chandler\.claude\plans\streamed-wondering-token.md` (FFA), `C:\Users\Chandler\.claude\plans\pro-ai-seats.md`
+Branch `feat/arena-ffa` in worktree `%USERPROFILE%\NEW project\melee-ffa`, merged with next994 at 1.0.14.
+Plans: `%USERPROFILE%\.claude\plans\streamed-wondering-token.md` (FFA), `%USERPROFILE%\.claude\plans\pro-ai-seats.md`
 (Pro AI seats). Not merged into next994, not pushed, not published.
 
 ## What players get
@@ -77,7 +77,7 @@ One room setting, **Match: Singles | Doubles | Free-for-all**, in the Arena pane
 - Loopback rooms: FFA 5 members, FFA 3 + watcher, Singles, Doubles 5, mixed with a shipped build;
   Pro AI: FFA of three (14 games), Doubles 2+2 (3), 3 people + 2 AIs with rotation and a watcher (5,
   recordings exact), FFA of four with 2 AIs (3).
-- Final regression on the 1.0.14 merge: `C:\Users\Chandler\mu-ffa\final2.out`.
+- Final regression on the 1.0.14 merge: `%USERPROFILE%\mu-ffa\final2.out`.
 
 ## Not proven / not built
 
@@ -90,9 +90,9 @@ One room setting, **Match: Singles | Doubles | Free-for-all**, in the Arena pane
 
 ## Build and test
 
-- `C:\Users\Chandler\mu-ffa\build_ffa.py [cfg-game game cfg-host host tests]`
-- `C:\Users\Chandler\mu-ffa\run_room.py <name> --players N [--ffa|--doubles] [--watch k] [--bots k-char,...]`
+- `%USERPROFILE%\mu-ffa\build_ffa.py [cfg-game game cfg-host host tests]`
+- `%USERPROFILE%\mu-ffa\run_room.py <name> --players N [--ffa|--doubles] [--watch k] [--bots k-char,...]`
   (Pro AI rooms: `MELEE_ONLINE_TEST_TIMER=75`, and the `ProAI` model folder beside the test build)
-- `C:\Users\Chandler\mu-ffa\real_room.py <name> [frames]` (RR_MESH, RR_PLAN, RR_BIN_A/B)
+- `%USERPROFILE%\mu-ffa\real_room.py <name> [frames]` (RR_MESH, RR_PLAN, RR_BIN_A/B)
 - Junctions in this worktree: `sourceport\extern\melee` and `port\third_party\{ngx\include,ngx\lib,
   ngx\dlssnr,onnxruntime\bin}`. Delete them before removing the worktree.
