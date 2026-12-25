@@ -635,7 +635,7 @@ int main() {
       f << "fps 144\nscale 3\nfullscreen 1\nexclusivefullscreen 0\nvsync 0\nwidescreen 0\n"
            "fodreflections 0\ntruewidescreen 1\naspect 4\nwindow 1440x1080\nvolume 80\n"
            "performance 1\nshowfps 1\nshowvram 0\nshowping 1\nreflex 1\nreflexstats 1\nreflexflash 1\n"
-           "pathtracing 1\nrayreconstruction 1\ninputoverlay 1\ninputoverlayports 3\nlabview 1\nlabskipscene 0\n"
+           "pathtracing 1\nrayreconstruction 1\ninputoverlay 1\ninputoverlayports 3\ninputoverlaystyle 1\nlabview 1\nlabskipscene 0\n"
            "dumptextures 1\nnoscreenshake 1\nte_options 30\nte_options2 2100\noverlaystyle 3\n";
     }
     gx::RenderOptions o;
@@ -648,7 +648,7 @@ int main() {
     CHECK(o.performance_overlay && o.show_fps && o.show_ping && o.reflex_mode == 1 && o.reflex_stats && o.reflex_flash);
     CHECK(o.path_tracing == gx::RenderOptions::kPathTracingAvailable &&
           o.ray_reconstruction == gx::RenderOptions::kPathTracingAvailable);   // loaded as before
-    CHECK(o.input_overlay && o.input_overlay_ports == 3 && o.lab_view && !o.lab_skip_scene && o.dump_textures);
+    CHECK(o.input_overlay && o.input_overlay_ports == 3 && o.input_overlay_style == 1 && o.lab_view && !o.lab_skip_scene && o.dump_textures);
     // 0x8000: the D-pad save states' lab bit, on by default (no "practicedpad" in this older file).
     CHECK(gecko::option_no_screen_shake && o.te_options == 0x8030u && o.te_options2 == 0x2100u && o.overlay_style == 3);
     CHECK(gx::save_pc_settings(o, vol));
@@ -656,7 +656,7 @@ int main() {
     for (const char* key : {"fps", "scale", "fullscreen", "exclusivefullscreen", "vsync", "widescreen", "fodreflections",
                             "truewidescreen", "aspect", "window", "volume", "performance", "showfps", "showvram",
                             "showping", "reflex", "reflexstats", "reflexflash", "pathtracing", "rayreconstruction",
-                            "inputoverlay", "inputoverlayports", "labview", "labskipscene", "dumptextures",
+                            "inputoverlay", "inputoverlayports", "inputoverlaystyle", "labview", "labskipscene", "dumptextures",
                             "noscreenshake", "te_options", "te_options2", "overlaystyle"})
       CHECK(has_key_line(written, key));
     CHECK(written.find("\npracticedpad 1\n") != std::string::npos);
@@ -669,7 +669,7 @@ int main() {
           again.widescreen == o.widescreen && again.true_widescreen == o.true_widescreen && again.aspect == o.aspect);
     CHECK(again.reflex_flash == o.reflex_flash && again.reflex_stats == o.reflex_stats &&
           again.dump_textures == o.dump_textures && again.lab_skip_scene == o.lab_skip_scene &&
-          again.input_overlay == o.input_overlay && again.fod_reflections == o.fod_reflections &&
+          again.input_overlay == o.input_overlay && again.input_overlay_style == o.input_overlay_style && again.fod_reflections == o.fod_reflections &&
           again.te_options == o.te_options && again.te_options2 == o.te_options2);
     std::error_code ec;
     fs::remove(old_path, ec);
