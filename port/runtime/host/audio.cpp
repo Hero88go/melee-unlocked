@@ -21,6 +21,7 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#include "render_out.h"   // --render-out: the audio dump follows the clip (Windows side; written, not yet built there)
 #include "audio.h"
 #include "voice.h"
 #include "host.h"
@@ -1597,7 +1598,10 @@ static void audio_push_ordered(const uint8_t* samples, size_t bytes,
           : (int16_t)((src[i * 4 + 2] << 8) | src[i * 4 + 3]);
       converted[i * 2] = l; converted[i * 2 + 1] = r;
     }
-    if (g_wav) { std::fwrite(converted, 1, BLOCK_BYTES, g_wav); g_wav_bytes += BLOCK_BYTES; }
+    // With a clip (gx/render_out.h) the dump holds the clip's frames only, as the picture file does.
+    if (g_wav && (!gx::render_out::enabled.load(std::memory_order_relaxed) || gx::render_out::emitting.load(std::memory_order_relaxed))) {
+      std::fwrite(converted, 1, BLOCK_BYTES, g_wav); g_wav_bytes += BLOCK_BYTES;
+    }
     if (ring) {
       constexpr size_t frames = BLOCK_BYTES / 4;
       uint64_t write = g_ring_write.load(std::memory_order_relaxed);

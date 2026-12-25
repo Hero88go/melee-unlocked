@@ -8,6 +8,7 @@
 // (M10), Slippi's game side not present (M12).
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "render_dump.h"   // slp2mp4: the frame lines
+#include "render_out.h"    // --replay-after-end: whether the game plays on past the replay's last frame
 #include "controls.h"   // tap jump off and tilt stick (MuHostApi.control_flags)
 #include "../runtime/host/mu_plugin.h"
 #include "test_env.h"
@@ -6095,7 +6096,11 @@ void h_replay_frame(int32_t frame, MuReplayFrame* out) {
   // Game End yet: a frame that is not there, not fully received or not yet finalized is waited for,
   // as Dolphin's mirror mode does. Once Game End is read, a missing frame ends playback.
   const bool complete = g_replay->IsProcessingComplete();
-  if (!g_replay->DoesFrameExist(frame)) { out->result = complete ? MU_REPLAY_TERMINATE : replay_wait_or_end(frame); return; }
+  if (!g_replay->DoesFrameExist(frame)) {
+    out->result = complete ? MU_REPLAY_TERMINATE : replay_wait_or_end(frame);
+    if (out->result == MU_REPLAY_TERMINATE) replay_control::replay_ran_out();   // --replay-after-end: the match scene's last frames
+    return;
+  }
   Slippi::FrameData* f = g_replay->GetFrame(frame);
   if (!complete) {
     const auto v = g_replay->GetVersion();
@@ -6865,6 +6870,16 @@ bool set_replay(const char* path) {
     return false;
   }
   g_replay_path = path;
+  // --replay-after-end: a replay the game itself ended (TIME!, GAME!) plays on past its last frame with no input,
+  // so the last KO finishes and the game makes its own call, as Slippi Playback does for a recorder. One that
+  // ended by LRA-Start (no contest, 7) or says nothing (0) still stops at its last frame. The game side reads
+  // the answer from MELEE_REPLAY_PLAY_ENDING (shim/mu_replay.c).
+  {
+    const uint8_t method = g_replay->GetGameEndMethod();
+    const bool play_ending = gx::render_out::tail_frames.load() > 0 && method != 0 && method != 7;
+    _putenv_s("MELEE_REPLAY_PLAY_ENDING", play_ending ? "1" : "");
+    if (gx::render_out::tail_frames.load() > 0) host::log("replay: ended by method %u: %s", method, play_ending ? "the ending is played" : "no ending to play");
+  }
   g_replay_game_start = read_replay_event(path, 0x36);
 #if MU_SQUAD
   g_squad_playback_desc.clear();

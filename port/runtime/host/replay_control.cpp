@@ -2,6 +2,7 @@
 #include "test_env.h"
 #include "replay_control.h"
 #include "voice.h"
+#include "render_out.h"   // the clip gate (--render-out, --replay-start, --replay-end)
 #include "replay_coach.h"
 #include "audio.h"
 #include "host.h"
@@ -364,6 +365,52 @@ void keep_if_due(int32_t frame) {
   g.next_keep = frame + g.keep_interval;
 }
 
+// The clip (--replay-start / --replay-end, gx/render_out.h). Frames this far before the start are
+// simulated shown and heard but not written, so sounds and effects that begin just before the clip
+// are in it.
+constexpr int32_t kClipLeadFrames = 30;
+int32_t g_clip_start = kNoFrame, g_clip_end = kNoFrame;
+bool g_clip_sought = false;
+
+// Before replay frame `frame` is simulated: is it inside the clip? Asks for the jump to the clip's
+// start once, and for the exit after its end.
+void clip_gate(int32_t frame) {
+  namespace ro = gx::render_out;
+  // MELEE_REPLAY_FRAME_LINES=1: the progress lines below for any replay (a preview, a mirror), not only a clip.
+  static const bool frame_lines = std::getenv("MELEE_REPLAY_FRAME_LINES") != nullptr;
+  if (!ro::enabled.load(std::memory_order_relaxed)) {
+    if (frame_lines) { std::printf("[CURRENT_FRAME] %d\n", frame); if (!host::options.fast || frame % 30 == 0) std::fflush(stdout); }
+    return;
+  }
+  const int32_t first = g.first_frame.load(), last = g.last_frame.load();
+  const int32_t start = g_clip_start == kNoFrame ? first : std::max(g_clip_start, first);
+  const int32_t end = g_clip_end == kNoFrame ? last : std::min(g_clip_end, last);
+  if (!g_clip_sought) {
+    g_clip_sought = true;
+    host::log("replay: clip frames %d to %d (%d frames)", start, end, std::max(0, end - start + 1));
+    std::printf("[PLAYBACK_START_FRAME] %d\n[PLAYBACK_END_FRAME] %d\n[GAME_END_FRAME] %d\n", start, end, last);
+    if (start - kClipLeadFrames > frame) g.want_seek = start - kClipLeadFrames;
+  }
+  // Past the replay's last frame (--replay-after-end, a game left running to its GAME! call): the renderer
+  // counts those frames itself, one per picture shown.
+  if (frame > last) {
+    replay_ran_out();   // no effect without --replay-after-end, or for a clip that stopped earlier
+    if (ro::tail.load(std::memory_order_relaxed)) return;
+  }
+  const bool inside = frame >= start && frame <= end;
+  if (inside) ro::frames.fetch_add(1, std::memory_order_relaxed);
+  // Progress for whoever runs the render, in the words Slippi Playback uses (its --cout): the frame about
+  // to be simulated. Every 30th frame is flushed so a reader sees it within half a second of game time.
+  std::printf("[CURRENT_FRAME] %d\n", frame);
+  if (!host::options.fast || frame % 30 == 0 || frame >= end) std::fflush(stdout);   // a paced run: every frame, as it happens
+  ro::emitting.store(inside, std::memory_order_relaxed);
+  if (frame > end && g_clip_end != kNoFrame && !ro::finished.exchange(true)) {
+    host::log("replay: clip finished at frame %d (%llu frames)", end, (unsigned long long)ro::frames.load());
+    if (auto drain = ro::drain.load()) drain();
+    if (g_clip_end != kNoFrame) host::request_exit(0);   // a clip that stops before the replay does
+  }
+}
+
 // Frames from `frame` up to the target are simulated unpaced, unseen and unheard.
 void enter_seek(int32_t frame, int32_t target) {
   g.seek_target.store(target);
@@ -597,6 +644,23 @@ std::string player_name(int port) {
 
 void set_trace_file(const std::string& path) { g.trace_file = path; }
 void set_as_experienced(bool on) { g.as_experienced = on; }
+void replay_ran_out() {
+  namespace ro = gx::render_out;
+  if (!ro::enabled.load() || ro::tail.load() || ro::tail_frames.load() <= 0) return;
+  if (g_clip_end != kNoFrame && g_clip_end < g.last_frame.load()) return;   // the clip stopped before the end
+  ro::emitting.store(true);   // stays on until the scene exits (end()) or the renderer has written the tail
+  ro::tail_done.store([] {
+    host::log("replay: the frames after the end are written");
+    if (auto drain = gx::render_out::drain.load()) drain();
+    std::printf("[RENDER_FRAMES] %llu\n", (unsigned long long)gx::render_out::frames.load()); std::fflush(stdout);
+    gx::render_out::finished.store(true);
+    host::request_exit(0);
+  });
+  ro::tail.store(true);
+  host::log("replay: the replay ran out; up to %d more frames of the match scene are written", ro::tail_frames.load());
+}
+void set_clip_start(int32_t frame) { g_clip_start = frame; gx::render_out::enabled.store(true); }
+void set_clip_end(int32_t frame) { g_clip_end = frame; gx::render_out::enabled.store(true); }
 void set_replay_path(const std::string& path) { g.replay_path = path; }
 
 void begin(int32_t first_frame, int32_t last_frame, const Engine& engine) {
@@ -613,6 +677,7 @@ void begin(int32_t first_frame, int32_t last_frame, const Engine& engine) {
   g.first_frame.store(first_frame);
   g.last_frame.store(last_frame);
   g.frame.store(first_frame);
+  g_clip_sought = false;
   // States for jumping back cover the whole replay: one every two seconds, further apart for a
   // long match so their number stays under kMaxKeptStates. An unpaced run with no test script
   // (the replay compare gates) keeps none.
@@ -633,6 +698,9 @@ void end() {
   if (host::voice::replay::playing()) host::log("voice: replay voice done, %llu voice frames heard", (unsigned long long)host::voice::detail::received_frames());
   host::voice::replay::play_end();
   if (!g.active.exchange(false)) return;
+  gx::render_out::emitting.store(false);
+  if (auto drain = gx::render_out::drain.load()) drain();
+  if (gx::render_out::enabled.load() && !gx::render_out::finished.exchange(true)) { std::printf("[RENDER_FRAMES] %llu\n", (unsigned long long)gx::render_out::frames.load()); std::fflush(stdout); }
   g.paused.store(false);
   g.seeking.store(false);
   g.skip_render.store(false);
@@ -660,6 +728,7 @@ Gate gate(int32_t frame) {
   if (!g.active.load(std::memory_order_relaxed)) return Gate::Run;
   g.frame.store(frame, std::memory_order_relaxed);
   host::voice::replay::play_frame(frame);
+  clip_gate(frame);
   if (g.seeking.load()) {
     const int32_t target = g.seek_target.load();
     if (frame >= target - 1) g.skip_render.store(false);   // the frame before the target is shown again
