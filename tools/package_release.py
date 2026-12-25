@@ -692,6 +692,9 @@ def main():
         shutil.copytree(args.stagebuilder_kit, folder / "StageBuilder")
         for sub in ("exports", "imports", "downloads"):
             (folder / "Mods/StageBuilder" / sub).mkdir(parents=True, exist_ok=True)
+        # The curated custom stages (stages-catalog.json): installed already, and the launcher's Custom stages list.
+        import check_stages_catalog
+        check_stages_catalog.install(folder)
     else:
         print(f"warning: no Stage Builder kit in {args.stagebuilder_kit}: VS Mode > Stage Builder will say its base "
               "stage is missing (run tools/build_stagebuilder_kit.py)", flush=True)

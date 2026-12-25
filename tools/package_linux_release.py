@@ -604,6 +604,9 @@ def main():
     shutil.copytree(args.stagebuilder_kit, folder / 'StageBuilder')
     for sub in ('exports', 'imports', 'downloads'):
         (folder / 'Mods/StageBuilder' / sub).mkdir(parents=True, exist_ok=True)
+    # The curated custom stages (stages-catalog.json): installed already, and the list the launcher's Custom stages shows.
+    import check_stages_catalog
+    check_stages_catalog.install(folder)
     shutil.copy2(UDEV, folder / UDEV.name)
     staging = 'STAGING AGENT-TEST BUILD — NOT FOR PRODUCTION\n\n' if agent_hook else ''
     (folder / 'README.txt').write_text(staging + README.format(

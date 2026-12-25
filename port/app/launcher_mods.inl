@@ -10,6 +10,9 @@
 // Mods\Discs, then the result is checked against the official output hash. Nothing is hosted or
 // mirrored by us and no game data is in the launcher. A save (.gci) goes to Mods\Saves; a finished
 // .iso is copied into Mods\Discs, or stays at its original path when the player adds it to links.txt.
+// Custom stages (the footer's button): the page's second view, the curated Stage Builder stages of this repository's
+// stages-catalog.json (launcher_stage_catalog.h). Get downloads one from the repository, checks its SHA-256 and puts
+// it in Mods\StageBuilder\imports, where the game's Custom stage tile lists it; Remove deletes that file.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <bcrypt.h>
 #pragma comment(lib, "bcrypt.lib")
@@ -1009,6 +1012,47 @@ void refresh_catalog() {
   }
   post_refresh();
 }
+// ---- Custom stages (launcher_stage_catalog.h): the curated Stage Builder stages, the page's second view ----
+namespace sc = launcher::stage_catalog;
+std::mutex g_stage_mutex;
+std::vector<sc::Stage> g_stages;
+bool g_stages_loaded = false;
+bool g_stages_view = false;   // the page shows the custom stages instead of the mods (its footer's Custom stages button)
+std::string stage_key(const std::string& id) { return "stage:" + id; }   // its status and job, apart from the mods'
+fs::path game_path() { return fs::u8path(work_dir()); }
+std::vector<sc::Stage> stage_list() {
+  std::lock_guard<std::mutex> lock(g_stage_mutex);
+  if (!g_stages_loaded) {   // the copy the release carries (StageBuilder\stages-catalog.json), until the published one
+    g_stages = sc::read_file(game_path() / "StageBuilder" / sc::kCatalogFile);
+    g_stages_loaded = true;
+  }
+  return g_stages;
+}
+void refresh_stage_list() {
+  stage_list();
+  std::string body, error;
+  std::vector<sc::Stage> newer;
+  if (!https_get(widen(sc::kHost), widen(std::string(sc::kBasePath) + sc::kCatalogFile), &body, L"") || !sc::parse(body, &newer, &error)) return;
+  { std::lock_guard<std::mutex> lock(g_stage_mutex); g_stages = std::move(newer); }
+  post_refresh();
+}
+void get_stage(sc::Stage stage) {
+  const std::string key = stage_key(stage.id);
+  const auto cancel = begin_job(key);
+  if (!cancel) return;
+  std::error_code ec;
+  fs::create_directories(sc::imports_dir(game_path()), ec);
+  set_status(key, "Downloading...");
+  std::string error;
+  if (!https_get(widen(sc::kHost), widen(sc::url_path(stage)), nullptr, sc::staging_path(game_path(), stage).wstring(), key, stage.size, cancel.get())) {
+    fs::remove(sc::staging_path(game_path(), stage), ec);
+    set_status(key, "The download failed. Check your connection and try again.");
+  } else if (sc::install_downloaded(game_path(), stage, &error)) {
+    set_status(key, "Installed. In the game: VS Mode stage select, the Custom stage tile.");
+  } else set_status(key, error);
+  end_job(key);
+  post_refresh();
+}
 bool tools_present() {
   std::error_code ec;
   return fs::is_regular_file(launcher_dir() / "tools" / kXdeltaTool, ec) && fs::is_regular_file(launcher_dir() / "tools" / kSevenZipTool, ec);
@@ -1016,8 +1060,9 @@ bool tools_present() {
 
 // ---- the page ----
 enum { ID_MOD_BUTTON = 3000, ID_MOD_UPDATE = 4000, ID_MOD_REMOVE = 5000, ID_MOD_TOGGLE = 6000,
-       ID_MOD_FOLDER = 7000, ID_MOD_LINK, ID_MOD_RESCAN, ID_MOD_SKINS = 8000 };
-struct Row { CatalogMod catalog; Installed installed; bool found = false; };
+       ID_MOD_FOLDER = 7000, ID_MOD_LINK, ID_MOD_RESCAN, ID_MOD_STAGES, ID_MOD_SKINS = 8000 };
+// A custom stage's card (stage set): catalog.id and name are the stage's, found is "installed as listed".
+struct Row { CatalogMod catalog; Installed installed; bool found = false; bool stage = false; sc::Stage s; sc::State state = sc::State::Missing; };
 // 20XX Melee 1.03 is built into the game: its card has no download, only the one switch it shares with
 // Settings, Controls (the "melee103" key). Never in the catalog file: launchers before it would refuse
 // the whole published list over a kind they do not know.
@@ -1087,7 +1132,7 @@ const char* pivot_language_name(int v) {
 int disc_skins(const std::string& disc_path, std::string* sets);
 std::vector<Row> g_rows;
 std::vector<HWND> g_buttons, g_updates, g_removes, g_toggles, g_skins;
-HWND g_folder_btn = nullptr, g_link_btn = nullptr, g_rescan_btn = nullptr;
+HWND g_folder_btn = nullptr, g_link_btn = nullptr, g_rescan_btn = nullptr, g_stages_btn = nullptr;
 int g_top = 0;
 bool g_tools_ok = true;
 // Layout units (S() turns them into pixels), relative to the panel's client area.
@@ -1143,6 +1188,14 @@ void refresh_window() {
   std::vector<CatalogMod> catalog;
   { std::lock_guard<std::mutex> lock(g_mutex); catalog = g_catalog; }
   g_rows.clear(); std::set<std::string> listed;
+  if (g_stages_view) {
+    for (const auto& s : stage_list()) {
+      Row row; row.stage = true; row.s = s; row.catalog.id = s.id; row.catalog.name = s.name;
+      row.catalog.credits = launcher::lang::fill(tx("By {name}"), launcher::lang::Args{{"name", s.author}});
+      row.state = sc::state(game_path(), s); row.found = row.state == sc::State::Current;
+      g_rows.push_back(std::move(row));
+    }
+  } else {
   {
     Row row; row.catalog.id = kBuiltin20xx; row.catalog.kind = "builtin"; row.catalog.name = "20XX Melee 1.03";
     row.catalog.credits = "by Hax$ and Altimor. In memory of Hax$.";
@@ -1171,6 +1224,7 @@ void refresh_window() {
     Row row; row.found = true; row.installed = f.second; row.catalog.id = f.first; row.catalog.name = f.second.name;
     g_rows.push_back(std::move(row));
   }
+  }   // the mods' view
   while (g_buttons.size() < g_rows.size()) {
     const int i = (int)g_buttons.size();
     auto make = [&](int id) {
@@ -1262,8 +1316,16 @@ void refresh_window() {
       p[1].style = 0;
       p[1].enabled = true;
     }
+    if (row.stage) {   // Get / Update / Up to date, and Remove
+      const bool stage_busy = is_busy(stage_key(m.id));
+      p[0].label = launcher::lang::txw(stage_busy ? L"Downloading..." : row.state == sc::State::Missing ? L"Get" :
+                                       row.state == sc::State::Different ? L"Update" : L"Up to date");
+      p[0].style = row.state == sc::State::Current ? 0 : STYLE_ACCENT;
+      p[0].enabled = !stage_busy && row.state != sc::State::Current;
+      p[2].enabled = !stage_busy && row.state != sc::State::Missing;
+    }
     for (int k = 0; k < 5; ++k) {
-      p[k].shown = external ? k <= 1 : builtin ? (k == 0 || k == 3) : !(k == 4 && !has_skins && !(m.id == "perfect-pivot" && row.found));
+      p[k].shown = row.stage ? (k == 0 || k == 2) : external ? k <= 1 : builtin ? (k == 0 || k == 3) : !(k == 4 && !has_skins && !(m.id == "perfect-pivot" && row.found));
       if (external && !p[k].shown) { p[k].enabled = false; p[k].label.clear(); }
       drawn += L"|" + std::to_wstring(i) + L":" + std::to_wstring(k) + L":" + std::to_wstring(p[k].place.left) + L"," + std::to_wstring(p[k].place.top) +
                L"," + std::to_wstring(p[k].place.right) + L"," + std::to_wstring(p[k].place.bottom) + L":" + p[k].label + L":" +
@@ -1361,9 +1423,10 @@ void paint_page(HDC dc) {
   auto draw_text = [&](HDC d, const std::wstring& s, RECT r, HFONT f, COLORREF c, UINT fmt, int tracking = 0) { ::draw_text(d, s, r, f, col(c), fmt, tracking); };
   if (bo) launcher::skin::page_background(dc, g_window, client); else vgrad(dc, client, C_CONTENT_TOP, C_CONTENT_BOT);
   const int width = units(client.right), height = units(client.bottom);
-  if (bo) launcher::skin::heading(dc, g_window, L"Mods", S(kPad), S(12));
-  else draw_text(dc, L"MODS", LR(kPad, 26, width - 2 * kPad, 18), g_font_label, C_FAINT, DT_LEFT | DT_SINGLELINE | DT_VCENTER, S(1));
-  draw_text(dc, L"Get downloads each mod from its official release and builds it from your own Melee disc.",
+  if (bo) launcher::skin::heading(dc, g_window, g_stages_view ? L"Custom stages" : L"Mods", S(kPad), S(12));
+  else draw_text(dc, g_stages_view ? L"CUSTOM STAGES" : L"MODS", LR(kPad, 26, width - 2 * kPad, 18), g_font_label, C_FAINT, DT_LEFT | DT_SINGLELINE | DT_VCENTER, S(1));
+  draw_text(dc, g_stages_view ? launcher::lang::txw(L"Stage Builder stages picked for Melee Unlocked. Get puts one in Mods\\StageBuilder\\imports.")
+                              : launcher::lang::txw(L"Get downloads each mod from its official release and builds it from your own Melee disc."),
             LR(kPad, bo ? 52 : 46, width - 2 * kPad, 18), g_font_small, C_DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
   std::map<std::string, std::string> status; std::map<std::string, int> percent;
   { std::lock_guard<std::mutex> lock(g_mutex); status = g_status; percent = g_percent; }
@@ -1375,6 +1438,23 @@ void paint_page(HDC dc) {
     const RECT card = card_rect(slot);
     if (bo) launcher::skin::card(dc, g_window, card); else round_rect(dc, card, 10, C_CARD, C_CARD, C_CARD_BORDER);
     const int x = units(card.left), y = units(card.top), text_w = units(card.right) - 16 - 100 - (x + 44);
+    if (row.stage) {   // check, name, "By ...", installed state and host, then the status or the description
+      draw_check(dc, x + 16, y + 14, row.found);
+      const RECT name = LR(x + 44, y + 10, text_w, 22);
+      if (bo) launcher::skin::melee_text(dc, g_window, widen(m.name), name.left, name.top + S(2), 19, RGB(255, 255, 255), name.right - name.left);
+      else draw_text(dc, widen(m.name), name, g_font_nav, C_TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+      draw_text(dc, widen(m.credits), LR(x + 44, y + 32, text_w, 16), g_font_small, C_FAINT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+      const std::string host = sc::host_name(row.s.host);
+      const std::string state = row.state == sc::State::Current ? "\xE2\x9C\x93 " + tx("Installed") + " | " + host :
+                                row.state == sc::State::Different ? tx("Installed, an older version") + " | " + host : tx("Not installed") + " | " + host;
+      draw_text(dc, widen(state), LR(x + 44, y + 50, text_w, 18), g_font, row.state == sc::State::Current ? C_OK : row.state == sc::State::Different ? C_WARN : C_DIM,
+                DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+      const std::string key = stage_key(m.id);
+      const bool has_status = status.count(key) != 0;
+      draw_text(dc, widen(has_status ? tx(status[key]) : row.s.description), LR(x + 44, y + 70, units(card.right) - 16 - (x + 44), 16), g_font_small,
+                has_status ? C_TEXT : C_DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+      continue;
+    }
     const bool builtin = is_builtin(row), builtin_on = builtin && builtin_20xx_on();
     const bool external = is_external_tool(row);
     if (external) {
@@ -1479,7 +1559,12 @@ void paint_page(HDC dc) {
   // Footer: drops, and the tools check.
   std::string note = tx("Drop a .zip, .7z, .xdelta, .iso or .gci anywhere on the launcher. Saves stay when you remove a pack.");
   COLORREF note_color = C_FAINT;
-  if (status.count("drop")) { note = tx(status["drop"]); note_color = C_TEXT; }
+  if (g_stages_view) {
+    note = stage_list().empty() ? tx("No stage list yet. Press Refresh when you are online.")
+                                : tx("In the game: VS Mode stage select, the Custom stage tile (left of Random) plays any stage here. Your own .sbstage files go in the same folder.");
+    note_color = stage_list().empty() ? C_WARN : C_FAINT;
+  }
+  else if (status.count("drop")) { note = tx(status["drop"]); note_color = C_TEXT; }
   else if (!g_tools_ok) { note = tx("The mod tools are missing (tools\\xdelta3.exe, tools\\7zr.exe). Reinstall Melee Unlocked to use Get."); note_color = C_WARN; }
   draw_text(dc, widen(note), LR(kPad, height - kFooter + 10, width - 2 * kPad, 30), g_font_small, note_color, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
 }
@@ -1510,7 +1595,7 @@ void draw_item_direct(DRAWITEMSTRUCT* di) {
   RECT wr; GetWindowRect(di->hwndItem, &wr); MapWindowPoints(nullptr, g_window, (POINT*)&wr, 2);
   RECT client{}; GetClientRect(g_window, &client);
   const int base = (int)(di->CtlID / 1000) * 1000;
-  const bool footer = di->CtlID == ID_MOD_FOLDER || di->CtlID == ID_MOD_LINK || di->CtlID == ID_MOD_RESCAN;
+  const bool footer = di->CtlID == ID_MOD_FOLDER || di->CtlID == ID_MOD_LINK || di->CtlID == ID_MOD_RESCAN || di->CtlID == ID_MOD_STAGES;
   const RECT r = di->rcItem;
   const bool bo = brawl(); const launcher::skin::Look L = bo ? launcher::skin::look() : launcher::skin::Look{};
   if (bo) fill(di->hDC, r, footer ? L.page : L.raised);   // what is behind it in that look
@@ -1547,9 +1632,15 @@ void layout_footer() {
   if (!g_window) return;
   RECT client{}; GetClientRect(g_window, &client);
   const int h = units(client.bottom);
+  // The stages' view has no "Use it where it is": Refresh and the view switch move up into its place.
+  const int after = g_stages_view ? kPad + 158 : kPad + 316;
+  set_label(g_folder_btn, launcher::lang::txw(g_stages_view ? L"Open stages folder" : L"Open Mods folder"));
+  set_label(g_stages_btn, launcher::lang::txw(g_stages_view ? L"Back to mods" : L"Custom stages"));
+  set_shown(g_link_btn, !g_stages_view);
   MoveWindow(g_folder_btn, S(kPad), S(h - 42), S(150), S(30), TRUE);
   MoveWindow(g_link_btn, S(kPad + 158), S(h - 42), S(150), S(30), TRUE);
-  MoveWindow(g_rescan_btn, S(kPad + 316), S(h - 42), S(100), S(30), TRUE);
+  MoveWindow(g_rescan_btn, S(after), S(h - 42), S(100), S(30), TRUE);
+  MoveWindow(g_stages_btn, S(after + 108), S(h - 42), S(140), S(30), TRUE);
 }
 void choose_link() {
   wchar_t file[32768]{}; OPENFILENAMEW ofn{sizeof ofn}; ofn.hwndOwner = g_main;
@@ -1620,9 +1711,22 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_COMMAND: {
       const int id = LOWORD(wp);
+      if (id == ID_MOD_STAGES) {   // the other view of the page
+        g_stages_view = !g_stages_view; g_top = 0; g_buttons_drawn.clear();
+        if (g_stages_view && !g_launcher_test) std::thread(refresh_stage_list).detach();
+        layout_footer(); refresh_window(); InvalidateRect(w, nullptr, FALSE); return 0;
+      }
+      if (id == ID_MOD_FOLDER && g_stages_view) {
+        std::error_code ec; const fs::path dir = sc::imports_dir(game_path()); fs::create_directories(dir, ec);
+        ShellExecuteW(nullptr, L"open", dir.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL); return 0;
+      }
       if (id == ID_MOD_FOLDER) { std::error_code ec; fs::create_directories(fs::u8path(mods_dir()), ec); ShellExecuteW(nullptr, L"open", widen(mods_dir()).c_str(), nullptr, nullptr, SW_SHOWNORMAL); return 0; }
       if (id == ID_MOD_LINK) { choose_link(); return 0; }
       // Refresh: mods copied into the folder while the page is open show up without leaving it.
+      if (id == ID_MOD_RESCAN && g_stages_view) {
+        if (!g_launcher_test) std::thread(refresh_stage_list).detach();
+        refresh_window(); return 0;
+      }
       if (id == ID_MOD_RESCAN) {
         std::thread(rescan).detach();
         if (!g_launcher_test) std::thread(refresh_catalog).detach();
@@ -1631,6 +1735,15 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
       const int base = (id / 1000) * 1000, index = id - base;
       if (index < 0 || index >= (int)g_rows.size()) return 0;
       const Row row = g_rows[index];
+      if (row.stage) {
+        if (base == ID_MOD_BUTTON && row.state != sc::State::Current && !is_busy(stage_key(row.s.id))) std::thread(get_stage, row.s).detach();
+        else if (base == ID_MOD_REMOVE && row.state != sc::State::Missing) {
+          std::string error;
+          set_status(stage_key(row.s.id), sc::remove(game_path(), row.s, &error) ? "Removed." : error);
+        }
+        PostMessageW(w, WM_MODS_REFRESH, 0, 0);
+        return 0;
+      }
       if (is_external_tool(row)) {
         const std::string url = base == ID_MOD_BUTTON ? row.catalog.page :
                                 base == ID_MOD_UPDATE ? launcher::stage_builder::kProject : "";
@@ -1732,6 +1845,8 @@ void show_page(bool show) {
     g_folder_btn = button(L"Open Mods folder", ID_MOD_FOLDER);
     g_link_btn = button(L"Use it where it is", ID_MOD_LINK);
     g_rescan_btn = button(L"Refresh", ID_MOD_RESCAN);
+    g_stages_btn = button(L"Custom stages", ID_MOD_STAGES);
+    SetWindowLongPtrW(g_stages_btn, GWLP_USERDATA, STYLE_ACCENT);
     g_tools_ok = tools_present();
     if (!g_launcher_test) std::thread(refresh_catalog).detach();
   }

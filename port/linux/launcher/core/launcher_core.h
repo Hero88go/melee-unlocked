@@ -300,6 +300,17 @@ std::string summary();                          // "Mods: none active" / "Mod (1
 std::string mods_dir();
 }  // namespace mods
 
+// The Custom stages view of the Mods page (Windows launcher_mods.inl, the same words): the curated Stage Builder stages
+// of stages-catalog.json (launcher_stage_catalog.h), one card each, Get / Update and Remove. A stage goes to
+// Mods/StageBuilder/imports, where the game's Custom stage tile lists it.
+namespace stages {
+std::vector<mods::Card> cards();          // primary: Get / Update / Up to date; remove: Remove; the rest hidden
+void press(const std::string& id, mods::Slot slot);
+void refresh();                           // the packaged list, then the published one
+std::string folder();                     // Mods/StageBuilder/imports (made when missing)
+std::string footer(mods::Tone* tone);
+}  // namespace stages
+
 namespace friends {
 struct Room {
   std::string name, code, host, mode, mode_label, rules;

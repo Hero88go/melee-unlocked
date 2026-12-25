@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "launcher_core.h"
 #include "core_internal.h"
+#include "launcher_stage_catalog.h"
 #include <cassert>
 #include <chrono>
 #include <cstdio>
@@ -457,6 +458,52 @@ void test_room_password() {
   std::printf("room password: ok\n");
 }
 
+// Custom stages (launcher_stage_catalog.h, core::stages): the packaged list's cards, an install checked against the
+// listed SHA-256 and size, a changed file offered as Update, Remove.
+void test_custom_stages(const fs::path& dir) {
+  namespace sc = launcher::stage_catalog;
+  core::settings::set_dir(dir.string());
+  const std::string bytes = "PK fake stage bytes for the test";
+  write_file(dir / "probe.bin", bytes);
+  const std::string sha = launcher::mod_catalog::sha256_file(dir / "probe.bin");
+  const std::string entry = R"({"id":"pendulum_pit","name":"Pendulum Pit","author":"GHCANX","host":"battlefield",)"
+                            R"("description":"A ball on a rope.","file":"stages/pendulum_pit.sbstage","sha256":")" + sha +
+                            R"(","size":)" + std::to_string(bytes.size()) + "}";
+  std::vector<sc::Stage> list;
+  std::string error;
+  CHECK(sc::parse(R"({"version":1,"stages":[)" + entry + "]}", &list, &error) && list.size() == 1);
+  CHECK(!sc::parse(R"({"version":1,"stages":[)" + entry + "," + entry + "]}", &list, &error));   // listed twice
+  std::string moved = entry;
+  moved.replace(moved.find("stages/pendulum_pit"), 19, "../pendulum_pit");
+  CHECK(!sc::parse(R"({"version":1,"stages":[)" + moved + "]}", &list, &error) && list.empty());
+  CHECK(!sc::parse(R"({"version":2,"stages":[]})", &list, &error));
+  CHECK(sc::host_name("final_destination") == "Final Destination");
+  CHECK(sc::url(sc::Stage{"a", "", "", "", "", "stages/a.sbstage"}) ==
+        "https://raw.githubusercontent.com/Hero88go/melee-unlocked/main/stages/a.sbstage");
+
+  write_file(dir / "StageBuilder/stages-catalog.json", R"({"version":1,"stages":[)" + entry + "]}");
+  auto cards = core::stages::cards();
+  CHECK(cards.size() == 1);
+  CHECK(cards[0].name == "Pendulum Pit" && cards[0].credits == "By GHCANX" && !cards[0].check);
+  CHECK(cards[0].state == "Not installed | Battlefield" && cards[0].line == "A ball on a rope.");
+  CHECK(cards[0].primary.label == "Get" && cards[0].primary.enabled && !cards[0].remove.enabled && !cards[0].toggle.shown);
+
+  const sc::Stage stage = sc::read_file(dir / "StageBuilder/stages-catalog.json").at(0);
+  const fs::path installed = dir / "Mods/StageBuilder/imports/pendulum_pit.sbstage";
+  CHECK(!sc::install(dir, stage, bytes + "x", &error) && !fs::exists(installed));   // not the listed file
+  CHECK(!fs::exists(sc::staging_path(dir, stage)));
+  CHECK(sc::install(dir, stage, bytes, &error) && fs::exists(installed));
+  cards = core::stages::cards();
+  CHECK(cards[0].check && cards[0].primary.label == "Up to date" && !cards[0].primary.enabled && cards[0].remove.enabled);
+  write_file(installed, "an older version");
+  cards = core::stages::cards();
+  CHECK(!cards[0].check && cards[0].primary.label == "Update" && cards[0].primary.enabled);
+  core::stages::press("pendulum_pit", core::mods::Slot::Remove);
+  CHECK(!fs::exists(installed));
+  CHECK(core::stages::folder() == (dir / "Mods/StageBuilder/imports").u8string() && fs::is_directory(installed.parent_path()));
+  std::printf("custom stages: ok\n");
+}
+
 // Lunar Melee auto-upload: off with no line (the player turns it on), lunarupload=1 when on, kept by a save and a load.
 void test_lunar_setting(const fs::path& dir) {
   core::settings::set_dir(dir.string());
@@ -512,6 +559,7 @@ int main() {
   test_links();
   test_slippi_follow(dir);
   test_room_password();
+  test_custom_stages(dir);
   test_lunar_setting(dir);
   core::settings::set_dir(dir.string());
   const auto current = core::internal::launch_build((dir / "melee_source").string());

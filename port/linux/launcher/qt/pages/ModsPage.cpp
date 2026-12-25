@@ -98,10 +98,11 @@ ModsPage::ModsPage(QWidget* parent) : QWidget(parent) {
 
 void ModsPage::shown() {
   core::mods::rescan();
+  core::stages::refresh();
   refresh();
 }
 void ModsPage::refresh() {
-  cards_ = core::mods::cards();
+  cards_ = stages_ ? core::stages::cards() : core::mods::cards();
   update();
 }
 int ModsPage::visible_rows() const {
@@ -114,8 +115,10 @@ void ModsPage::paintEvent(QPaintEvent*) {
   hits_.clear();
   const auto& P = pal();
   const double W = width(), H = height();
-  melee_text::draw(p, L10(QStringLiteral("Mods")), kPad - 4, 22.1, 46, Qt::white, 0, 12);
-  line(p, L10(QStringLiteral("Get downloads each mod from its official release and builds it from your own Melee disc.")),
+  melee_text::draw(p, stages_ ? L10(QStringLiteral("Custom stages")) : L10(QStringLiteral("Mods")), kPad - 4, 22.1, 46,
+                   Qt::white, 0, 12);
+  line(p, stages_ ? L10(QStringLiteral("Stage Builder stages picked for Melee Unlocked. Get puts one in Mods/StageBuilder/imports."))
+                  : L10(QStringLiteral("Get downloads each mod from its official release and builds it from your own Melee disc.")),
        QRectF(kPad, 57, W - 2 * kPad, 16), 11, P.text2);
   const int shown = visible_rows();
   top_ = std::clamp(top_, 0, std::max(0, int(cards_.size()) - shown));
@@ -181,21 +184,32 @@ void ModsPage::paintEvent(QPaintEvent*) {
   }
   // Footer: the drop note (or a drop's status, or the tools warning), then the folder buttons.
   Tone t = Tone::Faint;
-  const QString note = L10(q(core::mods::footer(&t)));
+  const QString note = L10(q(stages_ ? core::stages::footer(&t) : core::mods::footer(&t)));
   p.save();
   p.setFont(font_px(11, QFont::Normal));
   p.setPen(tone(t));
   p.drawText(QRectF(kPad, H - kFooter + 10, W - 2 * kPad, 30), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, note);
   p.restore();
   const bool idle = !core::game::playing();
-  button({"Open Mods folder", true, true, false}, QRectF(kPad, H - 42, 150, 30), F_FOLDER, 0);
-  button({"Use it where it is", true, idle, false}, QRectF(kPad + 158, H - 42, 150, 30), F_LINK, 0);
-  button({"Refresh", true, true, false}, QRectF(kPad + 316, H - 42, 100, 30), F_REFRESH, 0);
+  button({stages_ ? "Open stages folder" : "Open Mods folder", true, true, false}, QRectF(kPad, H - 42, 150, 30), F_FOLDER, 0);
+  button({"Use it where it is", !stages_, idle, false}, QRectF(kPad + 158, H - 42, 150, 30), F_LINK, 0);
+  // The stages' view has no "Use it where it is": Refresh and the view switch move up into its place.
+  const double after = stages_ ? kPad + 158 : kPad + 316;
+  button({"Refresh", true, true, false}, QRectF(after, H - 42, 100, 30), F_REFRESH, 0);
+  // The two views of the page: the mods, and the curated custom stages (core::stages).
+  button({stages_ ? "Back to mods" : "Custom stages", true, true, true}, QRectF(after + 108, H - 42, 140, 30), F_STAGES, 0);
 }
 
 void ModsPage::act(int card, int slot) {
+  if (card == F_STAGES) {
+    stages_ = !stages_;
+    top_ = 0;
+    if (stages_) core::stages::refresh();
+    refresh();
+    return;
+  }
   if (card == F_FOLDER) {
-    const QString dir = q(core::mods::mods_dir());
+    const QString dir = q(stages_ ? core::stages::folder() : core::mods::mods_dir());
     QDir().mkpath(dir);
     QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
     return;
@@ -206,9 +220,19 @@ void ModsPage::act(int card, int slot) {
     if (!picked.isEmpty()) core::mods::link_file(picked.toStdString());
     return;
   }
-  if (card == F_REFRESH) { core::mods::rescan(); return; }
+  if (card == F_REFRESH) {
+    if (stages_) core::stages::refresh();
+    else core::mods::rescan();
+    refresh();
+    return;
+  }
   if (card < 0 || card >= int(cards_.size())) return;
   const auto& c = cards_[size_t(card)];
+  if (stages_) {
+    core::stages::press(c.id, Slot(slot));
+    refresh();
+    return;
+  }
   if (Slot(slot) == Slot::Second && c.second.label == "Add file...") {
     // "Add file...": the downloaded patch zip, .xdelta or disc, installed as a drop is.
     const QString picked = QFileDialog::getOpenFileName(

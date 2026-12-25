@@ -93,6 +93,7 @@ add_test(NAME linux_launcher_watch_directory COMMAND linux_launcher_watch_direct
 # The core alone, as a Qt front end sees it: launcher.ini round trip, the disc check, replay filtering, mod lookup.
 add_executable(linux_launcher_core_test "${PORT}/tests/linux_launcher_core_test.cpp")
 target_link_libraries(linux_launcher_core_test PRIVATE melee_launcher_core)
+target_include_directories(linux_launcher_core_test PRIVATE "${PORT}/third_party")   # launcher_stage_catalog.h
 target_compile_options(linux_launcher_core_test PRIVATE -UNDEBUG)
 add_test(NAME linux_launcher_core COMMAND linux_launcher_core_test)
 # Lunar Melee uploads (port/app/lunar_upload.h), the same test as Windows' port_lunar_upload_test.

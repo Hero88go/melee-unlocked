@@ -18,6 +18,7 @@
 #include "disc_music_export.h"
 #include "launcher_mod_catalog.h"
 #include "launcher_stage_builder.h"
+#include "launcher_stage_catalog.h"
 #include "mod_scan.h"
 #include "updater.h"
 
@@ -1185,3 +1186,126 @@ std::string footer(Tone* tone) {
   return "Drop a .zip, .7z, .xdelta, .iso or .gci anywhere on the launcher. Saves stay when you remove a pack.";
 }
 }  // namespace core::mods
+
+// ---------------------------------------------------------------------------- Custom stages (launcher_stage_catalog.h)
+namespace core::internal {
+namespace {
+namespace sc = launcher::stage_catalog;
+std::mutex g_stage_mutex;
+std::vector<sc::Stage> g_stages;
+bool g_stages_loaded = false;
+std::string stage_key(const std::string& id) { return "stage:" + id; }   // its status and job, apart from the mods'
+fs::path game_path() { return fs::u8path(g_dir); }
+
+std::vector<sc::Stage> stage_list() {
+  std::lock_guard<std::mutex> lock(g_stage_mutex);
+  if (!g_stages_loaded) {   // the copy the release carries, until the published list is read
+    g_stages = sc::read_file(game_path() / "StageBuilder" / sc::kCatalogFile);
+    g_stages_loaded = true;
+  }
+  return g_stages;
+}
+void refresh_stage_list() {
+  stage_list();
+  std::string body, error;
+  std::vector<sc::Stage> newer;
+  if (std::getenv("MELEE_LAUNCHER_TEST_NO_API") || !https_get(std::string("https://") + sc::kHost + sc::kBasePath + sc::kCatalogFile, &body) ||
+      !sc::parse(body, &newer, &error)) return;
+  { std::lock_guard<std::mutex> lock(g_stage_mutex); g_stages = std::move(newer); }
+  core::wake();
+}
+void get_stage(const sc::Stage& stage) {
+  const std::string key = stage_key(stage.id);
+  const auto cancel = begin_job(key);
+  if (!cancel) return;
+  std::error_code ec;
+  fs::create_directories(sc::imports_dir(game_path()), ec);
+  set_status(key, "Downloading...");
+  std::string error;
+  if (!https_get(sc::url(stage), nullptr, sc::staging_path(game_path(), stage), key, stage.size, cancel.get())) {
+    fs::remove(sc::staging_path(game_path(), stage), ec);
+    set_status(key, "The download failed. Check your connection and try again.");
+  } else if (sc::install_downloaded(game_path(), stage, &error)) {
+    set_status(key, "Installed. In the game: VS Mode stage select, the Custom stage tile.");
+  } else set_status(key, error);
+  end_job(key);
+}
+}  // namespace
+}  // namespace core::internal
+
+namespace core::stages {
+namespace in = core::internal;
+using mods::Card;
+using mods::Slot;
+using mods::Tone;
+
+std::vector<Card> cards() {
+  const auto list = in::stage_list();
+  std::map<std::string, std::string> status;
+  std::map<std::string, int> percent;
+  {
+    std::lock_guard<std::mutex> lock(in::g_mutex);
+    status = in::g_status;
+    percent = in::g_percent;
+  }
+  std::vector<Card> out;
+  for (const auto& s : list) {
+    const std::string key = in::stage_key(s.id);
+    const auto state = launcher::stage_catalog::state(in::game_path(), s);
+    const bool busy = in::is_busy(key);
+    Card c;
+    c.id = s.id;
+    c.name = s.name;
+    c.credits = "By " + s.author;
+    c.check = state == launcher::stage_catalog::State::Current;
+    const std::string host = launcher::stage_catalog::host_name(s.host);
+    if (state == launcher::stage_catalog::State::Current) { c.state = "\xE2\x9C\x93 Installed | " + host; c.state_tone = Tone::Ok; }
+    else if (state == launcher::stage_catalog::State::Different) { c.state = "Installed, an older version | " + host; c.state_tone = Tone::Warn; }
+    else c.state = "Not installed | " + host;
+    if (status.count(key)) { c.line = status[key]; c.line_tone = Tone::Text; }
+    else { c.line = s.description; c.line_tone = Tone::Dim; }
+    if (percent.count(key)) c.percent = percent[key];
+    if (busy) c.primary = {"Downloading...", true, false, true};
+    else if (state == launcher::stage_catalog::State::Missing) c.primary = {"Get", true, true, true};
+    else if (state == launcher::stage_catalog::State::Different) c.primary = {"Update", true, true, true};
+    else c.primary = {"Up to date", true, false, false};
+    c.remove = {"Remove", true, state != launcher::stage_catalog::State::Missing && !busy, false};
+    out.push_back(std::move(c));
+  }
+  return out;
+}
+
+void press(const std::string& id, Slot slot) {
+  const auto list = in::stage_list();
+  const auto it = std::find_if(list.begin(), list.end(), [&](const launcher::stage_catalog::Stage& s) { return s.id == id; });
+  if (it == list.end()) return;
+  const auto stage = *it;
+  if (slot == Slot::Primary && !in::is_busy(in::stage_key(id)) &&
+      launcher::stage_catalog::state(in::game_path(), stage) != launcher::stage_catalog::State::Current) {
+    std::thread(in::get_stage, stage).detach();
+  } else if (slot == Slot::Remove) {
+    std::string error;
+    if (launcher::stage_catalog::remove(in::game_path(), stage, &error)) in::set_status(in::stage_key(id), "Removed.");
+    else in::set_status(in::stage_key(id), error);
+  }
+}
+
+void refresh() { std::thread(in::refresh_stage_list).detach(); }
+
+std::string folder() {
+  const auto dir = launcher::stage_catalog::imports_dir(in::game_path());
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  return dir.u8string();
+}
+
+std::string footer(Tone* tone) {
+  if (in::stage_list().empty()) {
+    *tone = Tone::Warn;
+    return "No stage list yet. Press Refresh when you are online.";
+  }
+  *tone = Tone::Faint;
+  return "In the game: VS Mode stage select, the Custom stage tile (left of Random) plays any stage here. Your own "
+         ".sbstage files go in the same folder.";
+}
+}  // namespace core::stages

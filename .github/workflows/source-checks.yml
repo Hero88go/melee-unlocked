@@ -22,6 +22,8 @@ jobs:
           python -m unittest discover -s tools -p release_integration_test.py
           python -m unittest discover -s tools -p test_slp_diff.py
           python -m unittest discover -s tools -p test_post_discord.py
+      - name: Check the custom stages catalog against stages/
+        run: python tools/check_stages_catalog.py
       - name: Check crash report tools
         run: |
           python tools/crash_triage.py --self-test

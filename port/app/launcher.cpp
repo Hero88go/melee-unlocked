@@ -32,6 +32,7 @@
 #include <nlohmann/json.hpp>
 #include "launcher_mod_catalog.h"
 #include "launcher_stage_builder.h"
+#include "launcher_stage_catalog.h"
 #include "mod_scan.h"
 #include "disc_music_export.h"   // the 20XX Hack Pack's music as a music pack (launcher_mods.inl)
 #include <array>
