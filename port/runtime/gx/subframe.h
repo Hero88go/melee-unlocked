@@ -227,6 +227,7 @@ class SubFrameSolver {
   // with the bone's turn). Kept for each present while rollbacks come; what is matched between two is drawn in both.
   struct DrawCentre { uint64_t identity; float sum[3]; float count; };
   mutable std::vector<DrawCentre> centres_, centres_pending_;
+  mutable float shake_shown_[3] = {}, shake_pending_[3] = {};   // the camera's shake in those presents, taken out to compare them
   bool settling_match_ = false;                // rollbacks came lately: the centres are kept
   bool draw_centre(size_t i, const float* pos, const Vertex* vertices, DrawCentre& c) const;
   void camera_settle(double t, std::vector<DrawMatrices>& out) const;

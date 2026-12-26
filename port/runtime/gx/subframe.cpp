@@ -1012,12 +1012,19 @@ void SubFrameSolver::record_bones() {
 // Rollback settling (subframe.h), before the fighters' glide: the view this present has, and on a frame that settles the
 // rigid step from it to the view last shown, moved on by the camera's own pace for the time between the two presents.
 static constexpr double kSettleTicks = 1.5;    // a correction falls to a third in this many ticks
+namespace {
+// A view with its shake taken out (AuthoredPose::quake_shift): the shake steps every tick by itself and is no part of a
+// correction. Until 12-26 a shake ended the settling, and a correction under way dropped at once on every strong hit.
+void still_view(Affine& m, const AuthoredPose& p) {
+  if (p.quake) for (int r = 0; r < 3; ++r) m.m[r * 4 + 3] += m.m[r * 4] * p.quake_shift[0] + m.m[r * 4 + 1] * p.quake_shift[1];
+}
+}  // namespace
 void SubFrameSolver::camera_settle(double t, std::vector<DrawMatrices>&) const {
   const double at = (double)cur_->sequence + t;
   camera_pending_ok_ = false;
   camera_applied_pending_ok_ = false;
-  if (!rollback_settle_enabled() || !camera_current_ || !camera_current_->has_view || camera_current_->quake ||
-      (camera_previous_ && camera_previous_->quake)) { camera_fix_on_ = false; return; }
+  for (float& v : shake_pending_) v = 0;
+  if (!rollback_settle_enabled() || !camera_current_ || !camera_current_->has_view) { camera_fix_on_ = false; return; }
   Affine cur{}, view{}, step{};
   std::memcpy(cur.m, camera_current_->view.data(), sizeof cur.m);
   view = cur;
@@ -1029,7 +1036,13 @@ void SubFrameSolver::camera_settle(double t, std::vector<DrawMatrices>&) const {
     }
     Affine prev{}, inv{};
     std::memcpy(prev.m, camera_previous_->view.data(), sizeof prev.m);
+    still_view(prev, *camera_previous_); still_view(cur, *camera_current_);
     if (invert(prev, inv)) { step = mul(cur, inv); stepped = true; }
+  }
+  {   // the current frame's shake is on screen for the whole tick (Predict)
+    const Affine shaken = view;
+    still_view(view, *camera_current_);
+    for (int r = 0; r < 3; ++r) shake_pending_[r] = view.m[r * 4 + 3] - shaken.m[r * 4 + 3];
   }
   if (settles_camera() && glide_sequence_ != cur_->sequence && camera_shown_ok_) {
     const double ahead = at - camera_shown_at_;
@@ -1348,7 +1361,7 @@ void SubFrameSolver::predict_glide(double t, std::vector<DrawMatrices>& out) con
           bool found = count[f] > 0;
           if (found) {
             float raw[3], on_screen[3], want[3], target[3];
-            for (int c = 0; c < 3; ++c) raw[c] = (float)(then[f][c] / count[f]) + fighter_applied_[f][c];
+            for (int c = 0; c < 3; ++c) raw[c] = (float)(then[f][c] / count[f]) + shake_shown_[c] + fighter_applied_[f][c];
             through(last_fix, raw, on_screen);
             for (int c = 0; c < 3; ++c) {
               // Its own pace, from how far this present already has it beyond the frame's pose; at the very start of a tick
@@ -1357,7 +1370,7 @@ void SubFrameSolver::predict_glide(double t, std::vector<DrawMatrices>& out) con
               want[c] = on_screen[c] + (std::isfinite(pace) && std::abs(pace) < kGlideMax ? (float)ahead * pace : 0.0f);
             }
             through(now_fix_inverse, want, target);
-            for (int c = 0; c < 3; ++c) { o[c] = target[c] - (float)(now[f][c] / count[f]); found = found && std::isfinite(o[c]) && std::abs(o[c]) < kGlideMax; }
+            for (int c = 0; c < 3; ++c) { o[c] = target[c] - (float)(now[f][c] / count[f]) - shake_pending_[c]; found = found && std::isfinite(o[c]) && std::abs(o[c]) < kGlideMax; }
           } else found = corrections.offset((uint32_t)f, o);
           if (!found) { fighter_fix_[f][0] = fighter_fix_[f][1] = fighter_fix_[f][2] = 0; continue; }
           std::memcpy(fighter_fix_[f], o, sizeof o); fighter_fix_at_[f] = (double)cur_->sequence + t; fighter_fix_on_ = true;
@@ -1413,6 +1426,7 @@ void SubFrameSolver::present_shown() const {
   // A new tick on screen: what was shown becomes the tick before (rollback continuation's motion, subframe.h).
   std::memcpy(camera_shown_, camera_pending_, sizeof camera_shown_); camera_shown_at_ = camera_pending_at_; camera_shown_ok_ = camera_pending_ok_;
   centres_.swap(centres_pending_);
+  std::memcpy(shake_shown_, shake_pending_, sizeof shake_shown_);
   std::memcpy(fighter_applied_, fighter_applied_pending_, sizeof fighter_applied_);
   std::memcpy(camera_applied_, camera_applied_pending_, sizeof camera_applied_); camera_applied_ok_ = camera_applied_pending_ok_;
   if (pending_sequence_ != shown_sequence_) {
