@@ -206,7 +206,7 @@ void lose(DrawCall& d) { d.object_generation = ~0ull; d.identity = ~d.identity; 
 }  // namespace
 
 namespace {
-std::unique_ptr<Rebase> g_prepared;   // presentation thread only
+std::unique_ptr<Rebase> g_prepared, g_used;   // presentation thread only; the used one is freed between presents
 std::mutex g_early_mutex;
 std::shared_ptr<const CorrectedScene> g_early;
 std::atomic<bool> g_early_waiting{false};
@@ -219,6 +219,7 @@ void hand_over_correction(std::shared_ptr<const CorrectedScene> scene) {
 }
 
 void prepare_rebase(const Frame& shown) {
+  g_used.reset();
   if (!g_early_waiting.load(std::memory_order_acquire)) return;
   std::shared_ptr<const CorrectedScene> scene;
   {
@@ -297,7 +298,7 @@ bool rebase_previous(Frame& prev, Frame& cur) {
   if (scene_draw) std::memcpy(scene_projection, &scene_draw->xf_regs[0x20], sizeof scene_projection);
 
   std::atomic<uint64_t> all_moved{0}, all_lost{0};
-  solver_parallel(prev.draws.size(), [&](size_t begin, size_t end) {
+  const auto move_draws = [&](size_t begin, size_t end) {
     std::vector<Matrix> was_slots, now_slots;
     uint64_t moved = 0, lost = 0;
     for (size_t i = begin; i < end; ++i) {
@@ -376,7 +377,9 @@ bool rebase_previous(Frame& prev, Frame& cur) {
       ++moved;
     }
     all_moved += moved; all_lost += lost;
-  });
+  };
+  // Only a camera that moved touches most of the draws. A few are done sooner here than the workers wake up.
+  if (view_moved) solver_parallel(prev.draws.size(), move_draws); else move_draws(0, prev.draws.size());
   const uint64_t moved = all_moved;
   uint64_t lost = all_lost;
   const bool changed = to.moved || view_moved || cur.rollback_moved;
@@ -386,6 +389,7 @@ bool rebase_previous(Frame& prev, Frame& cur) {
   }
   cur.discontinuous = false;
   cur.rebased = true;
+  g_used = std::move(work);
   const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
   ++stats.frames; stats.unchanged += !changed; stats.draws += moved; stats.lost += lost;
   stats.seconds += took; stats.worst = std::max(stats.worst, took);
