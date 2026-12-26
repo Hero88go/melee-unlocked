@@ -219,6 +219,9 @@ const u8* rx_part(int count, unsigned base, unsigned stride) { return mu_online.
 #define RX_PREDICTED(c) rx_part((c), RXB_OPNT_PREDICTED_INPUTS, PAD_SIZE * RXB_INPUTS_COUNT)
 #include "../../sourceport/game/shim/mu_online_prediction.inc"
 void camera_tasks() { ++current->cameras; }
+// What the rollback changed on screen is for the renderer only (mu_online.c): nothing here depends on it.
+void correction_capture() {}
+void correction_measure() {}
 // Audio production execution is added below; these declarations match the game header.
 void mu_online_audio_match_start(int, int);
 void mu_online_audio_frame_begin();
