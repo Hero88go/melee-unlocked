@@ -37,7 +37,8 @@
     "args": [
       "--iso",
       "{input:game}"
-    ]
+    ],
+    "opens": "game"
   },
   "saves": [
     "{install}/User/GC"
