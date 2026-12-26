@@ -516,6 +516,7 @@ class ThreadedBackend final : public Backend {
       take_frame:
       // Render every source at least once: EFB resources can depend on earlier commands.
       bool got_new = false;
+      if (subframes && cur >= 0) prepare_rebase(frames[cur]);
       Frame incoming;
       if ((cur < 0 || frames[cur].sequence == rendered_sequence) && queue.try_pop(incoming)) {
         int next = cur < 0 ? 0 : cur ^ 1;
@@ -1046,9 +1047,9 @@ class ThreadedBackend final : public Backend {
             static RebaseStats last_rebase;
             const RebaseStats rebase = rebase_stats();
             if (rebase.frames != last_rebase.frames)
-              host::log("rollback rebase: %llu frames put on the corrected timeline (%llu had nothing to move), %llu draws moved, %llu not in it; mean %.3f ms, worst %.3f",
+              host::log("rollback rebase: %llu frames put on the corrected timeline (%llu had nothing to move), %llu ready before their frame, %llu draws moved, %llu not in it; mean %.3f ms, worst %.3f",
                         (unsigned long long)(rebase.frames - last_rebase.frames), (unsigned long long)(rebase.unchanged - last_rebase.unchanged),
-                        (unsigned long long)(rebase.draws - last_rebase.draws), (unsigned long long)(rebase.lost - last_rebase.lost),
+                        (unsigned long long)(rebase.prepared - last_rebase.prepared), (unsigned long long)(rebase.draws - last_rebase.draws), (unsigned long long)(rebase.lost - last_rebase.lost),
                         (rebase.seconds - last_rebase.seconds) * 1000.0 / (double)(rebase.frames - last_rebase.frames), rebase.worst * 1000.0);
             last_rebase = rebase;
             static uint64_t last_joined = 0;

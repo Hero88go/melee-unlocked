@@ -139,6 +139,17 @@ int main() {
     c.rollback_known = true; c.correction = correction(shown, shown);
     check(gx::rebase_previous(p, c), "an unchanged rollback is taken in");
     for (size_t i = 0; i < p.draws.size(); ++i) check(p.draws[i].authored_pose.get() == was[i], "nothing is rebuilt when nothing moved"); }
+  // Most of the work done between two presents, before the next frame is there: the same picture. Work for another frame is not used.
+  for (const uint64_t about : {uint64_t(10), uint64_t(9)}) {
+    gx::Frame p = frame(10, shown), c = frame(11, next); c.discontinuous = c.rollback_known = true; c.rollback_moved = 0x81;
+    auto scene = correction(shown, truth); scene->shown_sequence = about; c.correction = scene;
+    const uint64_t ready = gx::rebase_stats().prepared;
+    gx::hand_over_correction(scene); gx::prepare_rebase(p);
+    check(gx::rebase_previous(p, c), "a rollback prepared early is taken in");
+    check(gx::rebase_stats().prepared == ready + (about == 10), "the early work is used for its own frame only");
+    for (size_t i = 0; i < p.draws.size(); ++i)
+      for (int k = 0; k < 24; ++k) check(p.draws[i].posMatrices[k] == prev.draws[i].posMatrices[k], "prepared early or not, the same matrices");
+  }
   // A joint the corrected frame does not have: its draws pair with nothing (the item was never there), the rest is as above.
   { gx::Frame p = frame(10, shown), c = frame(11, next); c.discontinuous = c.rollback_known = true; c.rollback_moved = 0x81; c.correction = correction(shown, truth, 3);
     check(gx::rebase_previous(p, c), "a rollback that removed an object is taken in");

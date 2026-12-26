@@ -1337,6 +1337,7 @@ void note_rollback_moved(uint8_t moved) {
   if (!on || !g_discontinuity || g_hard_cut || g_rollback_moved == 0xFF) return;
   g_rollback_known = true;
   g_rollback_moved = moved;
+  if (g_correction && g_correction->has_shown && g_correction->has_true) { g_correction->shown_sequence = g_frame_sequence; hand_over_correction(g_correction); }
 }
 RollbackPictureStats rollback_picture_stats() {
   return {g_rollback_frames.load(std::memory_order_relaxed), g_rollback_unchanged.load(std::memory_order_relaxed)};

@@ -860,6 +860,7 @@ void run_pairing_chunks(size_t n, const std::function<void(size_t, size_t)>& fn)
   pool.run([&](int c) { fn(n * (size_t)c / (size_t)chunks, n * (size_t)(c + 1) / (size_t)chunks); });
 }
 }  // namespace
+void solver_parallel(size_t n, const std::function<void(size_t, size_t)>& fn) { run_pairing_chunks(n, fn); }
 
 // The position rows of draw i that the predict glide follows: paired draws seen through a world
 // camera. Not the HUD (orthographic, screen space), and not a rebuilt vertex stream, whose rows can

@@ -25,16 +25,22 @@ struct CorrectedScene {
   std::vector<MuNativePoseJoint> joints;                 // first_track indexes `tracks`, whose byte offsets index `bytes`
   std::vector<MuNativePoseTrack> tracks;
   std::vector<uint8_t> bytes;
+  uint64_t shown_sequence = 0;                           // the frame on screen
 };
 // Simulation thread: takes a MU_NATIVE_POSE_SHOWN_VIEW or _CORRECTED snapshot into `scene`; false for a malformed one.
 bool add_corrected_snapshot(const MuNativePoseSnapshot& snapshot, CorrectedScene& scene);
 
 struct RebaseStats {
   uint64_t frames = 0, unchanged = 0;                    // rollbacks taken in, and those where no joint or camera differed
+  uint64_t prepared = 0;                                 // those whose joints were ready before their frame was
   uint64_t draws = 0, lost = 0;                          // draws moved to the corrected frame; draws it does not have
   double seconds = 0, worst = 0;
 };
 RebaseStats& rebase_stats();
+// The game has the corrected frame before it goes on to the one that is shown next. Handing it over at once lets the
+// presentation thread do most of the work while that frame is still being made: it then waits for almost none of it.
+void hand_over_correction(std::shared_ptr<const CorrectedScene> scene);   // simulation thread
+void prepare_rebase(const Frame& shown);                                  // presentation thread, between presents
 // Presentation thread, before the two frames are paired. Uses up cur.correction; true when `cur` is now an ordinary
 // neighbour of `prev` (cur.rebased set, cur.discontinuous cleared). False leaves both as they were.
 bool rebase_previous(Frame& prev, Frame& cur);

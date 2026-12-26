@@ -78,6 +78,9 @@ uint64_t& subframe_fighter_joined();
 uint64_t& subframe_fighter_rejected();   // bones whose move stretched: lent to no part
 StageSplitAudit& subframe_stage_split_audit();
 
+// fn(begin, end) over [0, n) on the solver's workers, for the presentation thread only (rollback_rebase.cpp).
+void solver_parallel(size_t n, const std::function<void(size_t, size_t)>& fn);
+
 // Rollback continuation (SubFrameSolver, below) is on: MELEE_ROLLBACK_CONTINUE=0 turns it off for A/B comparison.
 bool rollback_continue_enabled();
 bool rollback_settle_enabled();   // Rollback settling, MELEE_ROLLBACK_SETTLE=0 off

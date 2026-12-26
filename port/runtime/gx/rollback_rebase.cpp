@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "rollback_rebase.h"
 #include "gx_core.h"
+#include "subframe.h"
 #include "Geometry.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <unordered_map>
+#include <mutex>
 namespace gx {
 namespace {
 using NativeMelee::Matrix;
@@ -54,30 +56,38 @@ struct Rebase {
   uint32_t find(uint32_t id) const {
     for (uint32_t at = spread(id) & mask;; at = (at + 1) & mask) if (!ids[at].second || ids[at].first == id) return ids[at].second;
   }
-  // A chain of the shown frame: the same object when nothing on it moved, a new one, or null when a joint of it is gone.
-  std::unordered_map<const AuthoredPose*, Chain> chains;
-  bool moved = false;
+  // The chains of the shown frame, each once (a fighter's draws share them), and for each the same object when nothing on
+  // it moved, a new one, or null when a joint of it is gone.
+  std::vector<const Chain*> shown_chains;
+  std::vector<Chain> chains;
+  std::vector<uint32_t> places;   // open addressing: an index into shown_chains plus one
+  uint32_t place_mask = 0;
+  std::atomic<bool> moved{false};
+
+  std::vector<Chain> keep;   // per draw of the shown frame: its pose, alive until the draws are done
+  uint64_t sequence = 0;     // of that frame
 
   explicit Rebase(std::shared_ptr<const CorrectedScene> s) : scene(std::move(s)) {
     uint32_t size = 64;
     while (size < scene->joints.size() * 4) size *= 2;
     ids.assign(size, {0, 0}); mask = size - 1;
-    tracks_seen.assign(scene->joints.size(), 0);
+    tracks_seen.reset(new std::atomic<uint8_t>[scene->joints.size()]());
     for (uint32_t i = 0; i < scene->joints.size(); ++i) {
       uint32_t at = spread(scene->joints[i].generation) & mask;
       while (ids[at].second && ids[at].first != scene->joints[i].generation) at = (at + 1) & mask;
       if (!ids[at].second) ids[at] = {scene->joints[i].generation, i + 1};
     }
   }
-  std::vector<uint8_t> tracks_seen;   // per joint: its tracks compared already (1 the same, 2 not): every chain of a fighter has them
+  std::unique_ptr<std::atomic<uint8_t>[]> tracks_seen;   // per joint: its tracks compared already (1 the same, 2 not): every chain of a fighter has them
   bool same(const AuthoredJoint& a, uint32_t at) {
     const MuNativePoseJoint& b = scene->joints[at];
     if (a.flags != b.flags || a.anim_flags != b.anim_flags || a.tracks.size() != b.track_count ||
         std::memcmp(a.scale.data(), b.scale, sizeof b.scale) || std::memcmp(a.rotation.data(), b.rotation, sizeof b.rotation) ||
         std::memcmp(a.quat.data(), b.quaternion, sizeof b.quaternion) || std::memcmp(a.translation.data(), b.translation, sizeof b.translation) ||
         a.frame != b.frame || a.rate != b.rate || a.end != b.end || a.rewind != b.rewind) return false;
-    if (!tracks_seen[at]) tracks_seen[at] = same_tracks(a, b) ? 1 : 2;
-    return tracks_seen[at] == 1;
+    uint8_t seen = tracks_seen[at].load(std::memory_order_relaxed);
+    if (!seen) tracks_seen[at].store(seen = same_tracks(a, b) ? 1 : 2, std::memory_order_relaxed);
+    return seen == 1;
   }
   bool same_tracks(const AuthoredJoint& a, const MuNativePoseJoint& b) const {
     for (uint32_t t = 0; t < b.track_count; ++t) {
@@ -105,17 +115,45 @@ struct Rebase {
     }
     return j;
   }
-  Chain chain(const Chain& shown) {
-    if (!shown) return nullptr;
-    const auto was = chains.find(shown.get());
-    if (was != chains.end()) return was->second;
+  uint32_t place_of(const AuthoredPose* c) const {
+    const uint64_t key = (uint64_t)(uintptr_t)c;
+    uint32_t at = spread((uint32_t)(key >> 4) ^ (uint32_t)(key >> 36)) & place_mask;
+    while (places[at] && shown_chains[places[at] - 1]->get() != c) at = (at + 1) & place_mask;
+    return at;
+  }
+  void add(const Chain& c) {
+    if (!c) return;
+    if (places.empty() || shown_chains.size() * 4 >= places.size()) {
+      const size_t size = places.empty() ? 2048 : places.size() * 2;
+      places.assign(size, 0); place_mask = (uint32_t)size - 1;
+      for (uint32_t i = 0; i < shown_chains.size(); ++i) places[place_of(shown_chains[i]->get())] = i + 1;
+    }
+    uint32_t& place = places[place_of(c.get())];
+    if (!place) { shown_chains.push_back(&c); place = (uint32_t)shown_chains.size(); }
+  }
+  const Chain& chain(const Chain& shown) const { return chains[places[place_of(shown.get())] - 1]; }
+  // Every chain of the shown frame once, against the corrected joints, on the solver's workers.
+  void take(const Frame& shown) {
+    sequence = shown.sequence;
+    keep.resize(shown.draws.size());
+    for (size_t i = 0; i < shown.draws.size(); ++i) {
+      keep[i] = shown.draws[i].authored_pose;
+      const AuthoredPose* p = keep[i].get();
+      if (!p || (i && keep[i - 1] == keep[i])) continue;
+      add(p->chain); add(p->right_chain_m); add(p->right_chain_x);
+      for (const AuthoredSlot& s : p->slots) for (const AuthoredBone& b : s.bones) add(b.chain);
+    }
+    chains.resize(shown_chains.size());
+    solver_parallel(shown_chains.size(), [&](size_t begin, size_t end) { for (size_t i = begin; i < end; ++i) chains[i] = corrected(*shown_chains[i]); });
+  }
+  Chain corrected(const Chain& shown) {
     Chain result = shown;
     bool changed = false;
     std::vector<uint32_t> at;
     at.reserve(shown->joints.size());
     for (const AuthoredJoint& j : shown->joints) {
       const uint32_t found = find((uint32_t)j.generation);
-      if (!found || !j.constraints.empty()) { chains.emplace(shown.get(), nullptr); moved = true; return nullptr; }
+      if (!found || !j.constraints.empty()) { moved = true; return nullptr; }
       at.push_back(found - 1);
       changed = changed || !same(j, found - 1);
     }
@@ -134,7 +172,6 @@ struct Rebase {
       for (size_t i = 0; fits && i < worlds.size(); ++i) { pose->joints[i].world = worlds[i]; fits = finite(worlds[i].data(), 12); }
       if (fits) result = std::move(pose); else result = nullptr;
     }
-    chains.emplace(shown.get(), result);
     return result;
   }
 };
@@ -167,6 +204,33 @@ bool envelope_slots(const AuthoredPose& p, std::vector<Matrix>& out) {
 // The corrected frame does not have this draw as the shown one did: it pairs with nothing, and the frame's own holds.
 void lose(DrawCall& d) { d.object_generation = ~0ull; d.identity = ~d.identity; d.authored_pose.reset(); }
 }  // namespace
+
+namespace {
+std::unique_ptr<Rebase> g_prepared;   // presentation thread only
+std::mutex g_early_mutex;
+std::shared_ptr<const CorrectedScene> g_early;
+std::atomic<bool> g_early_waiting{false};
+}  // namespace
+
+void hand_over_correction(std::shared_ptr<const CorrectedScene> scene) {
+  std::lock_guard<std::mutex> lock(g_early_mutex);
+  g_early = std::move(scene);
+  g_early_waiting.store(true, std::memory_order_release);
+}
+
+void prepare_rebase(const Frame& shown) {
+  if (!g_early_waiting.load(std::memory_order_acquire)) return;
+  std::shared_ptr<const CorrectedScene> scene;
+  {
+    std::lock_guard<std::mutex> lock(g_early_mutex);
+    if (g_early && g_early->shown_sequence > shown.sequence) return;   // the frame it is about has not been taken yet
+    scene = std::move(g_early);
+    g_early_waiting.store(false, std::memory_order_relaxed);
+  }
+  if (!scene || scene->shown_sequence != shown.sequence || !scene->has_true) return;
+  g_prepared = std::make_unique<Rebase>(std::move(scene));
+  g_prepared->take(shown);
+}
 
 RebaseStats& rebase_stats() { static RebaseStats s; return s; }
 
@@ -209,7 +273,13 @@ bool rebase_previous(Frame& prev, Frame& cur) {
   if (!on || !scene || !scene->has_shown || !scene->has_true || !cur.rollback_known || cur.hard_cut || prev.sequence + 1 != cur.sequence) return false;
   const auto started = std::chrono::steady_clock::now();
   RebaseStats& stats = rebase_stats();
-  Rebase to(scene);
+  // Mostly done already (prepare_rebase), unless this thread had no moment for it since.
+  std::unique_ptr<Rebase> work = std::move(g_prepared);
+  if (!work || work->scene != scene || work->sequence != prev.sequence || work->keep.size() != prev.draws.size()) {
+    work = std::make_unique<Rebase>(scene);
+    work->take(prev);
+  } else ++stats.prepared;
+  const Rebase& to = *work;
 
   const bool view_moved = scene->shown_view != scene->true_view || scene->shown_quake != scene->true_quake || scene->shown_shift != scene->true_shift;
   const Matrix shown_view = scene->shown_view, true_view = scene->true_view;
@@ -226,83 +296,89 @@ bool rebase_previous(Frame& prev, Frame& cur) {
   uint32_t scene_projection[7] = {};
   if (scene_draw) std::memcpy(scene_projection, &scene_draw->xf_regs[0x20], sizeof scene_projection);
 
-  std::unordered_map<const AuthoredPose*, Chain> poses;   // draws of one PObj share their pose object
-  std::vector<Matrix> was_slots, now_slots;
-  uint64_t moved = 0, lost = 0;
-  for (DrawCall& d : prev.draws) {
-    const Chain shown = d.authored_pose;
-    if (!shown) {
-      // Nothing says where it stood: in the world, seen through the match camera, as scenery is.
-      if (view_moved && scene_draw && d.xf_regs[0x26] == 0 && !std::memcmp(&d.xf_regs[0x20], scene_projection, sizeof scene_projection) &&
-          move_rows(d, position_rows(prev, d), view_step)) ++moved;
-      continue;
-    }
-    // Its camera.
-    std::array<float, 12> view = shown->view;
-    std::array<float, 2> shift = shown->quake_shift;
-    bool quake = shown->quake, view_changed = false;
-    if (view_moved && shown->has_view) {
-      if (shown->view == scene->shown_view) { view = scene->true_view; shift = scene->true_shift; quake = scene->true_quake != 0; view_changed = true; }
-      else if (shown->model_shift) {   // the match camera with this model's own shake on it: the same shake on the corrected one
-        const Matrix own = Multiply(matrix_of(shown->view.data()), shown_inverse), v = Multiply(own, true_view);
-        std::copy(v.begin(), v.end(), view.begin());
-        for (int k = 0; k < 2; ++k) shift[k] += scene->true_shift[k] - scene->shown_shift[k];
-        view_changed = true;
-      } else if (std::find(steady.begin(), steady.end(), shown->view) == steady.end()) {   // the match camera mirrored or moved in the world (a reflection)
-        const Matrix v = Multiply(true_view, Multiply(shown_inverse, matrix_of(shown->view.data())));
-        std::copy(v.begin(), v.end(), view.begin());
-        view_changed = true;
+  std::atomic<uint64_t> all_moved{0}, all_lost{0};
+  solver_parallel(prev.draws.size(), [&](size_t begin, size_t end) {
+    std::vector<Matrix> was_slots, now_slots;
+    uint64_t moved = 0, lost = 0;
+    for (size_t i = begin; i < end; ++i) {
+      DrawCall& d = prev.draws[i];
+      const Chain shown = d.authored_pose;
+      if (!shown) {
+        // Nothing says where it stood: in the world, seen through the match camera, as scenery is.
+        if (view_moved && scene_draw && d.xf_regs[0x26] == 0 && !std::memcmp(&d.xf_regs[0x20], scene_projection, sizeof scene_projection) &&
+            move_rows(d, position_rows(prev, d), view_step)) ++moved;
+        continue;
       }
-    }
-    // Its bones.
-    bool gone = false, pose_changed = false;
-    auto pose = std::shared_ptr<AuthoredPose>();
-    const auto swap_chain = [&](const Chain& from, const auto& put) {
-      if (!from || gone) return;
-      Chain now = to.chain(from);
-      if (!now) { gone = true; return; }
-      if (now == from) return;
+      // Its camera.
+      std::array<float, 12> view = shown->view;
+      std::array<float, 2> shift = shown->quake_shift;
+      bool quake = shown->quake, view_changed = false;
+      if (view_moved && shown->has_view) {
+        if (shown->view == scene->shown_view) { view = scene->true_view; shift = scene->true_shift; quake = scene->true_quake != 0; view_changed = true; }
+        else if (shown->model_shift) {   // the match camera with this model's own shake on it: the same shake on the corrected one
+          const Matrix own = Multiply(matrix_of(shown->view.data()), shown_inverse), v = Multiply(own, true_view);
+          std::copy(v.begin(), v.end(), view.begin());
+          for (int k = 0; k < 2; ++k) shift[k] += scene->true_shift[k] - scene->shown_shift[k];
+          view_changed = true;
+        } else if (std::find(steady.begin(), steady.end(), shown->view) == steady.end()) {   // the match camera mirrored or moved in the world (a reflection)
+          const Matrix v = Multiply(true_view, Multiply(shown_inverse, matrix_of(shown->view.data())));
+          std::copy(v.begin(), v.end(), view.begin());
+          view_changed = true;
+        }
+      }
+      // Its bones.
+      bool gone = false, pose_changed = false;
+      auto pose = std::shared_ptr<AuthoredPose>();
+      const auto swap_chain = [&](const Chain& from, const auto& put) {
+        if (!from || gone) return;
+        Chain now = to.chain(from);
+        if (!now) { gone = true; return; }
+        if (now == from) return;
+        if (!pose) pose = std::make_shared<AuthoredPose>(*shown);
+        put(std::move(now)); pose_changed = true;
+      };
+      if (shown->envelope) {
+        swap_chain(shown->right_chain_m, [&](Chain c) { pose->right_chain_m = std::move(c); });
+        swap_chain(shown->right_chain_x, [&](Chain c) { pose->right_chain_x = std::move(c); });
+        for (size_t s = 0; s < shown->slots.size(); ++s)
+          for (size_t b = 0; b < shown->slots[s].bones.size(); ++b)
+            swap_chain(shown->slots[s].bones[b].chain, [&](Chain c) { pose->slots[s].bones[b].chain = std::move(c); });
+      } else if (shown->chain) swap_chain(shown->chain, [&](Chain c) { pose->chain = std::move(c); });
+      else gone = true;
+      if (gone) { lose(d); ++lost; continue; }
+      if (!pose_changed && !view_changed) continue;
       if (!pose) pose = std::make_shared<AuthoredPose>(*shown);
-      put(std::move(now)); pose_changed = true;
-    };
-    if (shown->envelope) {
-      swap_chain(shown->right_chain_m, [&](Chain c) { pose->right_chain_m = std::move(c); });
-      swap_chain(shown->right_chain_x, [&](Chain c) { pose->right_chain_x = std::move(c); });
-      for (size_t s = 0; s < shown->slots.size(); ++s)
-        for (size_t b = 0; b < shown->slots[s].bones.size(); ++b)
-          swap_chain(shown->slots[s].bones[b].chain, [&](Chain c) { pose->slots[s].bones[b].chain = std::move(c); });
-    } else if (shown->chain) swap_chain(shown->chain, [&](Chain c) { pose->chain = std::move(c); });
-    else gone = true;
-    if (gone) { lose(d); ++lost; continue; }
-    if (!pose_changed && !view_changed) continue;
-    if (!pose) pose = std::make_shared<AuthoredPose>(*shown);
-    pose->view = view; pose->quake_shift = shift; pose->quake = quake || pose->model_shift;
-    // Its matrices: the ones the game would have loaded.
-    const Matrix before_view = shown->has_view ? matrix_of(shown->view.data()) : NativeMelee::Identity();
-    const Matrix after_view = shown->has_view ? matrix_of(view.data()) : NativeMelee::Identity();
-    bool fits = true;
-    if (shown->envelope) {
-      fits = envelope_slots(*shown, was_slots) && envelope_slots(*pose, now_slots) && was_slots.size() == now_slots.size() && was_slots.size() <= 10;
-      float pos[256], nrm[96];
-      std::memcpy(pos, d.posMatrices, sizeof pos); std::memcpy(nrm, d.normalMatrices, sizeof nrm);
-      for (size_t s = 0; fits && s < now_slots.size(); ++s) {
-        const Matrix m = Multiply(after_view, now_slots[s]);
+      pose->view = view; pose->quake_shift = shift; pose->quake = quake || pose->model_shift;
+      // Its matrices: the ones the game would have loaded.
+      const Matrix before_view = shown->has_view ? matrix_of(shown->view.data()) : NativeMelee::Identity();
+      const Matrix after_view = shown->has_view ? matrix_of(view.data()) : NativeMelee::Identity();
+      bool fits = true;
+      if (shown->envelope) {
+        fits = envelope_slots(*shown, was_slots) && envelope_slots(*pose, now_slots) && was_slots.size() == now_slots.size() && was_slots.size() <= 10;
+        float pos[256], nrm[96];
+        std::memcpy(pos, d.posMatrices, sizeof pos); std::memcpy(nrm, d.normalMatrices, sizeof nrm);
+        for (size_t s = 0; fits && s < now_slots.size(); ++s) {
+          const Matrix m = Multiply(after_view, now_slots[s]);
+          Matrix inv;
+          fits = close(Multiply(before_view, was_slots[s]), matrix_of(d.posMatrices + 12 * s)) && finite(m.data(), 12) && inverse(m, inv);
+          if (!fits) break;
+          std::memcpy(pos + 12 * s, m.data(), sizeof(float) * 12);
+          if (9 * s + 9 <= 96) for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) nrm[9 * s + r * 3 + c] = inv[c * 4 + r];
+        }
+        if (fits) { std::memcpy(d.posMatrices, pos, sizeof pos); std::memcpy(d.normalMatrices, nrm, sizeof nrm); }
+      } else {
         Matrix inv;
-        fits = close(Multiply(before_view, was_slots[s]), matrix_of(d.posMatrices + 12 * s)) && finite(m.data(), 12) && inverse(m, inv);
-        if (!fits) break;
-        std::memcpy(pos + 12 * s, m.data(), sizeof(float) * 12);
-        if (9 * s + 9 <= 96) for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) nrm[9 * s + r * 3 + c] = inv[c * 4 + r];
+        fits = inverse(Multiply(before_view, matrix_of(shown->chain->joints.back().world.data())), inv) &&
+               move_rows(d, position_rows(prev, d), Multiply(Multiply(after_view, matrix_of(pose->chain->joints.back().world.data())), inv));
       }
-      if (fits) { std::memcpy(d.posMatrices, pos, sizeof pos); std::memcpy(d.normalMatrices, nrm, sizeof nrm); }
-    } else {
-      Matrix inv;
-      fits = inverse(Multiply(before_view, matrix_of(shown->chain->joints.back().world.data())), inv) &&
-             move_rows(d, position_rows(prev, d), Multiply(Multiply(after_view, matrix_of(pose->chain->joints.back().world.data())), inv));
+      if (!fits) { lose(d); ++lost; continue; }
+      d.authored_pose = std::move(pose);
+      ++moved;
     }
-    if (!fits) { lose(d); ++lost; continue; }
-    d.authored_pose = std::move(pose);
-    ++moved;
-  }
+    all_moved += moved; all_lost += lost;
+  });
+  const uint64_t moved = all_moved;
+  uint64_t lost = all_lost;
   const bool changed = to.moved || view_moved || cur.rollback_moved;
   if (cur.rollback_moved) {
     // Particles rewrite their points every tick, and the corrected ones are not known: this tick they go with the camera.
