@@ -193762,7 +193762,35 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
          {
              break;
          }
-@@ -65,7 +716,7 @@ int mnStageSel_802599EC(void)
+@@ -57,6 +708,27 @@ int mnStageSel_802599EC(void)
+             mnStageSel_803F06D0[i].x4 = 0;
+         }
+     }
++#ifdef MU_NATIVE
++    /* No stage left to draw: every one is switched off in Random Stage Select (or the ones left on are not unlocked). The
++     * loop below then never ends and the game froze (12-26 report). Draw from every stage that can be played instead. */
++    if (i == NUM_STAGES) {
++        int open = 0;
++        for (i = 0; i < NUM_STAGES; i++) {
++            if ((u8) gm_80164330(mnStageSel_803F06D0[i].xA) && mu_te_available(i)) {
++                break;
++            }
++        }
++        if (i == NUM_STAGES) {
++            static u8 playable[NUM_STAGES];
++            for (i = 0; i < NUM_STAGES; i++) {
++                if (gm_80164430(gm_801641CC((u8) mnStageSel_803F06D0[i].xA)) && mu_te_available(i)) {
++                    playable[open++] = (u8) i;
++                }
++            }
++            return open > 0 ? playable[HSD_Randi(open)] : 0;
++        }
++    }
++#endif
+     while (var_r29) {
+         for (i = 0; i < NUM_STAGES; i++) {
+             if (mnStageSel_803F06D0[i].x4 > 0) {
+@@ -65,7 +737,7 @@ int mnStageSel_802599EC(void)
          }
          for (i = 0; i < NUM_STAGES; i++) {
              if (mnStageSel_803F06D0[i].x4 == 0 &&
@@ -193771,7 +193799,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
              {
                  var_r29 = false;
              }
-@@ -75,7 +726,7 @@ int mnStageSel_802599EC(void)
+@@ -75,7 +747,7 @@ int mnStageSel_802599EC(void)
          int tmp = HSD_Randi(NUM_STAGES);
          i = tmp;
          if (mnStageSel_803F06D0[i].x4 == 0) {
@@ -193780,7 +193808,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
                  break;
              }
          }
-@@ -97,6 +748,8 @@ int mnStageSel_802599EC(void)
+@@ -97,6 +769,8 @@ int mnStageSel_802599EC(void)
      return i;
  }
  
@@ -193789,7 +193817,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
  void mnStageSel_80259C28(void)
  {
      HSD_JObj* jobj;
-@@ -106,6 +759,46 @@ void mnStageSel_80259C28(void)
+@@ -106,6 +780,46 @@ void mnStageSel_80259C28(void)
      if (mnStageSel_804D6CA4 != 0) {
          return;
      }
@@ -193836,7 +193864,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
      switch (mnStageSel_804D6CAE) {
      case 30:
          if (!(mnStageSel_804D6CA0 & 0x1000)) {
-@@ -129,20 +822,47 @@ void mnStageSel_80259C28(void)
+@@ -129,20 +843,47 @@ void mnStageSel_80259C28(void)
          lbAudioAx_80024030(3);
          return;
      }
@@ -193889,7 +193917,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
      sfxForward();
  }
  
-@@ -150,6 +870,12 @@ void fn_80259D84(HSD_GObj* gobj)
+@@ -150,6 +891,12 @@ void fn_80259D84(HSD_GObj* gobj)
  {
      struct StageSelUserData* temp_r31 = HSD_GObjGetUserData(gobj);
      HSD_JObj* jobj = GET_JOBJ(gobj);
@@ -193902,7 +193930,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
  
      switch (temp_r31->x2) {
      case 0:
-@@ -166,7 +892,34 @@ void fn_80259D84(HSD_GObj* gobj)
+@@ -166,7 +913,34 @@ void fn_80259D84(HSD_GObj* gobj)
          if (mnStageSel_804D6CAF == 0) {
              mnStageSel_80259C28();
          }
@@ -193937,7 +193965,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
              if (temp_r31->x0 < 0x1E &&
                  mnStageSel_803F06D0[temp_r31->x0].x8 >= 2)
              {
-@@ -175,7 +928,11 @@ void fn_80259D84(HSD_GObj* gobj)
+@@ -175,7 +949,11 @@ void fn_80259D84(HSD_GObj* gobj)
              sfxMove();
              temp_r31->x4 = 0;
              temp_r31->x2 = 2;
@@ -193949,7 +193977,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
          }
          break;
      case 2:
-@@ -204,17 +961,47 @@ void mnStageSel_80259ED8(int id)
+@@ -204,17 +982,47 @@ void mnStageSel_80259ED8(int id)
      u8 _[4];
  
      gobj = GObj_Create(HSD_GOBJ_CLASS_FIGHTER, 5, 0x80);
@@ -194001,7 +194029,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
      temp_r3_2->x0 = id;
      temp_r3_2->x4 = 0;
      temp_r3_2->x2 = 0;
-@@ -232,6 +1019,12 @@ void fn_8025A090(HSD_GObj* gobj)
+@@ -232,6 +1040,12 @@ void fn_8025A090(HSD_GObj* gobj)
      }* temp_r30;
      HSD_JObj* jobj;
  
@@ -194014,7 +194042,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
      jobj = GET_JOBJ(gobj);
      temp_r30 = HSD_GObjGetUserData(gobj);
      var_r3 = mnStageSel_804D6CAE;
-@@ -266,6 +1059,24 @@ void fn_8025A090(HSD_GObj* gobj)
+@@ -266,6 +1080,24 @@ void fn_8025A090(HSD_GObj* gobj)
      }
  }
  
@@ -194039,7 +194067,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
  void fn_8025A310(HSD_GObj* gobj)
  {
      Vec3 sp1C;
-@@ -299,6 +1110,35 @@ void fn_8025A310(HSD_GObj* gobj)
+@@ -299,6 +1131,35 @@ void fn_8025A310(HSD_GObj* gobj)
  
      HSD_JObjSetTranslate(jobj, &sp1C);
      lb_8000B1CC(jobj, NULL, &sp1C);
@@ -194075,7 +194103,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
      for (i = 0; i < 0x1E; i++) {
          if (mnStageSel_803F06D0[i].x8 != 0) {
              lb_8000B1CC(mnStageSel_803F06D0[i].x0, NULL, &sp10);
-@@ -308,6 +1148,11 @@ void fn_8025A310(HSD_GObj* gobj)
+@@ -308,6 +1169,11 @@ void fn_8025A310(HSD_GObj* gobj)
                  if (sp10.y - mnStageSel_803F06D0[i].x10 < sp1C.y &&
                      sp10.y + mnStageSel_803F06D0[i].x10 > sp1C.y)
                  {
@@ -194087,7 +194115,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
                      mnStageSel_804D6CAE = i;
                      return;
                  }
-@@ -325,6 +1170,33 @@ void fn_8025A560(HSD_GObj* gobj)
+@@ -325,6 +1191,33 @@ void fn_8025A560(HSD_GObj* gobj)
      HSD_JObj* jobj = GET_JOBJ(gobj);
      temp_r30 = HSD_GObjGetUserData(gobj);
  
@@ -194121,7 +194149,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
      if (mnStageSel_804D6CAE < 0x16 && (mnStageSel_804D6CAE & 1) &&
          mnStageSel_803F06D0[mnStageSel_804D6CAE].x8 == 0)
      {
-@@ -360,7 +1232,7 @@ void fn_8025A91C(HSD_GObj* gobj)
+@@ -360,7 +1253,7 @@ void fn_8025A91C(HSD_GObj* gobj)
      }
  }
  
@@ -194130,7 +194158,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
  {
      HSD_FogSet(gobj->hsd_obj);
  }
-@@ -372,26 +1244,26 @@ static inline void make_stage_icon(HSD_JObj** out)
+@@ -372,26 +1265,26 @@ static inline void make_stage_icon(HSD_JObj** out)
      HSD_GObj* gobj;
      HSD_JObj* jobj;
      gobj = GObj_Create(4, 5, 0x80);
@@ -194165,7 +194193,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
  }
  
  static inline void make_bg_model(HSD_JObj** out)
-@@ -399,13 +1271,21 @@ static inline void make_bg_model(HSD_JObj** out)
+@@ -399,13 +1292,21 @@ static inline void make_bg_model(HSD_JObj** out)
      HSD_GObj* gobj;
      HSD_JObj* jobj;
      gobj = GObj_Create(4, 5, 0x80);
@@ -194191,7 +194219,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
      *out = gobj->hsd_obj;
  }
  
-@@ -414,13 +1294,13 @@ static inline void make_icon_root(HSD_JObj** icons)
+@@ -414,13 +1315,13 @@ static inline void make_icon_root(HSD_JObj** icons)
      HSD_GObj* gobj;
      HSD_JObj* jobj;
      gobj = GObj_Create(4, 5, 0x80);
@@ -194209,7 +194237,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
      icons[0] = GET_JOBJ(gobj)->child;
      HSD_JObjReqAnimAll(icons[0], 0.0F);
      HSD_JObjAnimAll(icons[0]);
-@@ -439,41 +1319,102 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -439,41 +1340,102 @@ void mnStageSel_Scene_OnEnter(void* arg0)
      Vec3 spCC;
  
      int i;
@@ -194323,7 +194351,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
              gobj->gxlink_prios = 0x11;
              HSD_GObj_SetupProc(gobj, mn_8022BA1C, 5);
          }
-@@ -483,8 +1424,8 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -483,8 +1445,8 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_LObj* lobj1;
              HSD_LObj* lobj2;
              gobj = GObj_Create(3, 4, 0x80);
@@ -194334,7 +194362,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
              HSD_LObjSetNext(lobj1, lobj2);
              HSD_GObjObject_80390A70(gobj, (u8) HSD_GObj_LightKind, lobj1);
              GObj_SetupGXLink(gobj, HSD_GObj_LObjCallback, 0, 0x80);
-@@ -492,7 +1433,7 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -492,7 +1454,7 @@ void mnStageSel_Scene_OnEnter(void* arg0)
  
          {
              HSD_GObj* gobj = GObj_Create(0xE, 0xF, 0);
@@ -194343,7 +194371,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
              HSD_GObjObject_80390A70(gobj, HSD_GObj_FogKind, fog);
              GObj_SetupGXLink(gobj, fn_8025A974, 0, 0x80);
          }
-@@ -518,6 +1459,12 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -518,6 +1480,12 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_JObjAnimAll(temp_r22_4);
          }
  
@@ -194356,7 +194384,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
          make_icon_root(spDC);
  
          for (i = 0; i < 0x12; i++) {
-@@ -529,6 +1476,9 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -529,6 +1497,9 @@ void mnStageSel_Scene_OnEnter(void* arg0)
          for (i = 0; i < 0x1D; i++) {
              mnStageSel_803F06D0[i].x8 =
                  gm_80164430(mnStageSel_803F06D0[i].stkind) ? 2 : 1;
@@ -194366,7 +194394,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
          }
  
          for (i = 0; i <= 0xA; i++) {
-@@ -578,13 +1528,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -578,13 +1549,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
              s32 temp_r22_7;
              HSD_JObj* temp_r23_3;
@@ -194384,7 +194412,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
              temp_r23_3 = gobj->hsd_obj;
              lb_8000C1C0(temp_r23_3, spDC[i]);
              mnStageSel_803F06D0[i + 13].x0 = temp_r23_3;
-@@ -606,13 +1556,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -606,13 +1577,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_JObj* jobj;
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
              HSD_JObj* temp_r22_8;
@@ -194402,7 +194430,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
              temp_r22_8 = gobj->hsd_obj;
              lb_8000C1C0(temp_r22_8, spDC[0x10]);
              do_anim(temp_r22_8, 2);
-@@ -625,14 +1575,14 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -625,14 +1596,14 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
              s32 temp_r22_9;
              HSD_JObj* temp_r23_6;
@@ -194421,7 +194449,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
  
              temp_r23_6 = gobj->hsd_obj;
              lb_8000C1C0(temp_r23_6, spDC[i]);
-@@ -650,24 +1600,39 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -650,24 +1621,39 @@ void mnStageSel_Scene_OnEnter(void* arg0)
                  break;
              }
          }
@@ -194465,7 +194493,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
                  g = gobj;
                  jobj2 = jobj;
                  HSD_GObj_SetupProc(g, fn_8025A310, 2);
-@@ -680,20 +1645,24 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -680,20 +1666,24 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_JObj* jobj;
              HSD_GObj* gobj;
              gobj = GObj_Create(HSD_GOBJ_CLASS_FIGHTER, 5, 0x80);
@@ -194494,7 +194522,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
                  userdata->x4 = 0;
                  userdata->x2 = 0;
              }
-@@ -702,13 +1671,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -702,13 +1692,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
          {
              HSD_JObj* jobj;
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
@@ -194512,7 +194540,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
  
              {
                  HSD_GObj* g;
-@@ -735,14 +1704,14 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -735,14 +1725,14 @@ void mnStageSel_Scene_OnEnter(void* arg0)
              HSD_JObj* jobj;
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
              HSD_JObj* temp_r3_15 =
@@ -194531,7 +194559,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
              jobj = gobj->hsd_obj;
              temp_r3_16 = HSD_MemAlloc(sizeof(*temp_r3_16));
              GObj_InitUserData(gobj, 4, HSD_Free, temp_r3_16);
-@@ -763,18 +1732,104 @@ static inline HSD_PadStatus* get_pad(u8 i)
+@@ -763,18 +1753,104 @@ static inline HSD_PadStatus* get_pad(u8 i)
  /// OnFrame
  void mnStageSel_Scene_OnFrame(void)
  {
@@ -194636,7 +194664,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
          gm_801A4B60();
          return;
      }
-@@ -819,15 +1874,68 @@ void mnStageSel_Scene_OnFrame(void)
+@@ -819,15 +1895,68 @@ void mnStageSel_Scene_OnFrame(void)
          mnStageSel_804D6CA4 -= 1;
          return;
      }
@@ -194705,7 +194733,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
          gm_801A4B60();
      }
  }
-@@ -838,6 +1946,10 @@ void mnStageSel_Scene_OnExit(UNUSED void* exit_data)
+@@ -838,6 +1967,10 @@ void mnStageSel_Scene_OnExit(UNUSED void* exit_data)
          lbArchive_80016EFC(mnStageSel_804D6C94);
          mnStageSel_804D6C94 = NULL;
      }
@@ -194716,7 +194744,7 @@ index dfb2b55106a82efbe95ad5a3ac1d15ae809dad0e..558d5a2b3ac782d6088cf677c4ffa3f0
      {
          SSSData* sss = sss_data;
          sss->start_game = mnStageSel_804D6CAF == 2 ? true : false;
-@@ -851,10 +1963,22 @@ void mnStageSel_Scene_OnExit(UNUSED void* exit_data)
+@@ -851,10 +1984,22 @@ void mnStageSel_Scene_OnExit(UNUSED void* exit_data)
  
  int mnSelStageRandom(void)
  {

@@ -12,6 +12,9 @@
 
 #include "mu_native.h"
 
+const char* mu_test_getenv(const char* name);
+unsigned long strtoul(const char* text, char** end, int base);
+
 static const u8 shield_rgb[][3] = {
     {0xF2, 0x59, 0x59}, {0x66, 0x66, 0xFF}, {0xFF, 0xBF, 0x40}, {0x4D, 0xE6, 0x4D}, {0x4D, 0xE6, 0xE6},
     {0xF2, 0x59, 0xF2}, {0xFF, 0x9C, 0x00}, {0xAF, 0xFF, 0x25}, {0xFF, 0x76, 0xFA}, {0xA0, 0x49, 0xE2},
@@ -134,6 +137,11 @@ static void te_rules(void)
 void mu_te_css_rules(int doubles)
 {
     static int booted;
+    /* Tests: the Random Stage Select switches as a save could hold them (hexadecimal; 0 is every stage off). */
+    const char* switches = mu_test_getenv("MELEE_TEST_STAGE_SWITCHES");
+    if (switches != NULL && *switches) {
+        gmMainLib_GetGamePrefs()->stage_mask = (u32) strtoul(switches, NULL, 16);
+    }
     if (!mu_te_general()) {
         return;
     }
