@@ -139,7 +139,7 @@ struct Rebase {
     for (size_t i = 0; i < shown.draws.size(); ++i) {
       keep[i] = shown.draws[i].authored_pose;
       const AuthoredPose* p = keep[i].get();
-      if (!p || (i && keep[i - 1] == keep[i])) continue;
+      if (!p || scene->still(shown.draws[i].owner_player) || (i && keep[i - 1] == keep[i])) continue;
       add(p->chain); add(p->right_chain_m); add(p->right_chain_x);
       for (const AuthoredSlot& s : p->slots) for (const AuthoredBone& b : s.bones) add(b.chain);
     }
@@ -329,9 +329,10 @@ bool rebase_previous(Frame& prev, Frame& cur) {
       }
       // Its bones.
       bool gone = false, pose_changed = false;
+      const bool still = scene->still(d.owner_player);
       auto pose = std::shared_ptr<AuthoredPose>();
       const auto swap_chain = [&](const Chain& from, const auto& put) {
-        if (!from || gone) return;
+        if (!from || gone || still) return;
         Chain now = to.chain(from);
         if (!now) { gone = true; return; }
         if (now == from) return;

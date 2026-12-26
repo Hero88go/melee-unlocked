@@ -150,6 +150,13 @@ int main() {
     for (size_t i = 0; i < p.draws.size(); ++i)
       for (int k = 0; k < 24; ++k) check(p.draws[i].posMatrices[k] == prev.draws[i].posMatrices[k], "prepared early or not, the same matrices");
   }
+  // Only the camera and the item moved: the fighter's joints are not looked at, and it is seen through the right camera.
+  { State half = truth; half.x = shown.x; half.head = shown.head;
+    gx::Frame p = frame(10, shown), c = frame(11, next); const gx::Frame r = frame(10, half);
+    c.discontinuous = c.rollback_known = true; c.rollback_moved = 0x80; auto scene = correction(shown, half); scene->moved = 0x80; c.correction = scene;
+    check(gx::rebase_previous(p, c), "a rollback that moved the camera is taken in");
+    for (size_t i = 0; i < p.draws.size(); ++i)
+      for (int k = 0; k < 24; ++k) check(std::abs(p.draws[i].posMatrices[k] - r.draws[i].posMatrices[k]) < 2e-3f, "a fighter that stayed is seen through the corrected camera"); }
   // A joint the corrected frame does not have: its draws pair with nothing (the item was never there), the rest is as above.
   { gx::Frame p = frame(10, shown), c = frame(11, next); c.discontinuous = c.rollback_known = true; c.rollback_moved = 0x81; c.correction = correction(shown, truth, 3);
     check(gx::rebase_previous(p, c), "a rollback that removed an object is taken in");

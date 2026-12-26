@@ -245,6 +245,7 @@ class SubFrameSolver {
   bool group_step_ok_[8] = {};
   uint64_t bones_sequence_ = 0;
   void record_bones();
+  bool bones_wanted_ = false;                  // the last rollback had no corrected frame (Frame::rebased)
   mutable bool rb_bones_[8] = {};              // this rollback's frame moves the fighter bone by bone
   mutable std::vector<int32_t> rb_bone_;       // per draw: its entry in bones_, -1 none
   void camera_settle_apply(std::vector<DrawMatrices>& out) const;

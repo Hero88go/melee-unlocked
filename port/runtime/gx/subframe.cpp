@@ -619,16 +619,18 @@ void SubFrameSolver::set_frames(const Frame* prev, const Frame* cur) {
       }
     }
   }
-  if (rollback_continue_) { rolled_sequence_ = cur->sequence; rolled_mask_ = cur->rollback_known ? cur->rollback_moved : 0xFF; }
+  if (rollback_continue_) { rolled_sequence_ = cur->sequence; rolled_mask_ = cur->rollback_known ? cur->rollback_moved : 0xFF; bones_wanted_ = true; }
   // Rebased (rollback_rebase.h): both frames are on the corrected timeline and every draw paired above. Only what the
   // rollback moved of the picture on screen settles.
-  else if (cur->rebased && cur->rollback_moved && !cur->hard_cut && !menu_mode_) { rolled_sequence_ = cur->sequence; rolled_mask_ = cur->rollback_moved; }
+  else if (cur->rebased && cur->rollback_moved && !cur->hard_cut && !menu_mode_) { rolled_sequence_ = cur->sequence; rolled_mask_ = cur->rollback_moved; bones_wanted_ = false; }
   settle_ = rollback_settle_enabled() && !menu_mode_ && !cur->hard_cut &&
             (rollback_continue_ || (!cur->discontinuous && rolled_sequence_ && (rolled_sequence_ + 1 == cur->sequence || rolled_sequence_ == cur->sequence)));
   if (cur->hard_cut || menu_mode_) { camera_fix_on_ = fighter_fix_on_ = false; camera_shown_ok_ = false; bones_sequence_ = 0; }
   // Only while rollbacks come (the last 10 seconds had one): offline nothing here runs.
   settling_match_ = rollback_settle_enabled() && !menu_mode_ && rolled_sequence_ && cur->sequence - rolled_sequence_ < 600;
-  if (!cur->discontinuous && prev && !menu_mode_ && rolled_sequence_ && cur->sequence - rolled_sequence_ < 600 && rollback_settle_enabled()) record_bones();
+  if (!cur->discontinuous && prev && !menu_mode_ && rolled_sequence_ && cur->sequence - rolled_sequence_ < 600 && rollback_settle_enabled() &&
+      (bones_wanted_ || settle_)) record_bones();   // only a rollback without its corrected frame moves bones by their last step
+  else if (bones_sequence_ + 4 < cur->sequence) for (bool& ok : group_step_ok_) ok = false;
   // Reserve a disjoint range of the blend buffer for every draw whose geometry is animated, so the
   // parallel solver chunks can fill them without sharing anything.
   size_t blended_vertices = 0;

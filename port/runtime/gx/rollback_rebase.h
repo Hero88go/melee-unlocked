@@ -26,6 +26,8 @@ struct CorrectedScene {
   std::vector<MuNativePoseTrack> tracks;
   std::vector<uint8_t> bytes;
   uint64_t shown_sequence = 0;                           // the frame on screen
+  uint8_t moved = 0xFF;                                  // Frame::rollback_moved: a fighter it leaves out is as it was shown
+  bool still(uint8_t owner) const { return owner < 6 && !(moved >> owner & 1); }
 };
 // Simulation thread: takes a MU_NATIVE_POSE_SHOWN_VIEW or _CORRECTED snapshot into `scene`; false for a malformed one.
 bool add_corrected_snapshot(const MuNativePoseSnapshot& snapshot, CorrectedScene& scene);
