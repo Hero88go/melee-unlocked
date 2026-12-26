@@ -104,6 +104,9 @@ TextureSnapshotCache g_texture_snapshots;
 uint64_t g_frame_sequence = 0;
 bool g_discontinuity = false;   // simulation thread only, like the rest of this file's state
 bool g_hard_cut = false;        // the pending discontinuity includes one that was not an online rollback
+bool g_rollback_known = false;  // note_rollback_moved answered for the pending rollback
+uint8_t g_rollback_moved = 0;
+std::atomic<uint64_t> g_rollback_frames{0}, g_rollback_unchanged{0};
 std::atomic<int> g_stock_hud_scale{100}, g_damage_hud_scale{100};
 std::atomic<bool> g_hide_percents{false};   // Damage percents: Hidden (Source Port, bit 16 of hud_scales)
 std::atomic<bool> g_pal_stock_hud{false};
@@ -1022,8 +1025,16 @@ void bp_write(uint32_t value) {
         g_frame.tick = host::tick_timing();
         g_frame.discontinuous = g_discontinuity;
         g_frame.hard_cut = g_hard_cut;
+        g_frame.rollback_known = g_discontinuity && !g_hard_cut && g_rollback_known;
+        g_frame.rollback_moved = g_frame.rollback_known ? g_rollback_moved : 0;
+        if (g_discontinuity && !g_hard_cut) g_rollback_frames.fetch_add(1, std::memory_order_relaxed);
+        if (g_frame.rollback_known && !g_frame.rollback_moved) {
+          g_frame.discontinuous = false;   // the frame shown before this one was right: an ordinary tick
+          g_rollback_unchanged.fetch_add(1, std::memory_order_relaxed);
+        }
         g_discontinuity = false;
         g_hard_cut = false;
+        g_rollback_known = false;
         g_frame.test_fill = latency_test_fill();
         // A replay viewer on the way to a jump's target simulates frames nobody sees: they are not
         // handed to the renderer, and the next frame that is shown is not the last shown one's neighbour.
@@ -1308,7 +1319,22 @@ static size_t parse_command_inner(const uint8_t* d, size_t len) {
 
 }  // namespace
 
-void mark_discontinuity(bool rollback) { g_discontinuity = true; if (!rollback) g_hard_cut = true; }
+void mark_discontinuity(bool rollback) {
+  // A second jump before a frame is finished: what is known is about a frame that was never shown.
+  g_rollback_known = false;
+  if (g_discontinuity && rollback) g_rollback_moved = 0xFF; else g_rollback_moved = 0;
+  g_discontinuity = true;
+  if (!rollback) g_hard_cut = true;
+}
+void note_rollback_moved(uint8_t moved) {
+  static const bool on = [] { const char* v = std::getenv("MELEE_ROLLBACK_KNOWN"); return !(v && *v == '0'); }();
+  if (!on || !g_discontinuity || g_hard_cut || g_rollback_moved == 0xFF) return;
+  g_rollback_known = true;
+  g_rollback_moved = moved;
+}
+RollbackPictureStats rollback_picture_stats() {
+  return {g_rollback_frames.load(std::memory_order_relaxed), g_rollback_unchanged.load(std::memory_order_relaxed)};
+}
 static std::atomic<bool> g_subframes_active{false};
 void set_subframes_active(bool active) { g_subframes_active.store(active, std::memory_order_relaxed); }
 bool subframes_active() { return g_subframes_active.load(std::memory_order_relaxed); }

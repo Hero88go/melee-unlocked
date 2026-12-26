@@ -2744,6 +2744,7 @@ uint8_t replay_gate(int32_t frame, uint8_t phase);
 // started from, the target of a re-run) and the one taken after the current tick's frame (the next
 // tick's start). Going back drops the second: the re-run's own frame replaces it.
 constexpr uint8_t CMD_TICK_REDO = 0xC7;
+constexpr uint8_t CMD_ROLLBACK_MOVED = 0xCA;   // what a rollback changed of the frame on screen (shim/mu_online.c, gx::note_rollback_moved)
 constexpr int32_t kRedoBase = -900000;   // above the Lab's state, below any match frame
 uint8_t tick_redo(uint8_t op) {
   static int32_t next_id = kRedoBase, start_id = 0, end_id = 0;   // 0: none kept
@@ -3240,6 +3241,12 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
   // Console capture/load bypass Slippi dispatch altogether. A failed load never resumes as if
   // it succeeded; the shim exits this session with an explicit epoch/body diagnostic.
   auto& console = yougame::console::console_engine();
+  // For the renderer only, in a Slippi match and in a console one: no Slippi command, so it stays out of their checks.
+  if (command == CMD_ROLLBACK_MOVED && payload && payload_size == 1) {
+    if (response_size) *response_size = 0;
+    gx::note_rollback_moved(payload[0]);
+    return 0;
+  }
   if (command == 0xE6 && payload_size == 1 && payload[0] == 10) {
     if (response_size) *response_size = 0;
     const auto pick = yougame::friends::css_pick(console.config().settings_digest);

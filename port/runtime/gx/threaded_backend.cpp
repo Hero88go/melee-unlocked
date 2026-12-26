@@ -1031,6 +1031,13 @@ class ThreadedBackend final : public Backend {
                         (unsigned long long)(g.draws - last_glide.draws), (unsigned long long)(g.ticks - last_glide.ticks),
                         (unsigned long long)(g.arrival_ticks - last_glide.arrival_ticks), g.largest);
             last_glide = g;
+            static RollbackPictureStats last_rollbacks;
+            const RollbackPictureStats rollbacks = rollback_picture_stats();
+            if (rollbacks.rollbacks != last_rollbacks.rollbacks)
+              host::log("rollback picture: %llu frames after a rollback, %llu of them had changed nothing on screen",
+                        (unsigned long long)(rollbacks.rollbacks - last_rollbacks.rollbacks),
+                        (unsigned long long)(rollbacks.unchanged - last_rollbacks.unchanged));
+            last_rollbacks = rollbacks;
             static uint64_t last_joined = 0;
             if (subframe_fighter_joined() != last_joined)
               host::log("fighter joined: %llu fighter draws that could not be sampled moved with their fighter",

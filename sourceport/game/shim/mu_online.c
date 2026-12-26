@@ -35,6 +35,8 @@ char* getenv(const char* name);
 #include <melee/cm/camera.h>
 #include <melee/ft/forward.h>
 #include <melee/ft/ftlib.h>
+#include <melee/ft/ftparts.h>
+#include <melee/ft/fighter.h>
 #include <melee/ft/types.h>
 #include <melee/gm/gmvs.h>
 #include <melee/gm/gmscene.h>
@@ -219,6 +221,12 @@ typedef struct DesyncLocal {
     u16 recovery_percent[4];
 } DesyncLocal;
 
+/* A fighter of the last frame shown, as a rollback found it (correction_capture): where each of its bones was. */
+typedef struct CorrectionSeen {
+    int bones;   /* 0: not on screen */
+    f32 at[MAX_FT_PARTS][3];
+} CorrectionSeen;
+
 typedef struct MuOnlineState {
     int active;               /* an online match is running */
     int pending;              /* an online match has been negotiated and waits for its scene */
@@ -293,14 +301,14 @@ typedef struct MuOnlineState {
     /* Frames whose seed took players' RNG bits, and rollbacks a prediction marked for them forced. */
     unsigned int rng_bit_frames, rng_rollbacks;
     unsigned int despawns;    /* remote fighters removed after a disconnect */
-    /* Correction size: fighter positions when a rollback loaded, compared with the re-simulated
-     * state at the same frame (the visible snap). */
-    float corr_pos[ONLINE_PORTS][2];
-    u8 corr_valid[ONLINE_PORTS];
+    /* What a rollback changed of the last frame shown (correction_capture, correction_measure): each fighter (and
+     * its partner) and the camera as that frame was predicted, against the same frame simulated again. */
+    CorrectionSeen corr_seen[ONLINE_PORTS][2];
+    Vec3 corr_eye, corr_interest;
     int corr_pending;
     double corr_sum;
     float corr_max;
-    unsigned int corr_n, corr_over1, corr_over4;
+    unsigned int corr_n, corr_over1, corr_over4, corr_none;
     /* How long rollbacks take, trigger to done, in microseconds: the longest, the total, and how
      * many ran past 8 ms and past a whole frame (16.7 ms, a frame the player could see drop). */
     unsigned long long rollback_start_ticks;
@@ -634,43 +642,120 @@ static int capture_state(int frame)
     return result == 0;
 }
 
+/* How far a bone (or the camera) has to be from where it was shown to count as moved: under half a pixel at 1080p. */
+#define CORRECTION_SEEN 0.05f
+#define CORRECTION_CAMERA 0x80
+#define CMD_ROLLBACK_MOVED 0xCA   /* source_host.cpp: gx::note_rollback_moved */
+
+static Fighter* correction_fighter(int port, int partner)
+{
+    HSD_GObj* gobj = player_slots[port].player_entity[partner];
+    Fighter* fp = gobj != NULL ? gobj->user_data : NULL;
+    if (fp == NULL || fp->is_sleeping || !ftLib_80086A8C(gobj) || fp->parts == NULL ||
+        (unsigned) fp->kind >= FT_KIND_TABLE_MAX || DP(ftPartsTable[fp->kind]) == NULL) {
+        return NULL;
+    }
+    return fp;
+}
+
+static int correction_bones(const Fighter* fp)
+{
+    const int n = (int) DP(ftPartsTable[fp->kind])->parts_num;
+    return n < MAX_FT_PARTS ? n : MAX_FT_PARTS;
+}
+
+/* The state the last frame shown was drawn from, just before a rollback loads an older one over it. */
 static void correction_capture(void)
 {
-    int p;
+    int p, partner, i;
     for (p = 0; p < online_ports(); p++) {
-        HSD_GObj* gobj = player_slots[p].player_entity[0];
-        Fighter* fp = gobj != NULL ? gobj->user_data : NULL;
-        mu_online.corr_valid[p] = (u8) (fp != NULL);
-        if (fp != NULL) {
-            mu_online.corr_pos[p][0] = fp->cur_pos.x;
-            mu_online.corr_pos[p][1] = fp->cur_pos.y;
+        for (partner = 0; partner < 2; partner++) {
+            CorrectionSeen* seen = &mu_online.corr_seen[p][partner];
+            Fighter* fp = correction_fighter(p, partner);
+            seen->bones = 0;
+            if (fp == NULL) {
+                continue;
+            }
+            mu_refresh_part_matrices(fp);   /* as camera_tasks does for the re-run frame; the load replaces it all */
+            seen->bones = correction_bones(fp);
+            for (i = 0; i < seen->bones; i++) {
+                const HSD_JObj* j = fp->parts[i].joint;
+                seen->at[i][0] = j != NULL ? j->mtx[0][3] : 0.0f;
+                seen->at[i][1] = j != NULL ? j->mtx[1][3] : 0.0f;
+                seen->at[i][2] = j != NULL ? j->mtx[2][3] : 0.0f;
+            }
         }
     }
+    HSD_CObjGetEyePosition(Camera_80030A50()->hsd_obj, &mu_online.corr_eye);
+    HSD_CObjGetInterest(Camera_80030A50()->hsd_obj, &mu_online.corr_interest);
     mu_online.corr_pending = 1;
 }
+
+static f32 correction_distance(f32 x, f32 y, f32 z)
+{
+    return sqrtf(x * x + y * y + z * z);
+}
+
+/* The frame that was on screen, simulated again with the pads that really came: which fighters are not where they
+ * were shown, for the renderer (gx::note_rollback_moved). Called once a rollback, when the re-run reaches that frame,
+ * the one before the rollback's last. Until 12-26 this compared after the last frame, so the log counted a whole
+ * frame of ordinary movement as correction: most rollbacks change nothing that is on screen. */
 static void correction_measure(void)
 {
-    int p;
-    float worst = 0.0f;
+    int p, partner, i;
+    f32 worst = 0.0f;
+    u8 moved = 0;
+    Vec3 eye, interest;
     if (!mu_online.corr_pending) {
         return;
     }
     mu_online.corr_pending = 0;
     for (p = 0; p < online_ports(); p++) {
-        HSD_GObj* gobj = player_slots[p].player_entity[0];
-        Fighter* fp = gobj != NULL ? gobj->user_data : NULL;
-        float dx, dy, d;
-        if (fp == NULL || !mu_online.corr_valid[p]) {
-            continue;
-        }
-        dx = fp->cur_pos.x - mu_online.corr_pos[p][0];
-        dy = fp->cur_pos.y - mu_online.corr_pos[p][1];
-        d = sqrtf(dx * dx + dy * dy);
-        if (d > worst) {
-            worst = d;
+        for (partner = 0; partner < 2; partner++) {
+            const CorrectionSeen* seen = &mu_online.corr_seen[p][partner];
+            const Fighter* fp = correction_fighter(p, partner);
+            f32 most = 0.0f;
+            if (fp == NULL || seen->bones == 0) {
+                if ((fp == NULL) != (seen->bones == 0)) {
+                    moved |= (u8) (1 << p);
+                }
+                continue;
+            }
+            if (correction_bones(fp) != seen->bones) {   /* another fighter now (Zelda, Sheik) */
+                moved |= (u8) (1 << p);
+                continue;
+            }
+            for (i = 0; i < seen->bones; i++) {
+                const HSD_JObj* j = fp->parts[i].joint;
+                f32 d;
+                if (j == NULL) {
+                    continue;
+                }
+                d = correction_distance(j->mtx[0][3] - seen->at[i][0], j->mtx[1][3] - seen->at[i][1],
+                                        j->mtx[2][3] - seen->at[i][2]);
+                if (!(d <= most)) {
+                    most = d;
+                }
+            }
+            if (!(most <= CORRECTION_SEEN)) {
+                moved |= (u8) (1 << p);
+            }
+            if (most > worst) {
+                worst = most;
+            }
         }
     }
+    HSD_CObjGetEyePosition(Camera_80030A50()->hsd_obj, &eye);
+    HSD_CObjGetInterest(Camera_80030A50()->hsd_obj, &interest);
+    if (!(correction_distance(eye.x - mu_online.corr_eye.x, eye.y - mu_online.corr_eye.y,
+                              eye.z - mu_online.corr_eye.z) <= CORRECTION_SEEN) ||
+        !(correction_distance(interest.x - mu_online.corr_interest.x, interest.y - mu_online.corr_interest.y,
+                              interest.z - mu_online.corr_interest.z) <= CORRECTION_SEEN)) {
+        moved |= CORRECTION_CAMERA;
+    }
+    mu_online_abi_command(CMD_ROLLBACK_MOVED, &moved, 1, NULL, 0, NULL);
     mu_online.corr_n++;
+    mu_online.corr_none += moved == 0;
     mu_online.corr_sum += worst;
     if (worst > mu_online.corr_max) {
         mu_online.corr_max = worst;
@@ -1767,6 +1852,9 @@ int mu_online_frame_end(void)
     }
     if (current < mu_online.stable_rollback_end_frame) {
         camera_tasks();
+        if (current == mu_online.stable_rollback_end_frame - 1) {
+            correction_measure();
+        }
         return ENGINE_RESIM;
     }
     mu_online.rollback_active = 0;
@@ -1775,7 +1863,6 @@ int mu_online_frame_end(void)
     if (mu_online.resim) {
         mu_online.resim = 0;
         mu_online_abi_resim_phase(0);
-        correction_measure();
     }
     mu_online_audio_rollback_end();   /* after resim is off, or deferred music would defer again */
     if (mu_online.rollback_start_ticks) {
@@ -2155,9 +2242,10 @@ void mu_online_match_exit(void)
           (int) mu_online.early_right, (int) mu_online.early_wrong, (int) mu_online.early_rollbacks);
     logf_("online: early pads against repeating the last pad: %d guesses saved, %d spoiled",
           (int) mu_online.early_gained, (int) mu_online.early_lost, 0);
-    logf_("online: correction size: %d corrections, mean %.2f units, largest %.2f, %d over 1 unit, %d over 4",
-          (int) mu_online.corr_n, mu_online.corr_n ? mu_online.corr_sum / mu_online.corr_n : 0.0,
-          (double) mu_online.corr_max, (int) mu_online.corr_over1, (int) mu_online.corr_over4);
+    logf_("online: correction size: %d corrections, %d changed nothing on screen, mean %.2f units, largest %.2f, "
+          "%d over 1 unit, %d over 4", (int) mu_online.corr_n, (int) mu_online.corr_none,
+          mu_online.corr_n ? mu_online.corr_sum / mu_online.corr_n : 0.0, (double) mu_online.corr_max,
+          (int) mu_online.corr_over1, (int) mu_online.corr_over4);
     logf_("online: %d re-simulated frames got other pads than they confirmed",
           (int) mu_online.resim_input_mismatches, 0, 0);
     logf_("online: %d pad alarms gated during rollbacks, %d forced renews", (int) mu_online.gated_alarms,

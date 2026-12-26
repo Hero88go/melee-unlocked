@@ -120,6 +120,7 @@ static void console_frame_begin(void)
     if (mu_online.rollback_active) {
         if (mu_online.rollback_should_load) {
             const int ss = mu_online.savestate_frame;
+            correction_capture();
             if (!load_state(ss)) {
                 console_fail(ss, "required snapshot missing");
                 return;
@@ -180,6 +181,7 @@ static int console_frame_end(void)
     if (!mu_online.rollback_active) { console_audio_finish(0); return ENGINE_CONTINUE; }
     if (current < mu_online.rollback_end_frame) {
         camera_tasks(); /* camera/offscreen and fighter bone work needed by the next body */
+        if (current == mu_online.rollback_end_frame - 1) correction_measure();
         return ENGINE_RESIM;
     }
     mu_online.rollback_active = mu_online.stable_rollback_active = 0;

@@ -204,6 +204,11 @@ class SubFrameSolver {
   // whole scene (camera_fix_), each fighter's on top of it. MELEE_ROLLBACK_SETTLE=0 turns it off (A/B comparison only).
   uint64_t rolled_sequence_ = 0;               // the last rollback's frame seen by set_frames
   bool settle_ = false;                        // this frame is a rollback's, or the one after it
+  // What that rollback moved (Frame::rollback_moved; everything where it is not known). Only that settles: until 12-26 a
+  // fighter the rollback had not touched was eased too, off its own path, for two ticks after every rollback.
+  uint8_t rolled_mask_ = 0xFF;
+  bool settles_camera() const { return settle_ && (rolled_mask_ & 0x80); }
+  bool settles(size_t i) const { return settle_ && (rb_group_[i] >= 0 ? rolled_mask_ >> rb_group_[i] & 1 : rolled_mask_ >> 7 & 1); }
   mutable bool camera_fix_on_ = false;
   mutable float camera_fix_[12] = {};          // the scene's rigid correction at full strength
   mutable double camera_fix_at_ = 0;           // the moment (sequence + phase) it has full strength
