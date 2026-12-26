@@ -7375,10 +7375,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     static bool reopen_settings = false;
     static char note_buf[600] = {};
     static bool pad_typing = false;
+    static bool in_front = false;          // the dialog, or its note box, has the focus
+    static std::vector<ImWchar> early;     // typed before the note box had the focus: they go in once it has
     if (host::send_logs::take_request() && phase == 0) {
       reopen_settings = state.open;
       state.open = false;
-      note_buf[0] = 0; pad_typing = false;
+      note_buf[0] = 0; pad_typing = false; in_front = false; early.clear();
       host::send_logs::freeze();
       phase = 1;
     }
@@ -7391,7 +7393,9 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       const ImVec2 screen = ImGui::GetIO().DisplaySize;
       ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
       ImGui::SetNextWindowSize(ImVec2(std::min(screen.x - 40.0f, 620.0f), 0), ImGuiCond_Always);
-      ImGui::SetNextWindowFocus();
+      // Only while something else has the focus. Asked for on every frame, it took the note box's own focus away: the box
+      // could be clicked, but nothing typed ever got in (12-26 report: "i couldnt type anything").
+      if (!in_front) ImGui::SetNextWindowFocus();
       if (ImGui::Begin(settings_lang::widget_label("Send logs##game"), nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize)) {
         const int st = host::send_logs::state();
         {   // hidden runs only: MELEE_TEST_SEND_LOGS_NOTE sends once with that note, as pressing Send would
@@ -7418,6 +7422,15 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
             ImGui::TextWrapped(settings_lang::text("%s_"), settings_lang::text(note_buf));
             ImGui::TextDisabled("%s", settings_lang::text("Typing with the controller: START when done."));
           } else {
+            // Typing needs no click first: the first letter picks the box, and is kept for it.
+            ImGuiIO& io = ImGui::GetIO();
+            if (!io.WantTextInput && st != 1) {
+              for (const ImWchar c : io.InputQueueCharacters) if (c >= 32 && early.size() < 32) early.push_back(c);
+              if (!early.empty()) ImGui::SetKeyboardFocusHere();
+            } else if (!early.empty()) {
+              for (const ImWchar c : early) io.AddInputCharacter(c);
+              early.clear();
+            }
             ImGui::InputTextMultiline("##note", note_buf, sizeof note_buf, ImVec2(-1, 70));
             if (settings_widgets::Button("Type the note with the controller", ImVec2(-1, 0))) {
               chat::capture_open_pad(note_buf, host::send_logs::last_a_port());
@@ -7435,6 +7448,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           ImGui::TextDisabled("%s", settings_lang::text("Shift+F12 or L + R + Z + D-pad Left (hold) opens this from anywhere."));
         }
       }
+      in_front = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
       ImGui::End();
     }
   }
