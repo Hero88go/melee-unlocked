@@ -226,6 +226,21 @@ bool camera_motion(const AuthoredPose& previous,const AuthoredPose& current,doub
 }
 static bool cached_chain(const AuthoredPose& previous,const AuthoredPose& current,double phase,Matrix& world,Matrix& inv,AuthoredCache* cache,bool allow_static);
 
+bool authored_chain_worlds(const std::vector<AuthoredJoint>& joints, std::vector<std::array<float,12>>& worlds) {
+  worlds.clear();
+  Matrix world = NativeMelee::Identity();
+  NativeMelee::Vec inherited{{1,1,1}};
+  try {
+    for (const AuthoredJoint& j : joints) {
+      world = NativeMelee::Multiply(world, j.quaternion ? quat_srt(j.scale, j.quat, j.translation, inherited)
+                                                        : NativeMelee::SRT(j.scale, j.rotation, j.translation, inherited));
+      worlds.push_back(world);
+      if (!(j.flags & 8)) for (int k = 0; k < 3; ++k) inherited[k] *= j.scale[k];
+    }
+  } catch (const std::exception&) { return false; }
+  return !worlds.empty();
+}
+
 // HSD_RObjUpdateAll's first step, and the only constraint kind captured: a joint carrying one or
 // more active REFTYPE_JOBJ subtype 1 entries keeps its own orientation and scale and takes the
 // average world position of their target joints. HSD_RObjGetGlobalPosition sums the targets'

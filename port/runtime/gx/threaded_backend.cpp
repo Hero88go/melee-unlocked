@@ -18,6 +18,7 @@
 #endif
 #include "rollback_perf.h"
 #include "subframe.h"
+#include "rollback_rebase.h"
 #include "authored_pose.h"
 #include "window.h"
 #include "test_env.h"
@@ -526,6 +527,9 @@ class ThreadedBackend final : public Backend {
         // holds world/stage draws at their exact pose across the discontinuity while still letting a
         // fighter's authored pose interpolate through the correction.
         have_prev = cur >= 0 && !frames[next].hard_cut;
+        // After a rollback that moved something: the frame before this one as it really was, not as it was shown
+        // (rollback_rebase.h). One that moved nothing seen can wait for the pairing, after this frame's first present.
+        if (have_prev && subframes && frames[next].correction && frames[next].rollback_moved) rebase_previous(frames[cur], frames[next]);
         if (frames[next].discontinuous) ++discontinuities;
         cur = next;
         got_new = true;
@@ -557,6 +561,7 @@ class ThreadedBackend final : public Backend {
         if (!pair_pending) return;
         pair_pending = false;
         const double p0 = host::now_seconds();
+        if (have_prev && frames[cur].correction) rebase_previous(frames[cur ^ 1], frames[cur]);
         solver.set_frames(have_prev ? &frames[cur ^ 1] : nullptr, &frames[cur]);
         if (before_present) frame_pair_s = host::now_seconds() - p0;
       };
@@ -1038,6 +1043,14 @@ class ThreadedBackend final : public Backend {
                         (unsigned long long)(rollbacks.rollbacks - last_rollbacks.rollbacks),
                         (unsigned long long)(rollbacks.unchanged - last_rollbacks.unchanged));
             last_rollbacks = rollbacks;
+            static RebaseStats last_rebase;
+            const RebaseStats rebase = rebase_stats();
+            if (rebase.frames != last_rebase.frames)
+              host::log("rollback rebase: %llu frames put on the corrected timeline (%llu had nothing to move), %llu draws moved, %llu not in it; mean %.3f ms, worst %.3f",
+                        (unsigned long long)(rebase.frames - last_rebase.frames), (unsigned long long)(rebase.unchanged - last_rebase.unchanged),
+                        (unsigned long long)(rebase.draws - last_rebase.draws), (unsigned long long)(rebase.lost - last_rebase.lost),
+                        (rebase.seconds - last_rebase.seconds) * 1000.0 / (double)(rebase.frames - last_rebase.frames), rebase.worst * 1000.0);
+            last_rebase = rebase;
             static uint64_t last_joined = 0;
             if (subframe_fighter_joined() != last_joined)
               host::log("fighter joined: %llu fighter draws that could not be sampled moved with their fighter",

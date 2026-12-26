@@ -105,6 +105,9 @@ struct AuthoredChainKey {
 struct AuthoredPairHash { size_t operator()(const AuthoredChainKey& k) const {
   return (std::hash<const void*>()(k.previous) * 31u) ^ std::hash<const void*>()(k.current) ^ (k.allow_static ? 0x9e3779b9u : 0u); } };
 using AuthoredCache = std::unordered_map<AuthoredChainKey, AuthoredChain, AuthoredPairHash>;
+// Each joint's world matrix from the joints' own values, root first, as the game's joints build theirs. False when a value
+// has no such matrix (a zero inherited scale).
+bool authored_chain_worlds(const std::vector<AuthoredJoint>& joints, std::vector<std::array<float,12>>& worlds);
 // Phase is [0,1] frames forward from current. Returns false at unsupported state or
 // animation boundaries; callers must retain the current pose. Never calls guest code.
 bool sample_authored(const AuthoredPose& previous, const AuthoredPose& current,

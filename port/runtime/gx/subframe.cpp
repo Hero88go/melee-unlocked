@@ -239,6 +239,7 @@ bool player_tag_step(const Frame& prev, const Frame& cur, const DrawCall& d, flo
     if (d2 < best_d2) { best_d2 = d2; best = slot; }
   }
   if (best < 0) return false;
+  if (cur.rollback_known && cur.rolled((uint8_t)best)) return false;   // the step would be the rollback's correction
   dx = cur.hud_players[best].tag_x - prev.hud_players[best].tag_x;
   dy = -(cur.hud_players[best].tag_y - prev.hud_players[best].tag_y);
   return dx * dx + dy * dy <= 64.0f * 64.0f;
@@ -619,8 +620,11 @@ void SubFrameSolver::set_frames(const Frame* prev, const Frame* cur) {
     }
   }
   if (rollback_continue_) { rolled_sequence_ = cur->sequence; rolled_mask_ = cur->rollback_known ? cur->rollback_moved : 0xFF; }
+  // Rebased (rollback_rebase.h): both frames are on the corrected timeline and every draw paired above. Only what the
+  // rollback moved of the picture on screen settles.
+  else if (cur->rebased && cur->rollback_moved && !cur->hard_cut && !menu_mode_) { rolled_sequence_ = cur->sequence; rolled_mask_ = cur->rollback_moved; }
   settle_ = rollback_settle_enabled() && !menu_mode_ && !cur->hard_cut &&
-            (rollback_continue_ || (!cur->discontinuous && rolled_sequence_ && rolled_sequence_ + 1 == cur->sequence));
+            (rollback_continue_ || (!cur->discontinuous && rolled_sequence_ && (rolled_sequence_ + 1 == cur->sequence || rolled_sequence_ == cur->sequence)));
   if (cur->hard_cut || menu_mode_) { camera_fix_on_ = fighter_fix_on_ = false; camera_shown_ok_ = false; bones_sequence_ = 0; }
   // Only while rollbacks come (the last 10 seconds had one): offline nothing here runs.
   settling_match_ = rollback_settle_enabled() && !menu_mode_ && rolled_sequence_ && cur->sequence - rolled_sequence_ < 600;
@@ -862,8 +866,16 @@ void run_pairing_chunks(size_t n, const std::function<void(size_t, size_t)>& fn)
 // be remapped between ticks so the previous tick's rows may belong to another object.
 uint64_t SubFrameSolver::glide_rows(size_t i) const {
   const Pair& p = pairs_[i];
-  if (p.prev_draw < 0 || p.blend_vertices || cur_->draws[i].xf_regs[0x26] != 0) return 0;
+  const DrawCall& d = cur_->draws[i];
+  if (p.blend_vertices || d.xf_regs[0x26] != 0) return 0;
   uint64_t rows = p.pos_slots;
+  if (p.prev_draw < 0) {
+    // A fighter's draw that did not pair (a face that changed its texture this tick) is still a part of the fighter.
+    if (d.owner_player >= 6 || !d.vertex_count) return 0;
+    rows = 0;
+    if (d.components & VB_HAS_POSMTXIDX) for (uint32_t v = 0; v < d.vertex_count; ++v) rows |= 1ull << (cur_->vertices[d.first_vertex + v].posmtx & 63);
+    else rows = 1ull << (d.matrix_index_a & 63);
+  }
   for (uint64_t r = rows; r;) {   // a matrix that does not fit the array is left alone
     unsigned long bit = 0; _BitScanForward64(&bit, r); r &= r - 1;
     if (bit + 3 > 64) rows &= ~(1ull << bit);
@@ -2171,7 +2183,9 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
           Ref ref{{g.m[3], g.m[7], g.m[11]}, mul(sh, gi)};
           bool ok = true;
           for (float v : ref.move.m) if (!std::isfinite(v)) { ok = false; break; }
-          for (int c = 0; c < 3 && ok; ++c) if (std::abs(ref.move.m[c * 4 + 3]) > kGlideMax * 4.0f) ok = false;
+          // How far the bone itself goes. The move's own translation is about the camera, 100 units and more away: a head
+          // or a shoulder that merely turned was over the limit there, and the part on it stayed behind.
+          for (int c = 0; c < 3 && ok; ++c) if (std::abs(sh.m[c * 4 + 3] - g.m[c * 4 + 3]) > kGlideMax * 4.0f) ok = false;
           // A bone moves almost rigidly within a fraction of a frame: its move turns and shifts, it does not
           // stretch more than 2x or shrink below half. A move that does came from a degenerate matrix (a bone scaled to almost nothing to
           // hide a part, a blended envelope row), and carried onto a part it blew that part up: Falcon's
@@ -2197,7 +2211,8 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
         const uint32_t owner = cur_->draws[i].owner_player;
         if (owner >= 6 || refs[owner].empty()) continue;
         // In Predict, a paired draw without a sampled pose holds its game-frame position on route 2.
-        if (routes_[i] != 0 && routes_[i] != 2 && routes_[i] != 3) continue;
+        // One that did not pair at all (route 5, a face with a new texture) has only the camera's motion so far.
+        if (routes_[i] != 0 && routes_[i] != 2 && routes_[i] != 3 && routes_[i] != 5) continue;
         const uint64_t rows = glide_rows(i);
         if (!rows) continue;
         for (uint64_t r = rows; r; ) {

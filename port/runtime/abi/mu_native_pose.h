@@ -34,7 +34,13 @@ typedef __UINT8_TYPE__ MuNativePoseU8;
 enum {
     MU_NATIVE_POSE_UNSUPPORTED = 0,
     MU_NATIVE_POSE_RIGID = 1,
-    MU_NATIVE_POSE_ENVELOPE = 2
+    MU_NATIVE_POSE_ENVELOPE = 2,
+    /* A rollback, outside any draw. SHOWN: `view` is the match camera of the frame on screen, sent before the older state
+     * is loaded over it. CORRECTED: that same frame simulated again with the inputs that really came, its match camera
+     * and its `joints` (every joint the shown frame drew that still exists, each once; several snapshots if they do not
+     * fit one). The host puts them in place of the mispredicted frame's (gx/rollback_rebase.h). */
+    MU_NATIVE_POSE_SHOWN_VIEW = 3,
+    MU_NATIVE_POSE_CORRECTED = 4
 };
 
 enum {

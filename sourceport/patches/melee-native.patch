@@ -226144,7 +226144,7 @@ diff --git a/src/sysdolphin/baselib/pobj.c b/src/sysdolphin/baselib/pobj.c
 index 8b16a28c8..d743b916d 100644
 --- a/src/sysdolphin/baselib/pobj.c
 +++ b/src/sysdolphin/baselib/pobj.c
-@@ -19,11 +19,437 @@
+@@ -19,11 +19,533 @@
  #include <dolphin/gx.h>
  #include <dolphin/mtx.h>
  #include <dolphin/os.h>
@@ -226174,6 +226174,42 @@ index 8b16a28c8..d743b916d 100644
 +static MuNativePoseTrack native_pose_tracks[MU_NATIVE_POSE_MAX_TRACKS];
 +static MuNativePoseU8 native_pose_track_bytes[MU_NATIVE_POSE_MAX_TRACK_BYTES];
 +static int native_pose_provenance_reported;
++
++/* The joints the frame on screen was drawn from, each once, for a rollback to read again (mu_native_pose_corrected).
++ * Kept only while an online match runs. The first word of an object is its class: a freed one holds a list link there. */
++#define NATIVE_DRAWN_MAX 4096u
++#define NATIVE_DRAWN_SLOTS 16384u   /* a power of two */
++static struct {
++    HSD_JObj* joint;
++    const void* class_info;
++} native_drawn[NATIVE_DRAWN_MAX];
++static u16 native_drawn_slot[NATIVE_DRAWN_SLOTS];
++static u32 native_drawn_count;
++static int native_drawn_on;
++
++static void PObjNativeDrawn(HSD_JObj* joint)
++{
++    u32 at = (u32) (((__UINTPTR_TYPE__) joint >> 4) * 2654435761u) >> 18;
++    while (native_drawn_slot[at] != 0) {
++        if (native_drawn[native_drawn_slot[at] - 1].joint == joint)
++            return;
++        at = (at + 1) & (NATIVE_DRAWN_SLOTS - 1);
++    }
++    if (native_drawn_count >= NATIVE_DRAWN_MAX)
++        return;
++    native_drawn[native_drawn_count].joint = joint;
++    native_drawn[native_drawn_count].class_info = *(const void**) joint;
++    native_drawn_slot[at] = (u16) ++native_drawn_count;
++}
++
++/* Before a frame is drawn (shim/mu_online.c). */
++void mu_native_pose_drawn_reset(int on)
++{
++    if (native_drawn_count != 0)
++        memset(native_drawn_slot, 0, sizeof native_drawn_slot);
++    native_drawn_count = 0;
++    native_drawn_on = on && mu_native_pose_capture_enabled();
++}
 +
 +static void PObjReportNativeRootMatrix(HSD_JObj* jobj)
 +{
@@ -226278,6 +226314,8 @@ index 8b16a28c8..d743b916d 100644
 +        return MU_NATIVE_POSE_REJECT_JOINT_FLAGS;
 +    if (source->robj != NULL)
 +        return MU_NATIVE_POSE_REJECT_CONSTRAINTS;
++    if (native_drawn_on)
++        PObjNativeDrawn(source);
 +
 +    __builtin_memset(target, 0, sizeof(*target));
 +    target->generation = generation;
@@ -226577,12 +226615,70 @@ index 8b16a28c8..d743b916d 100644
 +    snapshot.track_bytes = track_byte_count != 0 ? native_pose_track_bytes : NULL;
 +    mu_native_pose_snapshot(&snapshot);
 +}
++
++static void PObjNativeRollbackView(MuNativePoseSnapshot* snapshot, u32 kind, Mtx view)
++{
++    __builtin_memset(snapshot, 0, sizeof(*snapshot));
++    snapshot->kind = kind;
++    snapshot->has_view = 1;
++    snapshot->quake = mu_camera_quaking();
++    if (snapshot->quake)
++        mu_camera_quake_shift(snapshot->quake_shift);
++    __builtin_memcpy(snapshot->view, view, sizeof(snapshot->view));
++}
++
++/* A rollback is about to load an older state over the frame on screen: the camera it was drawn through. */
++void mu_native_pose_shown(Mtx view)
++{
++    MuNativePoseSnapshot snapshot;
++    if (!native_drawn_on || native_drawn_count == 0)
++        return;
++    PObjNativeRollbackView(&snapshot, MU_NATIVE_POSE_SHOWN_VIEW, view);
++    mu_native_pose_snapshot(&snapshot);
++}
++
++/* The rollback has simulated that frame again: its camera, and every joint the picture used, as they are now. Only
++ * reads the game's objects; the matrices of joints nothing has set up since are the host's to work out. */
++void mu_native_pose_corrected(Mtx view)
++{
++    MuNativePoseSnapshot snapshot;
++    u32 i = 0;
++    if (!native_drawn_on || native_drawn_count == 0)
++        return;
++    do {
++        u32 joints = 0, tracks = 0, bytes = 0;
++        PObjNativeRollbackView(&snapshot, MU_NATIVE_POSE_CORRECTED, view);
++        for (; i < native_drawn_count && joints < MU_NATIVE_POSE_MAX_TOTAL_JOINTS; ++i) {
++            HSD_JObj* joint = native_drawn[i].joint;
++            const u32 track_was = tracks, byte_was = bytes;
++            u32 reject;
++            if (*(const void**) joint != native_drawn[i].class_info)
++                continue;   /* freed: the corrected frame does not have it */
++            reject = PObjNativeFillJoint(joint, &native_pose_joints[joints], PObjNativeIdentity(joint), &tracks, &bytes);
++            if (reject == MU_NATIVE_POSE_REJECT_NONE) {
++                ++joints;
++                continue;
++            }
++            tracks = track_was;
++            bytes = byte_was;
++            if (joints != 0 && (reject == MU_NATIVE_POSE_REJECT_TRACK_LIMIT || reject == MU_NATIVE_POSE_REJECT_TRACK_BYTES))
++                break;   /* no room left: it starts the next snapshot */
++        }
++        snapshot.joint_count = joints;
++        snapshot.track_count = tracks;
++        snapshot.track_byte_count = bytes;
++        snapshot.joints = native_pose_joints;
++        snapshot.tracks = native_pose_tracks;
++        snapshot.track_bytes = native_pose_track_bytes;
++        mu_native_pose_snapshot(&snapshot);
++    } while (i < native_drawn_count);
++}
 +#endif
 +
  static HSD_PObjInfo* default_class = NULL;
  
  static f32 (*vertex_buffer)[3] = NULL;
-@@ -88,7 +514,7 @@ void HSD_PObjAddAnim(HSD_PObj* pobj, HSD_ShapeAnim* shapeanim)
+@@ -88,7 +610,7 @@ void HSD_PObjAddAnim(HSD_PObj* pobj, HSD_ShapeAnim* shapeanim)
      if (st->aobj) {
          HSD_AObjRemove(st->aobj);
      }
@@ -226591,7 +226687,7 @@ index 8b16a28c8..d743b916d 100644
  }
  
  void HSD_PObjAddAnimAll(HSD_PObj* pobj, HSD_ShapeAnim* shapeanim)
-@@ -100,7 +526,7 @@ void HSD_PObjAddAnimAll(HSD_PObj* pobj, HSD_ShapeAnim* shapeanim)
+@@ -100,7 +622,7 @@ void HSD_PObjAddAnimAll(HSD_PObj* pobj, HSD_ShapeAnim* shapeanim)
          return;
      }
  
@@ -226600,7 +226696,7 @@ index 8b16a28c8..d743b916d 100644
      {
          HSD_PObjAddAnim(po, sa);
      }
-@@ -170,6 +596,8 @@ void HSD_PObjAnimAll(HSD_PObj* pobj)
+@@ -170,6 +692,8 @@ void HSD_PObjAnimAll(HSD_PObj* pobj)
      }
  }
  
@@ -226609,7 +226705,7 @@ index 8b16a28c8..d743b916d 100644
  static HSD_Envelope* HSD_EnvelopeAlloc(void)
  {
      HSD_Envelope* envelope = hsdAllocMemPiece(sizeof(HSD_Envelope));
-@@ -199,7 +627,7 @@ static void HSD_EnvelopeListFree(HSD_SList* list)
+@@ -199,7 +723,7 @@ static void HSD_EnvelopeListFree(HSD_SList* list)
      }
  }
  
@@ -226618,7 +226714,7 @@ index 8b16a28c8..d743b916d 100644
  {
      HSD_SList* list = NULL;
      HSD_SList** list_p = &list;
-@@ -208,21 +636,21 @@ static HSD_SList* loadEnvelopeDesc(HSD_EnvelopeDesc** edesc_p)
+@@ -208,21 +732,21 @@ static HSD_SList* loadEnvelopeDesc(HSD_EnvelopeDesc** edesc_p)
          return NULL;
      }
  
@@ -226645,7 +226741,7 @@ index 8b16a28c8..d743b916d 100644
          edesc_p++;
      }
      return list;
-@@ -260,14 +688,13 @@ static HSD_ShapeSet* loadShapeSetDesc(HSD_ShapeSetDesc* sdesc)
+@@ -260,14 +784,13 @@ static HSD_ShapeSet* loadShapeSetDesc(HSD_ShapeSetDesc* sdesc)
      shape_set->flags = sdesc->flags;
      shape_set->nb_shape = sdesc->nb_shape;
      shape_set->nb_vertex_index = sdesc->nb_vertex_index;
@@ -226665,7 +226761,7 @@ index 8b16a28c8..d743b916d 100644
          for (i = 0; i < shape_set->nb_shape; i++) {
              shape_set->blend.bp[i] = 0.0f;
          }
-@@ -280,18 +707,19 @@ static HSD_ShapeSet* loadShapeSetDesc(HSD_ShapeSetDesc* sdesc)
+@@ -280,18 +803,19 @@ static HSD_ShapeSet* loadShapeSetDesc(HSD_ShapeSetDesc* sdesc)
  
  static s32 PObjLoad(HSD_PObj* pobj, HSD_PObjDesc* desc)
  {
@@ -226690,7 +226786,7 @@ index 8b16a28c8..d743b916d 100644
          break;
  
      case POBJ_SKIN:
-@@ -313,8 +741,8 @@ HSD_PObj* HSD_PObjLoadDesc(HSD_PObjDesc* pobjdesc)
+@@ -313,8 +837,8 @@ HSD_PObj* HSD_PObjLoadDesc(HSD_PObjDesc* pobjdesc)
          HSD_PObj* pobj;
          HSD_ClassInfo* info;
  
@@ -226701,7 +226797,7 @@ index 8b16a28c8..d743b916d 100644
          {
              pobj = HSD_PObjAlloc();
          } else {
-@@ -359,7 +787,7 @@ void HSD_PObjSetDefaultClass(HSD_PObjInfo* info)
+@@ -359,7 +883,7 @@ void HSD_PObjSetDefaultClass(HSD_PObjInfo* info)
  
  HSD_PObj* HSD_PObjAlloc(void)
  {
@@ -226710,7 +226806,7 @@ index 8b16a28c8..d743b916d 100644
      HSD_ASSERT(703, pobj);
      return pobj;
  }
-@@ -371,19 +799,19 @@ void HSD_PObjFree(HSD_PObj* pobj)
+@@ -371,19 +895,19 @@ void HSD_PObjFree(HSD_PObj* pobj)
      }
  }
  
@@ -226735,7 +226831,7 @@ index 8b16a28c8..d743b916d 100644
              HSD_ASSERT(736, env->jobj);
              HSD_JObjRefThis(env->jobj);
              env = env->next;
-@@ -400,14 +828,15 @@ void HSD_PObjResolveRefs(HSD_PObj* pobj, HSD_PObjDesc* pdesc)
+@@ -400,14 +924,15 @@ void HSD_PObjResolveRefs(HSD_PObj* pobj, HSD_PObjDesc* pdesc)
  
      switch (pobj_type(pobj)) {
      case POBJ_ENVELOPE:
@@ -226754,7 +226850,7 @@ index 8b16a28c8..d743b916d 100644
              HSD_ASSERT(0x2FB, pobj->u.jobj);
              HSD_JObjRefThis(pobj->u.jobj);
          }
-@@ -421,7 +850,7 @@ void HSD_PObjResolveRefs(HSD_PObj* pobj, HSD_PObjDesc* pdesc)
+@@ -421,7 +946,7 @@ void HSD_PObjResolveRefs(HSD_PObj* pobj, HSD_PObjDesc* pdesc)
  void HSD_PObjResolveRefsAll(HSD_PObj* pobj, HSD_PObjDesc* pdesc)
  {
      for (; pobj != NULL && pdesc != NULL;
@@ -226763,7 +226859,7 @@ index 8b16a28c8..d743b916d 100644
      {
          HSD_PObjResolveRefs(pobj, pdesc);
      }
-@@ -441,7 +870,7 @@ static void setupArrayDesc(HSD_VtxDescList* desc_list)
+@@ -441,7 +966,7 @@ static void setupArrayDesc(HSD_VtxDescList* desc_list)
      if (prev_vtxdesclist_array != desc_list) {
          for (desc = desc_list; desc->attr != GX_VA_NULL; desc++) {
              if (desc->attr_type != GX_DIRECT) {
@@ -226772,7 +226868,7 @@ index 8b16a28c8..d743b916d 100644
              }
          }
          prev_vtxdesclist_array = desc_list;
-@@ -488,7 +917,7 @@ static void setupShapeAnimArrayDesc(HSD_VtxDescList* desc_list)
+@@ -488,7 +1013,7 @@ static void setupShapeAnimArrayDesc(HSD_VtxDescList* desc_list)
              case GX_VA_NBT:
                  break;
              default:
@@ -226781,7 +226877,7 @@ index 8b16a28c8..d743b916d 100644
              }
          }
      }
-@@ -530,6 +959,20 @@ static void setupShapeAnimVtxDesc(HSD_PObj* pobj)
+@@ -530,6 +1055,20 @@ static void setupShapeAnimVtxDesc(HSD_PObj* pobj)
      prev_vtxdesc = NULL;
  }
  
@@ -226802,7 +226898,7 @@ index 8b16a28c8..d743b916d 100644
  static inline void decode_u8_xyz(void* src_base, f32 dst[3], int scale)
  {
      u8* src = src_base;
-@@ -548,24 +991,24 @@ static inline void decode_s8_xyz(void* src_base, f32 dst[3], int scale)
+@@ -548,24 +1087,24 @@ static inline void decode_s8_xyz(void* src_base, f32 dst[3], int scale)
  
  static inline void decode_u16_xyz(void* src_base, f32 dst[3], int scale)
  {
@@ -226836,7 +226932,7 @@ index 8b16a28c8..d743b916d 100644
      int idx;
      void* src_base;
  
-@@ -577,11 +1020,11 @@ static void get_shape_vertex_xyz(HSD_ShapeSet* shape_set, int shape_id,
+@@ -577,11 +1116,11 @@ static void get_shape_vertex_xyz(HSD_ShapeSet* shape_set, int shape_id,
      }
  
      HSD_ASSERT(1102, shape_set->vertex_desc->comp_cnt == GX_POS_XYZ);
@@ -226850,7 +226946,7 @@ index 8b16a28c8..d743b916d 100644
      } else {
          int decimal_point = 1 << shape_set->vertex_desc->frac;
          switch (shape_set->vertex_desc->comp_type) {
-@@ -610,7 +1053,7 @@ static void get_shape_vertex_xyz(HSD_ShapeSet* shape_set, int shape_id,
+@@ -610,7 +1149,7 @@ static void get_shape_vertex_xyz(HSD_ShapeSet* shape_set, int shape_id,
  static void get_shape_normal_xyz(HSD_ShapeSet* shape_set, int shape_id,
                                   int arrayidx, float dst[3])
  {
@@ -226859,7 +226955,7 @@ index 8b16a28c8..d743b916d 100644
      int idx;
      void* src_base;
  
-@@ -622,11 +1065,11 @@ static void get_shape_normal_xyz(HSD_ShapeSet* shape_set, int shape_id,
+@@ -622,11 +1161,11 @@ static void get_shape_normal_xyz(HSD_ShapeSet* shape_set, int shape_id,
      }
  
      HSD_ASSERT(1165, shape_set->normal_desc->comp_cnt == GX_NRM_XYZ);
@@ -226873,7 +226969,7 @@ index 8b16a28c8..d743b916d 100644
      } else {
          int decimal_point = 1 << shape_set->normal_desc->frac;
          switch (shape_set->normal_desc->comp_type) {
-@@ -652,7 +1095,7 @@ static void get_shape_normal_xyz(HSD_ShapeSet* shape_set, int shape_id,
+@@ -652,7 +1191,7 @@ static void get_shape_normal_xyz(HSD_ShapeSet* shape_set, int shape_id,
  static void get_shape_nbt_xyz(HSD_ShapeSet* shape_set, int shape_id,
                                int arrayidx, float* dst)
  {
@@ -226882,7 +226978,7 @@ index 8b16a28c8..d743b916d 100644
      int i, idx;
      void* src_base;
  
-@@ -667,11 +1110,11 @@ static void get_shape_nbt_xyz(HSD_ShapeSet* shape_set, int shape_id,
+@@ -667,11 +1206,11 @@ static void get_shape_nbt_xyz(HSD_ShapeSet* shape_set, int shape_id,
  
      HSD_ASSERT(1230, shape_set->normal_desc->comp_cnt == GX_NRM_XYZ);
  
@@ -226896,7 +226992,7 @@ index 8b16a28c8..d743b916d 100644
      } else {
          int decimal_point = 1 << shape_set->normal_desc->frac;
          switch (shape_set->normal_desc->comp_type) {
-@@ -687,12 +1130,12 @@ static void get_shape_nbt_xyz(HSD_ShapeSet* shape_set, int shape_id,
+@@ -687,12 +1226,12 @@ static void get_shape_nbt_xyz(HSD_ShapeSet* shape_set, int shape_id,
              break;
          case GX_U16:
              for (i = 0; i < 9; i++) {
@@ -226911,7 +227007,7 @@ index 8b16a28c8..d743b916d 100644
              }
              break;
          default:
-@@ -1234,8 +1677,56 @@ static void PObjDispShapeAnim(HSD_PObj* pobj, u32 rendermode)
+@@ -1234,8 +1773,56 @@ static void PObjDispShapeAnim(HSD_PObj* pobj, u32 rendermode)
      drawShapeAnim(pobj);
  }
  
@@ -226969,7 +227065,7 @@ index 8b16a28c8..d743b916d 100644
      switch (pobj->flags & (POBJ_CULLFRONT | POBJ_CULLBACK)) {
      case 0x0:
          HSD_StateSetCullMode(GX_CULL_NONE);
-@@ -1250,12 +1741,47 @@ void HSD_PObjDisp(HSD_PObj* pobj, Mtx vmtx, Mtx pmtx, u32 rendermode)
+@@ -1250,12 +1837,47 @@ void HSD_PObjDisp(HSD_PObj* pobj, Mtx vmtx, Mtx pmtx, u32 rendermode)
          return;
      }
  
@@ -227017,7 +227113,7 @@ index 8b16a28c8..d743b916d 100644
  }
  
  static void PObjRelease(HSD_Class* o)
-@@ -1305,3 +1831,26 @@ static void PObjInfoInit(void)
+@@ -1305,3 +1927,30 @@ static void PObjInfoInit(void)
      HSD_POBJ_INFO(&hsdPObj)->setup_mtx = PObjSetupMtx;
      HSD_POBJ_INFO(&hsdPObj)->load = PObjLoad;
  }
@@ -227032,6 +227128,10 @@ index 8b16a28c8..d743b916d 100644
 +              MU_EXCLUDE(native_pose_tracks),
 +              MU_EXCLUDE(native_pose_track_bytes),
 +              MU_EXCLUDE(native_pose_provenance_reported),
++              MU_EXCLUDE(native_drawn),
++              MU_EXCLUDE(native_drawn_slot),
++              MU_EXCLUDE(native_drawn_count),
++              MU_EXCLUDE(native_drawn_on),
 +              MU_EXCLUDE(native_env_joint_objs),
 +              MU_EXCLUDE(native_env_chain_leaves),
 +              MU_EXCLUDE(native_env_chains),

@@ -20,6 +20,7 @@ namespace gx { void settings_guest_options_frame(uint8_t menu, uint16_t selectio
 #include "sim_work.h"
 #include "audio.h"
 #include "native_pose_bridge.h"
+#include "rollback_rebase.h"
 #include "replay_control.h"
 #include "yougame_parity.h"   // yg {"match":1|0} for the app, with or without Slippi
 #include "rtx_semantics.h"
@@ -106,6 +107,7 @@ bool g_discontinuity = false;   // simulation thread only, like the rest of this
 bool g_hard_cut = false;        // the pending discontinuity includes one that was not an online rollback
 bool g_rollback_known = false;  // note_rollback_moved answered for the pending rollback
 uint8_t g_rollback_moved = 0;
+std::shared_ptr<CorrectedScene> g_correction;   // the pending rollback's (rollback_rebase.h)
 std::atomic<uint64_t> g_rollback_frames{0}, g_rollback_unchanged{0};
 std::atomic<int> g_stock_hud_scale{100}, g_damage_hud_scale{100};
 std::atomic<bool> g_hide_percents{false};   // Damage percents: Hidden (Source Port, bit 16 of hud_scales)
@@ -1027,6 +1029,9 @@ void bp_write(uint32_t value) {
         g_frame.hard_cut = g_hard_cut;
         g_frame.rollback_known = g_discontinuity && !g_hard_cut && g_rollback_known;
         g_frame.rollback_moved = g_frame.rollback_known ? g_rollback_moved : 0;
+        g_frame.rebased = false;
+        g_frame.correction = g_frame.rollback_known ? std::move(g_correction) : nullptr;
+        g_correction.reset();
         if (g_discontinuity && !g_hard_cut) g_rollback_frames.fetch_add(1, std::memory_order_relaxed);
         if (g_frame.rollback_known && !g_frame.rollback_moved) {
           g_frame.discontinuous = false;   // the frame shown before this one was right: an ordinary tick
@@ -1323,6 +1328,7 @@ void mark_discontinuity(bool rollback) {
   // A second jump before a frame is finished: what is known is about a frame that was never shown.
   g_rollback_known = false;
   if (g_discontinuity && rollback) g_rollback_moved = 0xFF; else g_rollback_moved = 0;
+  if (g_discontinuity || !rollback) g_correction.reset();
   g_discontinuity = true;
   if (!rollback) g_hard_cut = true;
 }
@@ -1652,6 +1658,11 @@ bool native_pose_capture_enabled() {
 }
 void native_pose_snapshot(const MuNativePoseSnapshot* snapshot) {
   if (!snapshot || !native_pose_capture_enabled()) return;
+  if (snapshot->kind == MU_NATIVE_POSE_SHOWN_VIEW || snapshot->kind == MU_NATIVE_POSE_CORRECTED) {   // a rollback's, outside any draw
+    if (snapshot->kind == MU_NATIVE_POSE_SHOWN_VIEW) g_correction = std::make_shared<CorrectedScene>();
+    if (g_correction && !add_corrected_snapshot(*snapshot, *g_correction)) g_correction.reset();
+    return;
+  }
   ++g_native_pose_stats.snapshots;
   if (snapshot->scope_id == 0) {
     ++g_native_pose_stats.invalid_payloads;

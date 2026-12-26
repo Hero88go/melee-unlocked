@@ -1001,6 +1001,13 @@ target_link_libraries(port_subframe_test PRIVATE native_animation)
 target_compile_features(port_subframe_test PRIVATE cxx_std_17)
 target_compile_definitions(port_subframe_test PRIVATE NOMINMAX)
 add_test(NAME port_subframe COMMAND port_subframe_test)
+# A rollback's frame drawn as if the rollback had not happened (gx/rollback_rebase.cpp).
+add_executable(port_rollback_rebase_test tests/rollback_rebase_test.cpp runtime/gx/rollback_rebase.cpp runtime/gx/subframe.cpp runtime/gx/gx_texture.cpp runtime/gx/gx_shader.cpp runtime/gx/authored_pose.cpp)
+target_include_directories(port_rollback_rebase_test PRIVATE runtime/gx "${PROJECT_SOURCE_DIR}/native")
+target_link_libraries(port_rollback_rebase_test PRIVATE native_animation)
+target_compile_features(port_rollback_rebase_test PRIVATE cxx_std_17)
+target_compile_definitions(port_rollback_rebase_test PRIVATE NOMINMAX)
+add_test(NAME port_rollback_rebase COMMAND port_rollback_rebase_test)
 set(PORT_LOAD_TEST "${CMAKE_CURRENT_BINARY_DIR}/generated/load_test.cpp")
 add_custom_command(OUTPUT "${PORT_LOAD_TEST}"
   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/generate_load_test.py" "${PORT_LOAD_TEST}"

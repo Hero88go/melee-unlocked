@@ -128,7 +128,7 @@ class SubFrameSolver {
 
   // Rollback settling (below): `f`, the next game frame, still carries a rollback's correction, so its first present is
   // re-posed like the others instead of shown exactly as drawn (which would drop the correction in one step).
-  bool settling(const Frame& f) const { return camera_fix_on_ || fighter_fix_on_ || (rolled_sequence_ && rolled_sequence_ + 1 == f.sequence); }
+  bool settling(const Frame& f) const { return camera_fix_on_ || fighter_fix_on_ || (rolled_sequence_ && rolled_sequence_ + 1 == f.sequence) || (f.rebased && f.rollback_moved); }
 
   // Exposed for tests: apply fraction t of the rigid/blended delta between prev and cur 3x4 matrices.
   static void fractional(const float prev[12], const float cur[12], double t, bool interpolate,

@@ -732,6 +732,28 @@ void mu_skin_draw_end(HSD_GObj* gobj)
     s->drawing = 0;
 }
 
+/* The skin's model posed from the fighter as it is now, animation included, without a draw: what the renderer reads of
+ * it after a rollback (mu_online.c correction_send_poses). on 0 takes the borrowed animation out again. */
+void mu_skin_corrected_pose(HSD_GObj* gobj, int on)
+{
+    Fighter* fp = GET_FIGHTER(gobj);
+    MuSkinFighter* s = skin_fighter_of(fp);
+    u32 i;
+    if (s == NULL || s->drawing || skin_test_stage() < 2 || fp->is_sleeping) {
+        return;
+    }
+    if (on) {
+        skin_pose(fp, s, 1);
+        return;
+    }
+    for (i = 0; i < s->parts_num; i++) {
+        if (s->model[i].joint != NULL) {
+            s->model[i].joint->aobj = s->borrowed[i];
+        }
+        s->borrowed[i] = NULL;
+    }
+}
+
 /* The fighter's shadow (lbshadow.c rebuilds its object list every frame from the fighter's model): the
  * skin's model, posed now, so the shadow has the skin's shape. The costume's model otherwise. */
 HSD_JObj* mu_skin_shadow_jobj(HSD_GObj* gobj)

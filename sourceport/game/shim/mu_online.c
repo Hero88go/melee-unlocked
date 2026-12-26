@@ -305,6 +305,7 @@ typedef struct MuOnlineState {
      * its partner) and the camera as that frame was predicted, against the same frame simulated again. */
     CorrectionSeen corr_seen[ONLINE_PORTS][2];
     Vec3 corr_eye, corr_interest;
+    int corr_frame;           /* the frame that was on screen */
     int corr_pending;
     double corr_sum;
     float corr_max;
@@ -642,6 +643,11 @@ static int capture_state(int frame)
     return result == 0;
 }
 
+void mu_native_pose_drawn_reset(int on);      /* sysdolphin/baselib/pobj.c */
+void mu_native_pose_shown(Mtx view);
+void mu_native_pose_corrected(Mtx view);
+void mu_skin_corrected_pose(HSD_GObj* gobj, int on);   /* mu_skin_visual.c */
+
 /* How far a bone (or the camera) has to be from where it was shown to count as moved: under half a pixel at 1080p. */
 #define CORRECTION_SEEN 0.05f
 #define CORRECTION_CAMERA 0x80
@@ -688,7 +694,24 @@ static void correction_capture(void)
     }
     HSD_CObjGetEyePosition(Camera_80030A50()->hsd_obj, &mu_online.corr_eye);
     HSD_CObjGetInterest(Camera_80030A50()->hsd_obj, &mu_online.corr_interest);
+    mu_native_pose_shown(((HSD_CObj*) Camera_80030A50()->hsd_obj)->view_mtx);
+    mu_online.corr_frame = global_frame() - 1;
     mu_online.corr_pending = 1;
+}
+
+/* The frame that was shown, as it should have been: every joint its picture used, for the renderer to put in place of
+ * the mispredicted ones (gx/rollback_rebase.h). A skin's own model is posed only when it is drawn, so it is posed here
+ * from the corrected fighter, as its draw does. */
+static void correction_send_poses(void)
+{
+    HSD_GObj* gobj;
+    for (gobj = HSD_GObjPLinkHead[HSD_GOBJ_PLINK_FIGHTER]; gobj != NULL; gobj = gobj->next) {
+        mu_skin_corrected_pose(gobj, 1);
+    }
+    mu_native_pose_corrected(HSD_CObjGetViewingMtxPtr(Camera_80030A50()->hsd_obj));
+    for (gobj = HSD_GObjPLinkHead[HSD_GOBJ_PLINK_FIGHTER]; gobj != NULL; gobj = gobj->next) {
+        mu_skin_corrected_pose(gobj, 0);
+    }
 }
 
 static f32 correction_distance(f32 x, f32 y, f32 z)
@@ -710,6 +733,10 @@ static void correction_measure(void)
         return;
     }
     mu_online.corr_pending = 0;
+    if (global_frame() - 1 != mu_online.corr_frame) {
+        return;   /* the next picture is not the tick after the shown one: what moved is not known */
+    }
+    correction_send_poses();
     for (p = 0; p < online_ports(); p++) {
         for (partner = 0; partner < 2; partner++) {
             const CorrectionSeen* seen = &mu_online.corr_seen[p][partner];
@@ -1825,7 +1852,18 @@ static void squad_digest_observe(int ending)
 #line 1409 /* Preserve ee1088f OFF debug declaration locations. */
 #endif
 
+static int online_frame_end(void);
+
 int mu_online_frame_end(void)
+{
+    const int next = online_frame_end();
+    if (next != ENGINE_RESIM) {
+        mu_native_pose_drawn_reset(mu_online.console_active || hooks_on());   /* this body's frame is drawn now */
+    }
+    return next;
+}
+
+static int online_frame_end(void)
 {
     int current;
     if (mu_online.console_active) return console_frame_end();
