@@ -419,7 +419,7 @@ void mu_replay_start_melee(StartMeleeData* data)
          * "1": recorded to a .slp (--record-native); "2": recorded for the spectator server only,
          * the host writes no file (an offline match broadcast, as Slippi Dolphin sends one). */
         if (mu_online_pending() || !record || (record[0] != '1' && record[0] != '2') || record[1] != '\0' ||
-            (gm_GetCurrentGameMode() != GM_VS && gm_GetCurrentGameMode() != GM_DEBUG_VS) ||
+            (gm_GetCurrentGameMode() != GM_VS && gm_GetCurrentGameMode() != GM_DEBUG_VS && gm_GetCurrentGameMode() != GM_IRONMAN) ||
             mu_triples_active()) return;   /* Triples: replays hold four players, so 5 and 6 are not recorded yet */
         finished = 0;
         emitted_frame = FIRST_FRAME - 1;

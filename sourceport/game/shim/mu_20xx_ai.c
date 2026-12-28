@@ -3038,6 +3038,8 @@ static Fighter* find_opponent(Fighter* fp)
 int mu_20xx_ai_enabled(void)
 {
     static int forced = -1;
+    extern int Iron_Playing(void);
+    if (Iron_Playing()) return 0;   /* Ironman's CPUs are the game's own, whatever the Game tab says */
     if (forced < 0) {
         const char* v = mu_test_getenv("MELEE_TEST_20XX_AI");
         forced = v != NULL && *v != '\0' && *v != '0';

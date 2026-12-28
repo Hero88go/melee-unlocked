@@ -292,6 +292,8 @@ static void sb_tile_picture(HSD_JObj* icon)
 /* Where the tile is offered: offline, and on the online stage select in Slippi Direct (mnstagesel.c). */
 int sb_sss_offered(void)
 {
+    extern int Iron_PickingStage(void);
+    if (Iron_PickingStage()) return 0;   /* Ironman's tiebreaker is one of the game's stages */
     return !mu_slippi_on_online_sss() || sb_online_offered();
 }
 

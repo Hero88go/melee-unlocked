@@ -65,6 +65,14 @@ Build stages inside the game and play them in local VS and online. The editor mo
 Stages live in `Mods/StageBuilder/`: `exports/` (yours), `imports/` (from others) and `downloads/` (from online
 matches). Building the release needs the .NET 10 SDK once, for the base stage kit (`tools/build_stagebuilder_kit.py`).
 
+## Ironman
+
+**VS Mode > Ironman** is a local mode for two players, or against or between CPUs. Each player gets a random list of
+1 to 26 fighters, and every match is played with the next fighter on it. The winner of a match moves on to their next
+fighter while the loser stays (or the other way round), and the first to finish their list wins. A tied match is settled
+by a one-stock tiebreaker. The ruleset screen sets the list length, stocks, time limit, CPUs, stages, items and the
+tiebreaker stage. It never changes your saved VS rules. The code is in `sourceport/game/ironman/`.
+
 ## Discord / Help
 
 Discord can be found here https://discord.gg/K7HHs3r8ty
