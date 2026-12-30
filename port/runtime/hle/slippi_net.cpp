@@ -728,6 +728,13 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
       if (pidx >= remote_player_count_) { host::log("slippi: pad packet with invalid player idx %u", pidx); break; }
       // The other players were told which inputs this side has of a dropped player: that cannot change any more.
       if (packet_player_port >= PLAYER_COUNT_MAX || !player_active_[packet_player_port].load(std::memory_order_acquire)) break;
+      copy_number = takes_pad_copies_[pidx].load(std::memory_order_acquire) && !machine_pad_format_ && packet.size() > 14
+                        ? mu_pad_copy_number((uint32_t)((packet.size() - 14) % PAD_WIRE_SIZE), packet.data()[packet.size() - 1]) : 0;
+      if (copy_number && frame > MU_PAD_COPY_FIRST_FRAMES) {
+        // A copy from the game before, late: the queue is already cleared for the next one, which starts at frame 1.
+        std::lock_guard<std::mutex> lk(pad_mutex_);
+        if (port_inputs_->pads[packet_player_port].empty()) break;
+      }
       int conn_idx = 0;
       for (int i = 0; i < (int)server_.size(); ++i)
         if (peer->address.host == server_[i]->address.host && peer->address.port == server_[i]->address.port) { conn_idx = i; break; }
@@ -751,8 +758,6 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
         // A copy left this much after the packet it stands for. One that brings nothing new says nothing about the
         // opponent's clock either: only the first packet to bring a frame is a sample.
         const int32_t newest = remote_arrival_[pidx].frame;
-        copy_number = takes_pad_copies_[pidx].load(std::memory_order_acquire) && !machine_pad_format_ && packet.size() > 14
-                          ? mu_pad_copy_number((uint32_t)((packet.size() - 14) % PAD_WIRE_SIZE), packet.data()[packet.size() - 1]) : 0;
         const bool stale_copy = copy_number && frame <= newest;
         if (copy_number && frame > newest) ++input_arrival_[pidx].saved;
         if (frame > newest) {
@@ -2077,6 +2082,8 @@ uint32_t NetplayClient::WaitForPadCopy(uint32_t wait_ms) const {
 }
 
 void NetplayClient::Send(Packet& packet) {
+  // The next game's selection: no copy of the last one's inputs may follow it.
+  if (packet.size() && packet.data()[0] == NP_MSG_SLIPPI_MATCH_SELECTIONS) pad_copy_due_us_ = 0;
   if (packet.size() && packet.data()[0] == NP_MSG_SLIPPI_PAD) {
     int copies = 0;
     for (int i = 0; i < REMOTE_PLAYER_MAX; ++i) {

@@ -59,6 +59,7 @@ int main() {
     require(enet_ready(), "ENet initialization");
     std::unique_ptr<NetplayClient> clients[4];
     const uint16_t base = free_base();
+    std::printf("ports %u to %u\n", base, base + 3);
     for (int i = 0; i < 4; ++i) {
       std::vector<std::string> addresses(3, "127.0.0.1");
       std::vector<uint16_t> ports;

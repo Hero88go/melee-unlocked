@@ -12,6 +12,7 @@
 #define MU_PAD_COPY_MAX 3
 #define MU_PAD_COPY_US 2000
 #define MU_PAD_COPY_MARK 0xC0
+#define MU_PAD_COPY_FIRST_FRAMES 30 /* a copy past these with no input before it is the last game's */
 #define MU_PAD_COPY_START 600      /* packets: a connection begins with copies on for this long */
 #define MU_PAD_COPY_HOLD 3600      /* and keeps them on for this long after a loss */
 #define MU_PAD_COPY_HOLD_MAX 28800 /* twice as long each time a loss follows soon after they went off */
