@@ -276,6 +276,7 @@ static Fighter* vs_pro_opponent(Fighter* fp)
 {
     Fighter* best = NULL;
     float best_d = 0.0f;
+    int best_away = 0;   /* the pick is dead or out (Dead* and Sleep): anyone in play comes first */
     int teams = 0, k;
     for (k = 0; k < 4; k++) {
         HSD_GObj* g;
@@ -296,7 +297,12 @@ static Fighter* vs_pro_opponent(Fighter* fp)
         dx = o->cur_pos.x - fp->cur_pos.x;
         dy = o->cur_pos.y - fp->cur_pos.y;
         d = dx * dx + dy * dy;
-        if (best == NULL || d < best_d) { best = o; best_d = d; }
+        {
+            const int away = o->motion_id <= 11;
+            if (best == NULL || away < best_away || (away == best_away && d < best_d)) {
+                best = o; best_d = d; best_away = away;
+            }
+        }
     }
     return best;
 }
@@ -407,6 +413,41 @@ static unsigned char proai_trigger(float v)
     return (unsigned char) (r + 0.5f);
 }
 static int proai_target[6] = {-1, -1, -1, -1, -1, -1};   /* each seat's opponent (a port), kept between frames */
+
+/* Out of stocks in teams, a person presses Start and takes one from a teammate who has two or more (gm/gmvs.c
+ * fn_8016B918). The model knows no Start and no teammates, so a pro who was out stayed out for the rest of a
+ * doubles match. It takes the stock like a person does, a second after it went out: by then no rollback can
+ * bring it back, and the last KO has been seen. */
+enum { PROAI_OUT_WAIT = 60, PROAI_START_EVERY = 30, PROAI_START_HELD = 4 };
+static int proai_stock_to_take(int port)
+{
+    int k;
+    if (!gm_8016B168() || mu_teams_ffa_rule()) return 0;
+    if (Player_GetPlayerSlotType(port) == Gm_PKind_NA || Player_GetStocks(port) != 0) return 0;
+    for (k = 0; k < 6; k++) {
+        if (k != port && Player_GetPlayerSlotType(k) != Gm_PKind_NA && Player_GetTeam(k) == Player_GetTeam(port) &&
+            Player_GetStocks(k) > 1) {
+            return 1;
+        }
+    }
+    return 0;
+}
+/* The same for a pro on a CPU slot in VS Mode (this machine only, never online or in a replay): it has no
+ * controller, so the stock rule asks here. Called once a frame for a player who is out. */
+int mu_proai_takes_stock(int port)
+{
+    static int out_since[4] = {-1, -1, -1, -1}, last[4];
+    const int now = (int) gm_GetFrameCount();
+    if (port < 0 || port > 3 || !vs_pro_allowed() || Player_GetPlayerSlotType(port) != Gm_PKind_Cpu ||
+        vs_pro_for(port) < 0 || !proai_stock_to_take(port)) {
+        return 0;
+    }
+    if (out_since[port] < 0 || now < last[port] || now > last[port] + 2) out_since[port] = now;
+    last[port] = now;
+    if (now - out_since[port] < PROAI_OUT_WAIT) return 0;
+    out_since[port] = -1;
+    return 1;
+}
 int mu_proai_seat_pad(int port, int pro, PADStatus* out)
 {
     HSD_GObj* g;
@@ -419,6 +460,20 @@ int mu_proai_seat_pad(int port, int pro, PADStatus* out)
     const int teams = gm_8016B168();
     __builtin_memset(out, 0, sizeof *out);
     if (port < 0 || port > 5 || pro < 0 || pro > 0x7F) return 0;
+    {
+        /* The match's frame this seat was first seen out, not a count of pads: a rollback puts this value back
+         * with everything else, and a count would then fall behind in a match that keeps rolling back. */
+        static int out_since[6] = {-1, -1, -1, -1, -1, -1};
+        const int now = (int) gm_GetFrameCount();
+        if (proai_stock_to_take(port)) {
+            int n;
+            if (out_since[port] < 0 || out_since[port] > now) out_since[port] = now;
+            n = now - out_since[port] - PROAI_OUT_WAIT;
+            if (n >= 0 && n % PROAI_START_EVERY < PROAI_START_HELD) out->button = 0x1000;   /* Start alone */
+            return 1;
+        }
+        out_since[port] = -1;
+    }
     g = Player_GetEntity(port);
     if (g == NULL || g->user_data == NULL) return 0;
     fp = g->user_data;

@@ -786,6 +786,7 @@ void mu_replay_scene_think(int match_result);
 void mu_replay_frame_begin(void);   /* top of an engine frame: the replay viewer's controls */
 int mu_replay_terminated(void);
 int mu_replay_stock_steal(int pad_port);
+int mu_proai_takes_stock(int port);       /* a pro on a CPU slot, out in teams: it takes a teammate's stock now */
 void mu_replay_input(struct Fighter* fp);
 void mu_replay_post_frame(struct Fighter* fp);
 void mu_replay_match_exit(void);
