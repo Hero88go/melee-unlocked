@@ -252,7 +252,7 @@ int main() {
       expected.push_back((row?1:0) | 0x0c | MU_BUILD_CAPS3_WARMUP | MU_BUILD_CAPS3_PAUSE_RULE | MU_BUILD_CAPS3_ARENA_FFA);
       expected.insert(expected.end(),{0,0}); // both port colours are automatic
       expected.push_back(MU_BUILD_CAPS4_ARENA_STAGE_PICK | MU_BUILD_CAPS4_FROZEN_STADIUM | MU_BUILD_CAPS4_LOBBY_RULES);
-      expected.push_back(MU_BUILD_CAPS5_MELEEVS | MU_BUILD_CAPS5_ADDED_FIGHTERS | MU_BUILD_CAPS5_SB_STAGE);
+      expected.push_back(MU_BUILD_CAPS5_MELEEVS | MU_BUILD_CAPS5_ADDED_FIGHTERS | MU_BUILD_CAPS5_SB_STAGE | MU_BUILD_CAPS5_PAD_COPIES);
       assert(client.queue[0]==expected);
     }
   }
