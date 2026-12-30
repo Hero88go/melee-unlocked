@@ -46,6 +46,9 @@ struct Entry {
   bool team = false, system = false, self = false, blocked = false, dm = false, pub = false;
   uint32_t id = 0;            // for a translation that comes back later
   std::string original;       // the sender's own words, once translated
+  std::string words, symbols;   // sent to the translator: the words alone, and the emoji to put back after them
+  bool reaction = false;        // a D-pad reaction (Settings::reactions says where it shows)
+  mutable int reaction_noted = -1;   // tests: the place last logged for it
   bool party = false;           // a room's line (an arena room or a lobby): the plate's [Party]
   std::string dm_with;          // a DM's other player (its [<name>] tag)
   mutable int feed_noted = -1;  // tests: the in-match feed decision last logged for this line (-1 none, 0 hidden, 1 shown)
@@ -210,9 +213,10 @@ void pivot_done(void* ctx, const char* text) {
   const uint32_t id = (uint32_t)(uintptr_t)ctx;
   std::lock_guard<std::mutex> lk(g_mu);
   for (auto& e : g_lines) if (e.id == id) {
-    if (wire::sanitize(text, 200) == e.text) break;   // already in this language
+    const std::string to = wire::sanitize(text, 200);
+    if (to.empty() || to == e.words) break;   // already in this language
     e.original = e.text;
-    e.text = wire::sanitize(text, 200);
+    e.text = e.symbols.empty() ? to : to + " " + e.symbols;
     host::log("chat: translated: %s", e.text.c_str());
     break;
   }
@@ -221,8 +225,11 @@ void pivot_done(void* ctx, const char* text) {
 void add_line(Entry e, const char* via, bool mirror = true) {
   e.ms = now_ms();
   e.id = g_next_id++;
-  if (const int to = translate_target(g_settings.translate); !e.self && !e.system && !e.blocked && to != 0 && !e.text.empty() && pivot_load())
-    g_pivot.translate(e.text.c_str(), to, pivot_done, (void*)(uintptr_t)e.id);
+  if (const int to = translate_target(g_settings.translate); !e.self && !e.system && !e.blocked && to != 0 && !e.text.empty()) {
+    e.words = wire::translatable(e.text, &e.symbols);
+    if (!e.words.empty() && pivot_load()) g_pivot.translate(e.words.c_str(), to, pivot_done, (void*)(uintptr_t)e.id);
+  }
+  if (!e.self && !e.system && !e.dm && !e.pub && g_in_match && wire::is_reaction(e.text)) e.reaction = true;
   e.wall = std::time(nullptr);
   if (std::strcmp(via, "room") == 0) e.party = true;
   if (mirror && e.party && !g_desktop_party_session.empty()) {
@@ -340,7 +347,7 @@ void public_say_locked(const std::string& text_in) {
   }).detach();
 }
 
-void send_locked(std::string text, bool team, int socket, const DesktopPartySend* desktop = nullptr) {
+void send_locked(std::string text, bool team, int socket, const DesktopPartySend* desktop = nullptr, bool reaction = false) {
   text = wire::sanitize(text);
   if (text.empty()) return;
   if (desktop && (!g_room_lobby || g_room_arena || g_settings.mode == kOff || g_offer_off)) return;
@@ -352,7 +359,7 @@ void send_locked(std::string text, bool team, int socket, const DesktopPartySend
   const Player* me = port == g_session.local_port ? nullptr : player_at(port);   // the local partner typing
   const uint8_t my_team = me ? me->team : g_session.local_team;
   const uint8_t my_fighter = me ? me->character : g_session.local_character;
-  const Via via = g_room ? Via::Room : Via::Match;
+  const Via via = g_room && !reaction ? Via::Room : Via::Match;   // a reaction goes over the match: only it knows whose fighter
   uint8_t team_to = 0;
   if (team) {
     // Do not treat a Team line as All if the match ended or this player no longer has a team.
@@ -388,6 +395,7 @@ void send_locked(std::string text, bool team, int socket, const DesktopPartySend
   e.fighter = via == Via::Room ? -1 : fighter_of(my_fighter);
   e.port = via == Via::Room ? -1 : port;
   e.text = text;
+  e.reaction = reaction;
   e.team = team;
   e.team_colour = team ? team_colour(my_team) : -1;
   add_line(std::move(e), via == Via::Room ? "room" : "match");
@@ -552,6 +560,7 @@ void set_settings(const Settings& s) {
   g_settings.pad_layout = std::clamp(g_settings.pad_layout, 0, 1);
   g_settings.bubbles = std::clamp(g_settings.bubbles, 0, 2);
   g_settings.translate = std::clamp(g_settings.translate, 0, 3);
+  g_settings.reactions = std::clamp(g_settings.reactions, 0, 3);
 }
 int translate_target(int setting) {
   return setting == 3 ? system_language() : std::clamp(setting, 0, 2);
@@ -587,6 +596,7 @@ bool settings_read(const std::string& key, const std::string& value) {
   else if (key == "chat_css_place") g_settings.css_place = std::clamp(n, 0, 2);
   else if (key == "chat_css_show") g_settings.css_show = n != 0;
   else if (key == "chat_bubbles") g_settings.bubbles = std::clamp(n, 0, 2);
+  else if (key == "chat_reactions") g_settings.reactions = std::clamp(n, 0, 3);
   // owner 12-06: Automatic (3) is the default; the old key held 0 for everyone, so it counts only for a language picked
   // on purpose (1, 2) and only while the new key is not in the file.
   else if (key == "chat_translate") { if ((n == 1 || n == 2) && !g_translate2_read) g_settings.translate = n; }
@@ -616,7 +626,7 @@ std::string settings_lines() {
                     std::to_string(g_settings.feed_size) + "\nchat_feed_pos " + std::to_string(g_settings.feed_position) +
                     "\nchat_pad_layout " + std::to_string(g_settings.pad_layout) + "\nchat_css_place " +
                     std::to_string(g_settings.css_place) + "\nchat_css_show " + std::to_string(g_settings.css_show ? 1 : 0) +
-                    "\nchat_bubbles " + std::to_string(g_settings.bubbles) + "\nchat_feed_bg " + std::to_string(g_settings.feed_bg) + "\nchat_feed_scope " + std::to_string(g_settings.feed_scope) + "\nchat_feed_x " + std::to_string(g_settings.feed_x) +
+                    "\nchat_bubbles " + std::to_string(g_settings.bubbles) + "\nchat_reactions " + std::to_string(g_settings.reactions) + "\nchat_feed_bg " + std::to_string(g_settings.feed_bg) + "\nchat_feed_scope " + std::to_string(g_settings.feed_scope) + "\nchat_feed_x " + std::to_string(g_settings.feed_x) +
                     "\nchat_feed_y " + std::to_string(g_settings.feed_y) + "\nchat_translate2 " + std::to_string(g_settings.translate) +
                     "\nchat_pad_open " + std::to_string(g_settings.pad_open) + "\n";
   // the online HUD: only what differs from shown, so a file from before reads the same
@@ -1094,14 +1104,15 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
       if (t.open && !can && !t.capture) { t.open = false; g_guard[s] = 1; }
       // Beta (owner 12-04, "like Slippi's quick chat"): in a match, D-pad Left, Right and Down send a reaction that pops
       // up over this player's fighter for everyone (the bubbles); Up stays Melee's taunt, Z + Down the chat fold.
-      if (!t.open && g_in_match && can && host::lobby_beta() && !(in.buttons & pad::kZ)) {
+      // Owner 12-30: only for players who turned them on (Settings > Online > D-pad reactions).
+      if (!t.open && g_settings.reactions != 0 && g_in_match && can && match_chat_locked() && host::lobby_beta() && !(in.buttons & pad::kZ)) {
         static uint32_t last[4] = {};
         const uint16_t pressed = (uint16_t)(in.buttons & ~g_prev[s].buttons);
-        const char* react = (pressed & pad::kLeft) ? "\xF0\x9F\x98\x82"      /* laughing */
-                          : (pressed & pad::kRight) ? "\xF0\x9F\x91\x8D"   /* thumbs up */
-                          : (pressed & pad::kDown) ? "\xF0\x9F\x98\xAE"    /* wow */
+        const char* react = (pressed & pad::kLeft) ? wire::kReactions[0]
+                          : (pressed & pad::kRight) ? wire::kReactions[1]
+                          : (pressed & pad::kDown) ? wire::kReactions[2]
                           : nullptr;
-        if (react && frame - last[s] >= 120) { last[s] = frame; send_locked(react, false, s); }
+        if (react && frame - last[s] >= 120) { last[s] = frame; send_locked(react, false, s, nullptr, true); }
       }
       const uint16_t pressed = in.buttons & ~g_prev[s].buttons;
       const bool pad_input = !(keyboard_ports & (1u << s));
@@ -1206,6 +1217,14 @@ View view() {
       host::log("chat: in-match feed %d %s %s %s: %s", g_settings.feed_scope, feed_hides ? "hides" : "shows", e.dm ? "[Friend]" : "[Public]", e.name.c_str(), e.text.c_str());
     }
     if (feed_hides) continue;
+    if (e.reaction) {
+      if (e.reaction_noted != g_settings.reactions) {   // the proof of where a reaction shows
+        e.reaction_noted = g_settings.reactions;
+        static const char* const kWhere[4] = {"not shown (off)", "over the fighter", "in the chat", "over the fighter and in the chat"};
+        host::log("chat: reaction from %s: %s", e.name.c_str(), kWhere[g_settings.reactions]);
+      }
+      if (g_settings.reactions == 0) continue;
+    }
     if (e.pub && !e.self && !g_settings.public_everywhere && !public_view_locked()) {   // main menu only (owner 12-14)
       static std::set<uint32_t> told;
       if (told.insert(e.id).second) host::log("chat: public line kept for the main menu (%s): %s", g_in_match ? "match" : g_room ? "room" : "select", e.text.c_str());
@@ -1234,6 +1253,8 @@ View view() {
     l.system = e.system;
     l.self = e.self;
     l.port = e.port;
+    l.reaction = e.reaction;
+    if (e.reaction) { l.over_fighter = (g_settings.reactions & 1) != 0; l.in_feed = (g_settings.reactions & 2) != 0; }
     l.age = (float)(now - e.ms) / 1000.0f;
     v.lines.push_back(std::move(l));
   }

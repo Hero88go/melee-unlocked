@@ -453,11 +453,11 @@ bool load() {
   state = 1;
   return true;
 }
-struct Ask { std::string id; std::wstring original; };
+struct Ask { std::string id; std::wstring original; std::string words, symbols; };   // the translator reads the words alone
 void got(void* ctx, const char* text) {
   std::unique_ptr<Ask> a((Ask*)ctx);
   if (!text || !*text) return;
-  const std::wstring t = wide_of8(text);
+  const std::wstring t = a->words == text ? a->original : wide_of8(a->symbols.empty() ? std::string(text) : text + (" " + a->symbols));
   { std::lock_guard<std::mutex> lock(mx); done[a->id] = {a->original, t}; }
   if (g_window) PostMessageW(g_window, WM_APP + 1, 0, 0);
 }
@@ -485,7 +485,14 @@ void translate_toggle(const MsgLine& l) {
   const int to = (GetUserDefaultUILanguage() & 0x3FF) == 0x0A ? 2 : 1;
   std::string u8; { const int n = WideCharToMultiByte(CP_UTF8, 0, l.body.c_str(), (int)l.body.size(), nullptr, 0, nullptr, nullptr);
     u8.resize(n > 0 ? n : 0); if (n > 0) WideCharToMultiByte(CP_UTF8, 0, l.body.c_str(), (int)l.body.size(), u8.data(), n, nullptr, nullptr); }
-  pivot::translate_fn(u8.c_str(), to, pivot::got, new pivot::Ask{l.id, l.body});
+  std::string symbols;
+  const std::string words = chat::wire::translatable(u8, &symbols);
+  if (words.empty()) {   // only emoji: the translator would make words up
+    std::lock_guard<std::mutex> lock(pivot::mx);
+    pivot::shown.erase(l.id); toast(L"There are no words to translate.");
+    return;
+  }
+  pivot::translate_fn(words.c_str(), to, pivot::got, new pivot::Ask{l.id, l.body, words, symbols});
 }
 void g_react_pick_reset();
 void beta_react_action(int a, int arg);

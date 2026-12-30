@@ -12471,6 +12471,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         chat_changed |= settings_combo("Where chat sits on the select", &cs.css_place, css_places, 3);
         ImGui::SetNextItemWidth(240.0f);
         chat_changed |= settings_combo("Chat bubbles over fighters", &cs.bubbles, bubble_kinds, 3);
+        static const char* const reaction_places[] = {"Off", "Over the fighter", "In the chat", "Both"};
+        ImGui::SetNextItemWidth(240.0f);
+        chat_changed |= settings_combo("D-pad reactions", &cs.reactions, reaction_places, 4);
+        if (ImGui::IsItemHovered())
+          ImGui::SetTooltip("%s", settings_lang::text("In an online match, D-pad Left, Right and Down send an emoji.\n"
+                                                      "Off: you send none and see none from others."));
         ImGui::SetNextItemWidth(240.0f);
         voice_changed |= settings_combo("Voice icons on the doors", &vs.door_icons, door_icons, 3);
         voice_changed |= settings_toggle("Voice icon over a talking fighter", &vs.talk_icons);
@@ -12621,6 +12627,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         if (ImGui::IsItemHovered())
           ImGui::SetTooltip("%s", settings_lang::text("In a match, a line of emoji or fighter icons (or, with Short lines, any line of 24 characters\n"
                             "or fewer) also shows for 3 s over the player's fighter, in their port colour."));
+        static const char* const reaction_places[] = {"Off", "Over the fighter", "In the chat", "Both"};
+        ImGui::SetNextItemWidth(220.0f);
+        chat_changed |= settings_combo("D-pad reactions", &cs.reactions, reaction_places, 4);
+        if (ImGui::IsItemHovered())
+          ImGui::SetTooltip("%s", settings_lang::text("In an online match, D-pad Left, Right and Down send an emoji.\n"
+                                                      "Off: you send none and see none from others."));
         if (!cs.muted.empty()) {
           ImGui::TextDisabled("%s", settings_lang::text("Muted in chat:"));
           for (size_t i = 0; i < cs.muted.size(); ++i) {

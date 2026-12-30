@@ -51,6 +51,8 @@ struct Settings {
   int feed_bg = 1;           // in a match, behind the lines: 0 none, 1 a soft dark panel (owner 11-29: easier to read)
   int bubbles = 2;           // in a match, over the sender's fighter for 3 s: 0 off, 1 emoji and fighter
                              // icons only, 2 short lines (24 characters at most) and emoji
+  int reactions = 0;         // owner 12-30: the emoji D-pad Left, Right and Down send in a match, yours and the others':
+                             // 0 off (the default: nothing sent, nothing shown), 1 over the fighter, 2 in the chat, 3 both
   // The online HUD (owner 12-04, required): Hide all, or each piece on its own; everything shown by default.
   bool hud_hide_all = false;
   bool hud_chat = true, hud_players = true, hud_party = true, hud_cards = true, hud_panel = true;
@@ -174,6 +176,8 @@ struct Line {
   // line), [<name>] purple for a DM (dm_with: the other player), [Public] for YouGame's public chat.
   bool pub = false, party = false;
   std::string dm_with;
+  bool reaction = false;     // a D-pad reaction: where it shows is its own setting (Settings::reactions)
+  bool in_feed = true, over_fighter = true;
 };
 enum Channel : int { kChAll = 0, kChTeam = 1, kChParty = 2, kChDm = 3, kChPublic = 4 };
 struct Typer {

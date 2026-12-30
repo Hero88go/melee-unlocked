@@ -50,6 +50,21 @@ TEST(channel_and_slash_syntax) {
 
 std::vector<uint8_t> bytes(const wire::Message& m) { return wire::encode(m); }
 
+// ---- what a translator reads ----
+// A thumbs up alone came back from the translator as "- Oh, it's": emoji and codes never reach it, and none is lost.
+TEST(translator_gets_words_only) {
+  std::string sym;
+  for (const char* r : wire::kReactions) { sym.clear(); CHECK(wire::is_reaction(r)); CHECK(wire::translatable(r, &sym).empty()); }
+  CHECK(!wire::is_reaction("gg")); CHECK(!wire::is_reaction("\xF0\x9F\x91\x8D gg"));
+  for (const char* t : {"", "!!", "123", ":fox:", "\xE2\x9D\xA4\xEF\xB8\x8F", "\xF0\x9F\x8E\xAE:bailey:"}) { sym.clear(); CHECK(wire::translatable(t, &sym).empty()); }
+  sym.clear();
+  CHECK(wire::translatable("hola amigo \xF0\x9F\x98\x82", &sym) == "hola amigo"); CHECK(sym == "\xF0\x9F\x98\x82");
+  sym.clear();
+  CHECK(wire::translatable("\xF0\x9F\x98\xAE hola :fox: amigo", &sym) == "hola amigo"); CHECK(sym == "\xF0\x9F\x98\xAE :fox:");
+  sym.clear();
+  CHECK(wire::translatable("\xC2\xBFqu\xC3\xA9 tal? a las 10:30", &sym) == "\xC2\xBFqu\xC3\xA9 tal? a las 10:30"); CHECK(sym.empty());
+}
+
 // ---- the codec ----
 TEST(codec_round_trip) {
   wire::Message m;

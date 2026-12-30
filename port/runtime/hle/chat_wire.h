@@ -105,6 +105,51 @@ inline std::string sanitize(const std::string& in, size_t max_chars = kMaxChars)
   return out;
 }
 
+// ---- reactions ----
+// What D-pad Left, Right and Down send in a match (when a player turned reactions on).
+constexpr const char* kReactions[3] = {"\xF0\x9F\x98\x82" /* laughing */, "\xF0\x9F\x91\x8D" /* thumbs up */,
+                                       "\xF0\x9F\x98\xAE" /* wow */};
+inline bool is_reaction(const std::string& s) {
+  for (const char* r : kReactions) if (s == r) return true;
+  return false;
+}
+
+// ---- what a translator may read ----
+// The offline translator makes words up for an emoji (a thumbs up came back as "- Oh, it's"), and drops one beside
+// words. So it gets the words alone; the emoji and :fox: codes go to `symbols`, put back after the translation.
+// Empty when the line has no letters: nothing to translate.
+inline bool symbol_code_point(int32_t cp) {
+  return cp == 0x200D || cp == 0x20E3 || (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0x2190 && cp <= 0x2BFF) || cp == 0x3030 ||
+         cp == 0x303D || cp == 0x3297 || cp == 0x3299 || (cp >= 0x1F000 && cp <= 0x1FAFF) || (cp >= 0xE0020 && cp <= 0xE007F);
+}
+inline std::string translatable(const std::string& s, std::string* symbols) {
+  std::string words;
+  bool letters = false, symbol = false;   // symbol: the last thing read was one (they stay joined)
+  const auto put = [&](const std::string& t) {
+    if (!symbols) return;
+    if (!symbol && !symbols->empty()) *symbols += ' ';
+    *symbols += t;
+  };
+  for (size_t i = 0; i < s.size();) {
+    if (s[i] == ':') {   // :fox:, :walter: and the like
+      size_t end = i + 1;
+      while (end < s.size() && (std::isalnum((unsigned char)s[end]) || s[end] == '_')) ++end;
+      if (end > i + 1 && end < s.size() && s[end] == ':' && std::isalpha((unsigned char)s[i + 1])) {
+        put(s.substr(i, end + 1 - i)); symbol = true; words += ' '; i = end + 1;
+        continue;
+      }
+    }
+    const size_t at = i;
+    const int32_t cp = next_code_point(s, i);
+    if (cp < 0) continue;
+    if (symbol_code_point(cp)) { put(s.substr(at, i - at)); symbol = true; words += ' '; continue; }
+    symbol = false;
+    letters = letters || (cp < 0x80 ? std::isalpha((int)cp) != 0 : cp >= 0xC0);
+    words.append(s, at, i - at);
+  }
+  return letters ? sanitize(words, 200) : std::string();
+}
+
 inline size_t char_count(const std::string& s) {
   size_t n = 0;
   for (size_t i = 0; i < s.size();) { next_code_point(s, i); ++n; }

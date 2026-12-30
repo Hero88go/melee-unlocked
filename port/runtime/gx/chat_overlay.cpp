@@ -539,6 +539,7 @@ struct Shown { const chat::Line* line; float a; };
 std::vector<Shown> shown_lines(const chat::View& v, bool open, size_t most) {
   std::vector<Shown> out;
   for (const auto& l : v.lines) {
+    if (!l.in_feed) continue;   // a reaction shown only over the fighter
     float a = 1.0f;
     if (!open) {
       // owner 12-04: a direct message stays 20 to 30 s; the beta (N3): the others fainter, gone after 6 s
@@ -919,12 +920,13 @@ void drag(const chat::View& v, const Frame& f, const Block& b, float gw, float g
 // A short line (or only emoji and fighter icons) from a player in the match pops up over their P1-P4
 // tag for 3 s, in their port colour, kept on the picture when the fighter is off it.
 void bubbles(const chat::View& v, const Frame& f, float u, float px) {
-  if (!f.in_match || v.settings.bubbles == 0) return;
+  if (!f.in_match || (v.settings.bubbles == 0 && !(v.settings.reactions & 1))) return;
   const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
   int done = 0;   // one bubble a port: its newest line
   for (size_t k = v.lines.size(); k-- > 0;) {
     const chat::Line& l = v.lines[k];
     if (l.age >= 3.0f) break;
+    if (!l.over_fighter || (v.settings.bubbles == 0 && !l.reaction)) continue;
     if (l.system || l.port < 0 || l.port > 3 || (done & (1 << l.port))) continue;
     const Frame::Tag& tag = f.tags[l.port];
     if (!tag.on) continue;

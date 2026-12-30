@@ -112,6 +112,7 @@ std::vector<yg_panel::ChatLine> chat_lines(std::string* key) {
   std::vector<yg_panel::ChatLine> out;
   const chat::View v = chat::view();
   for (const auto& l : v.lines) {
+    if (!l.in_feed) continue;
     yg_panel::ChatLine c;
     // YouGame's public chat is "[All]", as the launcher's Chat box and the NF4 mockup say it ("[Public]" ran out of
     // its place: "[Publi..", 12-11 picture)
