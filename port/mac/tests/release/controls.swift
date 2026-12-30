@@ -189,7 +189,7 @@ enum ControlTests {
     openModsFolder(store)
     openModsFolder(store)
     check("Mods folder create and reopen", fixture_open_count() == 2)
-    for key in ["save_replays", "compress_replays", "yg_extension", "sb_downloads", "replay_as_played", "replay_hide_short"] {
+    for key in ["save_replays", "compress_replays", "replay_months", "yg_extension", "sb_downloads", "replay_as_played", "replay_hide_short"] {
       for value in [true, false] {
         Core.act("option", ["s": key, "b": value])
         reload()

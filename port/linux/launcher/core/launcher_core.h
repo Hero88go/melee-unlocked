@@ -56,6 +56,7 @@ std::string text();
 namespace settings {
 struct Options {
   bool save_replays = true;
+  bool replay_months = false;      // replaymonths=1: new replays go in a folder for each month (2026-12)
   bool compress_replays = false;   // compressreplays=1
   bool yg_extension = false;       // ygextension=1
   bool lobby_beta = false;         // lobbybeta=1; changing it restarts the launcher

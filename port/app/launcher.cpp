@@ -267,6 +267,7 @@ int g_replay_after_compat_place = 0, g_replay_after_compat_count = 0;
 bool g_replay_as_played = false;
 bool g_save_replays = true;   // launcher.ini savereplays=0 turns it off
 bool g_lunar_upload = false;   // launcher.ini lunarupload=1: auto-upload to Lunar Melee, which the player turns on (launcher_lunar.inl)
+bool g_replay_months = false;      // launcher.ini replaymonths=1: the game saves new replays in <replay folder>\2026-12
 bool g_compress_replays = false;   // launcher.ini compressreplays=1: the game keeps earlier replays as .slpz
 std::string g_replay_folder;  // launcher.ini replaydir=: where replays are saved; empty = <g_dir>\Replays
 // Replay Viewer list: the sort order (launcher.ini replaysort=1..3; none or 0 is most recent first,
@@ -587,6 +588,7 @@ void load_ini() {
       else if (line == "savereplays=0") g_save_replays = false;
       else if (line == "lunarupload=1") g_lunar_upload = true;
       else if (line == "compressreplays=1") g_compress_replays = true;
+      else if (line == "replaymonths=1") g_replay_months = true;
       else if (line.rfind("replaydir=", 0) == 0) g_replay_folder = line.substr(10);
       else if (line == "replayhideshort=1") g_replay_hide_short = true;
       else if (line == "replayfavsonly=1") g_replay_favs_only = true;
@@ -662,6 +664,7 @@ void save_ini() {
     if (!g_save_replays) f << "savereplays=0\n";
     if (g_lunar_upload) f << "lunarupload=1\n";
     if (g_compress_replays) f << "compressreplays=1\n";
+    if (g_replay_months) f << "replaymonths=1\n";
     if (!g_replay_folder.empty()) f << "replaydir=" << g_replay_folder << "\n";
     if (g_replay_sort != 0) f << "replaysort=" << g_replay_sort << "\n";
     if (g_replay_hide_short) f << "replayhideshort=1\n";

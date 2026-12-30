@@ -92,6 +92,7 @@ void test_ini_round_trip(const fs::path& dir) {
              "notesseen=1.0.60\n"
              "activeversion=../escape\n"
              "compressreplays=1\n"
+             "replaymonths=1\n"
              "sbdownloads=1\n"
              "replaysort=2\n"
              "replayhideshort=1\n"
@@ -103,6 +104,7 @@ void test_ini_round_trip(const fs::path& dir) {
   auto o = core::settings::options();
   CHECK(!o.save_replays);
   CHECK(o.compress_replays);
+  CHECK(o.replay_months);
   CHECK(o.custom_stages == 1);   // "Enable Custom Stages": an older launcher's "on" is Matches
   CHECK(o.replay_sort == 2);
   CHECK(o.replay_hide_short);
@@ -123,6 +125,10 @@ void test_ini_round_trip(const fs::path& dir) {
   o.replay_folder = (dir / "Elsewhere").string();
   core::settings::set_options(o);
   CHECK(!core::restart_requested());   // the beta switch did not change
+  CHECK(has_line(read_lines(dir / "launcher.ini"), "replaymonths=1"));
+  o.replay_months = false;
+  core::settings::set_options(o);
+  CHECK(!has_line(read_lines(dir / "launcher.ini"), "replaymonths=1"));   // turned off: gone, not kept as an unread line
   CHECK(has_line(read_lines(dir / "launcher.ini"), "sbdownloads=1"));   // kept, read as a known line
   for (const int choice : {2, 0}) {   // Matches + Replays, then Disable: each saved and read back, and no restart
     o.custom_stages = choice;

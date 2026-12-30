@@ -500,6 +500,7 @@ crash.offer = ゲームがクラッシュしました。修正のためにクラ
 @Choose folder... = フォルダーを選択...
 @Open = 開く
 @Use the Replays folder next to the launcher = ランチャーの隣の Replays フォルダーを使う
+@Save new replays in monthly folders = 新しいリプレイを月ごとのフォルダーに保存
 @Replay folder = リプレイフォルダー
 @Replay folder... = リプレイフォルダー...
 lobby.alone = プレイヤーを検索中です。相手もオンラインにすると表示されます（1分ほどかかることがあります）。フレンドを探すには、フレンドで接続コードを追加してください。

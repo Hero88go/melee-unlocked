@@ -3,6 +3,7 @@
 #include "yougame_agent_paths.h"
 #endif
 #include "exi_slippi.h"
+#include "../host/replay_months.h"
 #include "../host/voice.h"
 #include "../host/mu_plugin.h"
 #include "jukebox.h"
@@ -173,16 +174,17 @@ void close_file() {
 
 void create_file() {
   close_file();
+  const std::string dir = host::replay_month_dir(g_replay_dir, host::options.replay_months, *std::localtime(&g_start_time));
   // The folder is UTF-8 (a replay folder the player chose can have any name): wide calls, and its
   // parents too.
   std::error_code ec;
 #ifdef YOUGAME_AGENT_TEST_HOOK
-  if (!yougame::agent_paths::replay((std::filesystem::u8path(g_replay_dir) / "Game.slp").u8string()))
+  if (!yougame::agent_paths::replay((std::filesystem::u8path(dir) / "Game.slp").u8string()))
 #endif
-  std::filesystem::create_directories(std::filesystem::u8path(g_replay_dir), ec);
+  std::filesystem::create_directories(std::filesystem::u8path(dir), ec);
   char stamp[32];
   std::strftime(stamp, sizeof stamp, "%Y%m%dT%H%M%S", std::localtime(&g_start_time));
-  g_replay_path = g_replay_dir + "\\Game_" + stamp + ".slp";
+  g_replay_path = dir + "\\Game_" + stamp + ".slp";
 #ifdef YOUGAME_AGENT_TEST_HOOK
   if (yougame::agent_paths::replay(g_replay_path))
     g_file = yougame::agent_paths::output(g_replay_path, true, true);

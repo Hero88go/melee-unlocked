@@ -79,6 +79,7 @@ struct GamePage: View {
       Section(L("Replays")) {
         Toggle(L("Save my replays"), isOn: Binding(get: { o["save_replays"].b }, set: { Core.act("option", ["s": "save_replays", "b": $0]) }))
         Toggle(L("Keep replays compressed (.slpz)"), isOn: Binding(get: { o["compress_replays"].b }, set: { Core.act("option", ["s": "compress_replays", "b": $0]) }))
+        Toggle(L("Save new replays in monthly folders"), isOn: Binding(get: { o["replay_months"].b }, set: { Core.act("option", ["s": "replay_months", "b": $0]) }))
         LabeledContent(L("Replay folder")) {
           HStack {
             Text(a["replay_dir"].s).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)

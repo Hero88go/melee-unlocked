@@ -43,6 +43,7 @@ struct Options {
   std::string sys_dir = "port/slippi_sys";   // Slippi Sys folder (code tables, GameFiles served over the EXI device)
 #endif
   std::string replay_dir = "replays";        // where .slp recordings are written
+  bool replay_months = false;                // in a folder for each month there (replay_months.h)
   std::string lab_dir = "Lab";               // Lab view character packs (tools/build_lab_assets.py)
   // An arena room's match window (slippi_arena.h, launch_arena_viewer): how it shows the match (0 the
   // game's own picture, 1 the Slippi Lab view, 2 light: stick figures on the stage's outline, the 3D

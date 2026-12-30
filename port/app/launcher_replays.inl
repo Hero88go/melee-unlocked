@@ -543,11 +543,14 @@ void pick_replay_sort() {
 // Replays next to the launcher.
 void refresh_replays(const std::filesystem::path& selected);
 void pick_replay_folder() {
-  enum { CHOOSE=1, OPEN, DEFAULT };
+  enum { CHOOSE=1, OPEN, DEFAULT, MONTHS };
   HMENU menu=CreatePopupMenu();
   AppendMenuW(menu,MF_STRING,CHOOSE,launcher::lang::txw(L"Choose folder...").c_str());
   AppendMenuW(menu,MF_STRING,OPEN,(launcher::lang::txw(L"Open")+L" "+widen(replay_folder())).c_str());
   AppendMenuW(menu,MF_STRING|(g_replay_folder.empty()?MF_GRAYED|MF_CHECKED:0),DEFAULT,launcher::lang::txw(L"Use the Replays folder next to the launcher").c_str());
+  AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+  // Read by the game as it starts. Replays already saved stay where they are, and the list reads both.
+  AppendMenuW(menu,MF_STRING|(g_replay_months?MF_CHECKED:MF_UNCHECKED),MONTHS,launcher::lang::txw(L"Save new replays in monthly folders").c_str());
   RECT r{}; GetWindowRect(g_replays[15],&r);
   const int pick=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,r.left,r.bottom,0,g_main,nullptr);
   DestroyMenu(menu);
@@ -557,6 +560,7 @@ void pick_replay_folder() {
     return;
   }
   if(pick==DEFAULT) { g_replay_folder.clear(); save_ini(); refresh_replays({}); return; }
+  if(pick==MONTHS) { g_replay_months=!g_replay_months; save_ini(); return; }
   if(pick!=CHOOSE) return;
   const HRESULT com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
   IFileOpenDialog* dialog=nullptr;

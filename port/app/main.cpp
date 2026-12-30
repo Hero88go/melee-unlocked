@@ -1696,6 +1696,36 @@ static void compress_earlier_replays(const std::string& replay_dir) {
   }).detach();
 }
 
+// "Save new replays in monthly folders" (launcher.ini replaymonths=1). The launcher's settings are beside the
+// port-settings.ini it starts the game with; without one, beside the game or two folders up from Versions\<id>.
+static bool launcher_wants_replay_months(const std::string& settings_path) {
+  namespace fs = std::filesystem;
+  std::vector<fs::path> folders;
+  if (!settings_path.empty()) folders.push_back(fs::u8path(settings_path).parent_path());
+#ifdef _WIN32
+  wchar_t module[MAX_PATH]{};
+  if (GetModuleFileNameW(nullptr, module, MAX_PATH)) {
+    const fs::path exe_dir = fs::path(module).parent_path();
+    folders.push_back(exe_dir); folders.push_back(exe_dir.parent_path().parent_path());
+  }
+#else
+  std::error_code ec;
+  const fs::path exe_dir = fs::read_symlink("/proc/self/exe", ec).parent_path();
+  if (!ec) { folders.push_back(exe_dir); folders.push_back(exe_dir.parent_path().parent_path()); }
+#endif
+  for (const auto& dir : folders) {
+    std::ifstream ini(dir / "launcher.ini");
+    if (!ini) continue;
+    std::string line;
+    while (std::getline(ini, line)) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (line == "replaymonths=1") return true;
+    }
+    return false;
+  }
+  return false;
+}
+
 // A start without --replay-dir (a shortcut, Steam or Playnite launch options, the exe itself) follows
 // the launcher's replay choice in launcher.ini beside the game, or two folders up from Versions\<id>:
 // "Save my replays" off records into a scratch folder that is emptied first, as the launcher does;
@@ -3292,6 +3322,7 @@ static int melee_main(int argc, char** argv) {
   }
   // Both engines: the Source Port starts its game in the branch just below.
   if (!explicit_replay_dir) apply_launcher_replay_choice(o.replay_dir);
+  o.replay_months = launcher_wants_replay_months(gfx.settings_path);
   // Not while watching a replay (a short session of its own) or on a run that records nothing.
   if (std::none_of(argv + 1, argv + argc, [](const char* v) { return std::strcmp(v, "--replay") == 0 || std::strcmp(v, "-i") == 0 || std::strcmp(v, "--slippi-input") == 0; }))
     compress_earlier_replays(o.replay_dir);

@@ -184,6 +184,7 @@ void friends_feed_event(const uint8_t* data, uint32_t size, bool squad = false) 
 #include "source_mod_overlay.h"
 #include "mod_profile.h"
 #include "net_trace.h"
+#include "../runtime/host/replay_months.h"
 #include "replay_control.h"
 #include "replay_coach.h"
 #include "replay_scan.h"
@@ -6043,7 +6044,7 @@ void write_replay_recording(bool in_background) {
   std::strftime(name, sizeof name, "Game_%Y%m%dT%H%M%S.slp", &tm);
   // This recording is taken from here: a later call (the menu, quitting) does not write it again.
   g_replay_written = true;
-  auto write = [file = std::move(file), voice = host::voice::replay::record_take(), dir = host::options.replay_dir, name = std::string(name)]() {
+  auto write = [file = std::move(file), voice = host::voice::replay::record_take(), dir = host::replay_month_dir(host::options.replay_dir, host::options.replay_months, tm), name = std::string(name)]() {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     // Exclusive creation prevents quick successive matches (or two clients) from

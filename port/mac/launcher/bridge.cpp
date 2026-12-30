@@ -71,7 +71,7 @@ json app(bool prompts) {
     {"version", core::version()}, {"status", core::status::text()}, {"dir", core::settings::dir()},
     {"iso", iso}, {"iso_ok", iso_ok}, {"iso_why", why}, {"iso_changed", core::settings::take_iso_changed()},
     {"playing", core::game::playing()}, {"busy", core::busy()},
-    {"options", {{"save_replays", o.save_replays}, {"compress_replays", o.compress_replays}, {"yg_extension", o.yg_extension},
+    {"options", {{"save_replays", o.save_replays}, {"compress_replays", o.compress_replays}, {"replay_months", o.replay_months}, {"yg_extension", o.yg_extension},
                  {"lobby_beta", o.lobby_beta}, {"sb_downloads", o.custom_stages != 0}, {"replay_as_played", o.replay_as_played},
                  {"replay_hide_short", o.replay_hide_short}, {"replay_sort", o.replay_sort}, {"replay_folder", o.replay_folder}}},
     {"replay_dir", core::replays::replay_dir()},
@@ -331,6 +331,7 @@ json act(const json& j) {
     c.cpu_build = (core::game::CpuBuild)j.value("cpu_build", (int)c.cpu_build); core::game::set_choices(c); }
   else if (op == "option") {
     if (s == "save_replays") opts.save_replays = b; else if (s == "compress_replays") opts.compress_replays = b;
+    else if (s == "replay_months") opts.replay_months = b;
     else if (s == "yg_extension") opts.yg_extension = b; else if (s == "lobby_beta") opts.lobby_beta = b;
     else if (s == "sb_downloads") opts.custom_stages = b ? std::max(1, opts.custom_stages) : 0; else if (s == "replay_as_played") opts.replay_as_played = b;
     else if (s == "replay_hide_short") opts.replay_hide_short = b; else if (s == "replay_sort") opts.replay_sort = n;

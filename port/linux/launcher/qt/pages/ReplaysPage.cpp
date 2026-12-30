@@ -950,6 +950,14 @@ void ReplaysPage::folder_menu() {
   def->setCheckable(true);
   def->setChecked(is_default);
   def->setEnabled(!is_default);
+  m.addSeparator();
+  QAction* months = m.addAction(L10(QStringLiteral("Save new replays in monthly folders")), this, [] {
+    auto o = core::settings::options();
+    o.replay_months = !o.replay_months;
+    core::settings::set_options(o);
+  });
+  months->setCheckable(true);
+  months->setChecked(core::settings::options().replay_months);
   for (const Hit& h : hits_)
     if (h.act == R_FOLDER) { m.exec(mapToGlobal(QPoint(int(h.r.left() - kLeft), int(h.r.bottom())))); return; }
 }

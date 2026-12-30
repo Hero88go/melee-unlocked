@@ -88,6 +88,7 @@ namespace core::internal {
 std::string g_dir;                 // the folder the launcher and the game are in
 std::string g_iso;
 bool g_save_replays = true;
+bool g_replay_months = false;     // launcher.ini replaymonths=1: the game saves new replays in <replay folder>/2026-12
 bool g_compress_replays = false;  // launcher.ini compressreplays=1: the game keeps earlier replays as .slpz
 bool g_yg_extension = false;      // launcher.ini ygextension=1: explicitly opt into the YouGame extension
 bool g_lobby_beta = false;        // launcher.ini lobbybeta=1: "Beta: new lobby system" (launcher_beta.h, owner 12-04)
@@ -192,7 +193,7 @@ std::string game_exe() {
 std::vector<std::string> g_ini_unknown;
 bool known_ini_line(const std::string& line) {
   const std::string key = line.substr(0, line.find('='));
-  for (const char* k : {"iso", "savereplays", "ygextension", "compressreplays", "replaydir", "replayasplayed",
+  for (const char* k : {"iso", "savereplays", "ygextension", "compressreplays", "replaymonths", "replaydir", "replayasplayed",
                         "replayhideshort", "replaysort", "skincolor", "skinsize", "cpubuild", "activeversion", "autoupdate",
                         "notesseen", "vanilla", "vanillaowncode", "selectionlauncher", "sbdownloads"})
     if (key == k) return true;
@@ -223,7 +224,7 @@ void write_shared_iso(const std::string& iso) {
 }
 void load_ini() {
   // Back to the defaults first, so loading twice (tests) reads only the file.
-  g_iso.clear(); g_save_replays = true; g_compress_replays = false; g_yg_extension = false; g_lobby_beta = false;
+  g_iso.clear(); g_save_replays = true; g_compress_replays = false; g_replay_months = false; g_yg_extension = false; g_lobby_beta = false;
 #ifdef __APPLE__
   g_lobby_beta_chosen = false;
 #endif
@@ -247,6 +248,7 @@ void load_ini() {
     else if (line == launcher::beta::kIniOff) { g_lobby_beta = false; g_lobby_beta_chosen = true; }
 #endif
     else if (line == "compressreplays=1") g_compress_replays = true;
+    else if (line == "replaymonths=1") g_replay_months = true;
     else if (launcher::custom_stages::read_ini(line, g_custom_stages)) g_custom_stages_chosen = true;
     else if (line.rfind("replaydir=", 0) == 0) g_replay_folder = line.substr(10);
     else if (line == "replayasplayed=1") g_replay_as_played = true;
@@ -303,6 +305,7 @@ void save_ini() {
   else if (g_lobby_beta_chosen) f << launcher::beta::kIniOff << "\n";
 #endif
   if (g_compress_replays) f << "compressreplays=1\n";
+  if (g_replay_months) f << "replaymonths=1\n";
   if (g_custom_stages_chosen) f << launcher::custom_stages::ini_line(g_custom_stages) << "\n";
   if (!g_replay_folder.empty()) f << "replaydir=" << g_replay_folder << "\n";
   if (g_replay_as_played) f << "replayasplayed=1\n";
@@ -1640,6 +1643,7 @@ Options options() {
   Options o;
   o.save_replays = in::g_save_replays;
   o.compress_replays = in::g_compress_replays;
+  o.replay_months = in::g_replay_months;
   o.yg_extension = in::g_yg_extension;
   o.lobby_beta = in::g_lobby_beta;
   o.custom_stages = in::custom_stages_now();
@@ -1658,6 +1662,7 @@ void set_options(const Options& o) {
 #endif
   in::g_save_replays = o.save_replays;
   in::g_compress_replays = o.compress_replays;
+  in::g_replay_months = o.replay_months;
   in::g_yg_extension = o.yg_extension;
   if (launcher::beta::kShips) in::g_lobby_beta = o.lobby_beta;
   const int stages = launcher::custom_stages::valid(o.custom_stages);

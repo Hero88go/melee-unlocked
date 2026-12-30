@@ -288,6 +288,7 @@ void page_play() {
   ImGui::Spacing();
   auto o = core::settings::options();
   if (ImGui::Checkbox("Save my replays", &o.save_replays)) core::settings::set_options(o);
+  if (ImGui::Checkbox("Save new replays in monthly folders", &o.replay_months)) core::settings::set_options(o);
   ImGui::SameLine();
   // .slpz: the same replay 8 to 12 times smaller; the game compresses earlier sessions' replays as it starts.
   if (ImGui::Checkbox("Keep replays compressed (.slpz)", &o.compress_replays)) core::settings::set_options(o);
