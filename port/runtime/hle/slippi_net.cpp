@@ -708,6 +708,7 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
     case NP_MSG_SLIPPI_PAD: {
       uint64_t cur_time = time_us();
       int32_t frame = 0, checksum_frame = 0; uint32_t checksum = 0; uint8_t packet_player_port = 255;
+      int copy_number = 0;   // abi/mu_pad_copies.h: 0 a first packet
       const int sender = SenderPort(peer);
       if (machine_pad_format_) {
         if (mid != kMachinePadMessage) break;
@@ -747,11 +748,13 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
         std::lock_guard<std::mutex> lk(timing_mutex_);
         FrameTiming timing = last_frame_timing_[pidx];
         if (!has_game_started_) { timing.frame = 0; timing.time_us = cur_time; }
-        // The second copy of a pad packet says nothing about the opponent's clock: only the first one is a sample. (A
-        // stalled opponent sends the same frame again a frame later: that still counts, as it always did.)
-        const bool copy = takes_pad_copies_[pidx].load(std::memory_order_acquire) && frame == remote_arrival_[pidx].frame &&
-                          cur_time - remote_arrival_[pidx].time_us < 12000;
+        // A copy left this much after the packet it stands for. One that brings nothing new says nothing about the
+        // opponent's clock either: only the first packet to bring a frame is a sample.
         const int32_t newest = remote_arrival_[pidx].frame;
+        copy_number = takes_pad_copies_[pidx].load(std::memory_order_acquire) && !machine_pad_format_ && packet.size() > 14
+                          ? mu_pad_copy_number((uint32_t)((packet.size() - 14) % PAD_WIRE_SIZE), packet.data()[packet.size() - 1]) : 0;
+        const bool stale_copy = copy_number && frame <= newest;
+        if (copy_number && frame > newest) ++input_arrival_[pidx].saved;
         if (frame > newest) {
           remote_arrival_[pidx] = {frame, cur_time};
           InputArrival& in = input_arrival_[pidx];
@@ -766,8 +769,8 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
             if (++in.late_run >= 30) { in.usual_us = at; in.late -= in.late_run; in.late_run = 0; }
           }
         }
-        if (!copy) {
-        int64_t opponent_send_time_us = (int64_t)cur_time - (int64_t)(ping_us_[pidx] / 2);
+        if (!stale_copy) {
+        int64_t opponent_send_time_us = (int64_t)cur_time - (int64_t)(ping_us_[pidx] / 2) - copy_number * MU_PAD_COPY_US;
         int64_t frame_diff_offset_us = 16683 * ((int64_t)timing.frame - frame);
         int64_t time_offset_us = opponent_send_time_us - (int64_t)timing.time_us + frame_diff_offset_us;
         auto& fod = frame_offset_data_[pidx];
@@ -810,6 +813,7 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
       if (inputs_to_copy > 0) {
         Packet ack;
         ack << (uint8_t)NP_MSG_SLIPPI_PAD_ACK << frame << player_idx_;
+        if (copy_number) ack << (uint8_t)(MU_PAD_COPY_MARK + copy_number);   // the packet before it was lost
         ENetPacket* epac = enet_packet_create(ack.data(), ack.size(), ENET_PACKET_FLAG_UNSEQUENCED);
         enet_peer_send(peer, 2, epac);
       }
@@ -821,13 +825,21 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
       if (!(packet >> frame) || !(packet >> packet_player_port)) { host::log("slippi: ack packet too small"); break; }
       uint8_t pidx = PlayerIdxFromPort(packet_player_port);
       if (pidx >= remote_player_count_ || (machine_pad_format_ && SenderPort(peer) != packet_player_port)) break;
+      const int32_t acked = last_frame_acked_[pidx];
       last_frame_acked_[pidx] = std::max(last_frame_acked_[pidx], frame);
       auto& timers = ack_timers_[pidx];
-      while (!timers.empty() && timers.front().frame < frame) timers.pop_front();
+      // A frame nobody acked, or one that only a copy brought: packets get lost on the way (abi/mu_pad_copies.h).
+      const int by_copy = takes_pad_copies_[pidx].load(std::memory_order_acquire) && packet.size() == 7
+                              ? mu_pad_copy_number(1, packet.data()[6]) : 0;
+      bool lost = by_copy != 0;
+      // (A frame sent again while this side waits has a second timer: it was acked.)
+      while (!timers.empty() && timers.front().frame < frame) { lost = lost || timers.front().frame > acked; timers.pop_front(); }
+      if (lost && takes_pad_copies_[pidx].load(std::memory_order_relaxed)) mu_pad_copies_lost(&pad_copies_[pidx]);
       if (timers.empty() || timers.front().frame != frame) break;
       uint64_t send_time = timers.front().time_us;
       timers.pop_front();
       ping_us_[pidx] = time_us() - send_time;
+      ping_us_[pidx] -= std::min<uint64_t>(ping_us_[pidx], (uint64_t)by_copy * MU_PAD_COPY_US);   // (from the copy's send)
       ping_sample_sum_us_.fetch_add(ping_us_[pidx], std::memory_order_relaxed);
       ping_sample_count_.fetch_add(1, std::memory_order_relaxed);
       if (pidx == 0) last_ping_ms_.store((uint32_t)(ping_us_[pidx] / 1000), std::memory_order_relaxed);
@@ -1080,6 +1092,7 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
         remote_build_[pidx].added_fighters = has_caps5 && (caps5 & MU_BUILD_CAPS5_ADDED_FIGHTERS) != 0;
         remote_build_[pidx].sb_stage = has_caps5 && (caps5 & MU_BUILD_CAPS5_SB_STAGE) != 0;
         remote_build_[pidx].pad_copies = has_caps5 && (caps5 & MU_BUILD_CAPS5_PAD_COPIES) != 0 && pad_copies_advertised();
+        if (remote_build_[pidx].pad_copies && !takes_pad_copies_[pidx].load(std::memory_order_relaxed)) mu_pad_copies_start(&pad_copies_[pidx]);
         takes_pad_copies_[pidx].store(remote_build_[pidx].pad_copies, std::memory_order_release);
         remote_build_[pidx].melee103 = has_caps4 && (caps4 & MU_BUILD_CAPS4_20XX103) != 0;
         remote_build_[pidx].arena_stage_pick = has_caps4 && (caps4 & MU_BUILD_CAPS4_ARENA_STAGE_PICK) != 0;
@@ -2035,22 +2048,26 @@ std::unique_ptr<PlayerSelections> NetplayClient::ReadChatMessage(Packet& p) {
   return s;
 }
 
-// The newest pad packet once more, to the peers that asked for copies.
+// The newest pad packet once more, to the peers whose connection loses packets (abi/mu_pad_copies.h).
 void NetplayClient::SendPadCopy() {
   if (!pad_copy_due_us_ || time_us() < pad_copy_due_us_) return;
-  pad_copy_due_us_ = 0;
-  bool sent = false;
+  const int number = pad_copy_number_++;
+  bool sent = false, more = false;
+  pad_copy_.back() = (uint8_t)(MU_PAD_COPY_MARK + number);
   for (size_t i = 0; i < server_.size() && i < (size_t)REMOTE_PLAYER_MAX; ++i) {
-    if (!server_[i] || !takes_pad_copies_[i].load(std::memory_order_acquire)) continue;
+    if (!server_[i] || pad_copies_wanted_[i] < number) continue;
+    more = more || pad_copies_wanted_[i] > number;
     auto conn = active_connections_.find(peer_key(server_[i]));
     if (conn != active_connections_.end()) {
       auto p = conn->second.find(server_[i]);
       if (p != conn->second.end() && p->second.is_disconnected) continue;
     }
     ENetPacket* copy = enet_packet_create(pad_copy_.data(), pad_copy_.size(), ENET_PACKET_FLAG_UNSEQUENCED);
-    if (enet_peer_send(server_[i], 1, copy) < 0) enet_packet_destroy(copy);
-    else sent = true;
+    if (enet_peer_send(server_[i], 1, copy) < 0) { enet_packet_destroy(copy); continue; }
+    sent = true;
+    pad_copies_sent_.fetch_add(1, std::memory_order_relaxed);
   }
+  pad_copy_due_us_ = more ? pad_copy_due_us_ + MU_PAD_COPY_US : 0;
   if (sent) enet_host_flush(client_);
 }
 uint32_t NetplayClient::WaitForPadCopy(uint32_t wait_ms) const {
@@ -2060,14 +2077,18 @@ uint32_t NetplayClient::WaitForPadCopy(uint32_t wait_ms) const {
 }
 
 void NetplayClient::Send(Packet& packet) {
-  if (packet.size() && (packet.data()[0] == NP_MSG_SLIPPI_PAD || packet.data()[0] == kMachinePadMessage)) {
-    pad_copy_due_us_ = 0;
-    for (auto& takes : takes_pad_copies_)
-      if (takes.load(std::memory_order_acquire)) {
-        pad_copy_.assign(packet.data(), packet.data() + packet.size());
-        pad_copy_due_us_ = time_us() + kPadCopyDelayUs;
-        break;
-      }
+  if (packet.size() && packet.data()[0] == NP_MSG_SLIPPI_PAD) {
+    int copies = 0;
+    for (int i = 0; i < REMOTE_PLAYER_MAX; ++i) {
+      pad_copies_wanted_[i] = takes_pad_copies_[i].load(std::memory_order_acquire) ? mu_pad_copies_packet(&pad_copies_[i]) : 0;
+      copies = std::max(copies, pad_copies_wanted_[i]);
+    }
+    pad_copy_due_us_ = copies ? time_us() + MU_PAD_COPY_US : 0;
+    pad_copy_number_ = 1;
+    if (copies) {
+      pad_copy_.assign(packet.data(), packet.data() + packet.size());
+      pad_copy_.push_back(0);
+    }
   }
   for (size_t i = 0; i < server_.size(); ++i) {
     auto conn = active_connections_.find(peer_key(server_[i]));
@@ -2996,8 +3017,9 @@ void NetplayClient::LogInputArrival() {
   for (int i = 0; i < REMOTE_PLAYER_MAX; ++i) {
     InputArrival& in = input_arrival_[i];
     if (in.inputs > 120)
-      host::log("slippi: opponent %d's inputs: %u, %u lost on the way (came with a later one), %u more than 10 ms later than usual%s", i + 1,
-                in.inputs, in.lost, in.late, takes_pad_copies_[i].load(std::memory_order_acquire) ? "; every packet sent twice" : "");
+      host::log("slippi: opponent %d's inputs: %u, %u lost on the way (came with a later one), %u saved by a copy, %u more than 10 ms later than usual; %s, %u sent",
+                i + 1, in.inputs, in.lost, in.saved, in.late,
+                takes_pad_copies_[i].load(std::memory_order_acquire) ? "copies when packets get lost" : "no copies", pad_copies_sent_.load());
     in = {};
   }
 }

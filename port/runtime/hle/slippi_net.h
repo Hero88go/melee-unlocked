@@ -3,6 +3,7 @@
 // with the same wire formats, so the port can play against stock Slippi clients.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "../abi/mu_pad_copies.h"
 #include "sb_stage_wire.h"
 #include "slippi_game_prep.h"
 #include "opponent_display.h"
@@ -182,11 +183,10 @@ bool added_fighters_advertised();   // this build sends it (tests can leave it o
 // 0x80 this game sends and answers Stage Builder custom stages (NP_MSG_MU_SB_STAGE, sb_stage_wire.h).
 constexpr uint8_t MU_BUILD_CAPS5_SB_STAGE = 0x80;
 bool sb_stage_advertised();   // this build sends them (tests can leave it out: MELEE_TEST_NO_SB_STAGE)
-// 0x40 this side takes each pad packet twice, the second one kPadCopyDelayUs after the first, and sends its own twice to
-// a peer that set this: a lost packet's input then comes a few ms late instead of with the next frame's packet. Never
-// sent twice to anyone else (Slippi's clock sync counts every pad packet it gets).
+// 0x40 this side takes copies of a pad packet and, while packets get lost, sends its own more than once to a peer that
+// set this (abi/mu_pad_copies.h): a lost packet's input then comes a few ms late instead of with the next frame's. Never
+// to anyone else (Slippi's clock sync counts every pad packet it gets).
 constexpr uint8_t MU_BUILD_CAPS5_PAD_COPIES = 0x40;
-constexpr uint64_t kPadCopyDelayUs = 3000;
 bool pad_copies_advertised();   // this build does (tests can leave it out: MELEE_TEST_NO_PAD_COPIES)
 
 // sf::Packet wire format: integers big-endian, bool as one byte, strings as u32 length + bytes.
@@ -668,13 +668,18 @@ class NetplayClient {
   FrameTiming remote_arrival_[REMOTE_PLAYER_MAX];   // timing_mutex_: the newest pad frame received and when
   // timing_mutex_: this game's inputs from each opponent, those whose own packets were lost (they came with a later
   // frame's), and those more than 10 ms later than usual. Logged when the game is over.
-  struct InputArrival { uint32_t inputs = 0, lost = 0, late = 0, late_run = 0; int64_t usual_us = 0; bool measured = false; };
+  struct InputArrival { uint32_t inputs = 0, lost = 0, saved = 0, late = 0, late_run = 0; int64_t usual_us = 0; bool measured = false; };
   InputArrival input_arrival_[REMOTE_PLAYER_MAX];
   void LogInputArrival();   // timing_mutex_ held
-  // The pad packet's copy for the peers that take one (MU_BUILD_CAPS5_PAD_COPIES). Network thread only, but for the flags.
+  // The newest pad packet's copies for the peers that take them (MU_BUILD_CAPS5_PAD_COPIES). Network thread only, but for
+  // the flags and the count.
   std::atomic<bool> takes_pad_copies_[REMOTE_PLAYER_MAX] = {};
-  std::vector<uint8_t> pad_copy_;
-  uint64_t pad_copy_due_us_ = 0;   // 0: none waiting
+  std::atomic<uint32_t> pad_copies_sent_{0};
+  MuPadCopies pad_copies_[REMOTE_PLAYER_MAX] = {};
+  int pad_copies_wanted_[REMOTE_PLAYER_MAX] = {};
+  std::vector<uint8_t> pad_copy_;   // the packet and the mark's byte
+  int pad_copy_number_ = 0;         // the next one's
+  uint64_t pad_copy_due_us_ = 0;    // 0: none waiting
   void SendPadCopy();
   uint32_t WaitForPadCopy(uint32_t wait_ms) const;   // the service's wait, no longer than until the copy is due
   std::deque<FrameTiming> ack_timers_[REMOTE_PLAYER_MAX];
