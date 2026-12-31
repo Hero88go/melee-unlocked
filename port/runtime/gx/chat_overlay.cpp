@@ -1110,7 +1110,9 @@ void door_menu(const Frame& f) {
     const char* const buffer_values[] = {"Off", "1f", "2f", "3f"};
     const char* const values[] = {name.c_str(), on_off(!f.own_tap_off), f.own_tilt ? "Tilt" : "Smash", "R", on_off(f.own_rumble),
                                   on_off(f.own_movement & 1), buffer_values[mu_assist_buffer_frames(f.own_movement)], on_off(f.own_movement & 4), ""};
-    const int row_count = f.own_room_options ? 8 : 5, shown = 5;   // owner 12-08: sit out is the door's eye, not a row
+    // The last row is Sit out & watch, as the door's eye (mu_slippi_menu.c mu_lobby_menu_think has the same rows). 12-08 to
+    // 1.1.23 it was drawn over the last setting's row, so a press on it flipped Wall Jump, or buzzed where the host allows none.
+    const int row_count = f.own_room_options ? 9 : 6, shown = 5;
     const int first = std::clamp(row - shown + 1, 0, row_count - shown);
     const float sx = w / 158.0f;   // the mockup's door is 158 wide
     std::vector<host::mouse_menu::CardRow> clickable;   // the rows the mouse can click (owner 12-08)

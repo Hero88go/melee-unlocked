@@ -2497,9 +2497,10 @@ static void mu_lobby_menu_think(PADStatus* mine)
     const int host = lobby.view_ok && (lobby.view.flags & MU_LOBBY_F_HOST) != 0;
     /* owner 12-04 "disable what isn't working yet": no Promote until YouGame's rooms can give host */
     /* PC1: profile, tap jump, C-stick, shield, rumble; IN1: YouGame friend, Invite link; IN2: the friends */
-    /* PC1's sixth row (owner 12-07): the eye, sit out and watch the room's match */
+    /* PC1's last row (owner 12-07): the eye, sit out and watch the room's match, as the eye on the door itself. The host
+     * draws these rows (gx/chat_overlay.cpp door_menu): both count the same. */
     const int personal = mu_lobby_beta() && !(lobby.view.mode & (MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS | MU_LOBBY_M_DOUBLES));
-    const int rows = lobby.menu_kind == 1 ? (personal ? 8 : 5) :   /* 12-08: Watch is the door's eye */ lobby.menu_kind == 2 ? 2 : lobby.menu_kind == 3 ? lobby.menu_count : host ? 2 : 1;
+    const int rows = lobby.menu_kind == 1 ? (personal ? 9 : 6) : lobby.menu_kind == 2 ? 2 : lobby.menu_kind == 3 ? lobby.menu_count : host ? 2 : 1;
     const u16 now = mine->err == 0 ? mine->button : 0, press = (u16) (now & ~lobby.menu_held);
     const int stick = mine->stickY > 40 ? 1 : mine->stickY < -40 ? -1 : 0;
     int move = 0;
@@ -2538,12 +2539,12 @@ static void mu_lobby_menu_think(PADStatus* mine)
         mu_lobby_menu_close();
     }
     else if (lobby.menu_kind >= 2) { }
-    else if (lobby.menu_own && lobby.menu_row == (personal ? 99 : 99)) {   /* no Watch row (the door's eye, 12-08) */   /* the eye: give up the seat, watch the room's match */
+    else if (lobby.menu_own && lobby.menu_row == (personal ? 8 : 5)) {   /* the eye: give up the seat, watch the room's match */
         if (press & PAD_BUTTON_A) {
             const unsigned char op = MU_LOBBY_OP_SIT_OUT;
             if (mu_lobby_send(&op, 1)) {
                 sfxForward();
-                OSReport("friends lobby: sat out to watch; back to the menus\n");
+                OSReport("friends lobby: sat out to watch (the panel's row); back to the menus\n");
                 mu_lobby_menu_close();
                 mu_slippi_css_request_back();   /* the major's unload leaves the seat */
             } else lbAudioAx_80024030(3);
