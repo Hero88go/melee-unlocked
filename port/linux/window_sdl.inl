@@ -384,6 +384,9 @@ void handle_event(const SDL_Event& e) {
           case SDL_SCANCODE_F1: (yougame::stdio_bridge() ? g_escape_press : g_settings_toggle).store(true); break;
 #endif
           case SDL_SCANCODE_F11: g_legacy_settings_toggle.store(true); break;
+          case SDL_SCANCODE_F4: replay_mark::key_down(VK_F4); break;   // a mark in this match's replay
+          case SDL_SCANCODE_F5: replay_mark::key_down(VK_F5); break;
+          case SDL_SCANCODE_F10: replay_mark::key_down(VK_F10); break;
           case SDL_SCANCODE_F8: g_trace_mark.store(1); break;
           case SDL_SCANCODE_F6: g_trace_mark.store(2); break;
           case SDL_SCANCODE_F7: g_trace_mark.store(3); break;

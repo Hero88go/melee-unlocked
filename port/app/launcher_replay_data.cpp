@@ -62,6 +62,8 @@ void merge_metadata(Info& info,const nlohmann::json& metadata) {
   if(!metadata.is_object()) return;
   if(metadata.find("startAt")!=metadata.end() && metadata["startAt"].is_string()) info.start_at=metadata["startAt"].get<std::string>();
   if(metadata.find("lastFrame")!=metadata.end() && metadata["lastFrame"].is_number_integer()) info.last_frame=metadata["lastFrame"].get<int>();
+  if(metadata.find("muMarks")!=metadata.end() && metadata["muMarks"].is_array())
+    for(const auto& m:metadata["muMarks"]) if(m.is_number_integer() && info.marks.size()<64) info.marks.push_back(m.get<int>());
   if(metadata.find("playedOn")!=metadata.end() && metadata["playedOn"].is_string()) {
     const auto on=metadata["playedOn"].get<std::string>();
     info.played_on=on=="dolphin"?"Dolphin":on=="nintendont"?"Nintendont":on=="network"?"Console":"";

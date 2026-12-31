@@ -8,6 +8,7 @@
 #include "replay_bar.h"
 #include "replay_coach.h"
 #include "replay_control.h"
+#include "../host/replay_mark.h"
 #include "replay_tips.h"
 #include "imgui.h"
 
@@ -25,7 +26,7 @@ namespace {
 // GameCube buttons as the pads report them.
 constexpr uint16_t kDLeft = 0x0001, kDRight = 0x0002, kDDown = 0x0004, kDUp = 0x0008, kZ = 0x0010, kA = 0x0100,
                    kB = 0x0200, kX = 0x0400, kY = 0x0800, kStart = 0x1000;
-constexpr int32_t kLead = 60;            // a tip is jumped to a second before it happens
+constexpr int32_t kLead = 60;            // a tip is jumped to a second before it happens; a mark, replay_mark::kLead before
 constexpr int32_t kJump = 5 * 60;
 constexpr double kHoldBack = 0.6;        // Start held this long goes back to the replay
 constexpr double kResultSeconds = 2.0;   // the try's result shows this long before the next try
@@ -54,11 +55,24 @@ State g;
 
 ImU32 rgba(int r, int gr, int b, float a) { return IM_COL32(r, gr, b, (int)(255 * std::clamp(a, 0.0f, 1.0f))); }
 
+int32_t lead_of(const replay_coach::Moment& m) { return m.type == replay_coach::Moment::Mark ? host::replay_mark::kLead : kLead; }
+// The marks this player left while playing, whoever's tips are shown.
+void add_marks(std::vector<replay_coach::Moment>* moments) {
+  for (int32_t frame : host::replay_mark::loaded()) {
+    replay_coach::Moment m;
+    m.frame = frame;
+    m.what = "Your mark";
+    m.type = replay_coach::Moment::Mark;
+    moments->push_back(std::move(m));
+  }
+  std::stable_sort(moments->begin(), moments->end(), [](const auto& a, const auto& b) { return a.frame < b.frame; });
+}
 void refresh_moments(double now) {
   if (g.moments_port == g.port && now - g.moments_at < 0.5) return;
   const std::vector<replay_coach::Event> all = replay_coach::events();
   if (g.moments_port == g.port && all.size() == g.events_seen) { g.moments_at = now; return; }
   g.moments = replay_coach::moments(all, g.port);
+  add_marks(&g.moments);
   g.moments_port = g.port;
   g.events_seen = all.size();
   g.moments_at = now;
@@ -295,7 +309,9 @@ void frame(int style, const practice_menu::Frame& f) {
         g.tries = 1;
         replay_control::take_over(g.port);   // the takeover lets the game run
       } else if (out.jump != INT32_MIN) {
-        replay_control::seek_to(out.jump - kLead);   // stays paused a second before the tip
+        int32_t lead = kLead;   // stays paused a second before the tip
+        for (const replay_coach::Moment& m : g.moments) if (m.frame == out.jump) lead = std::max(lead, lead_of(m));
+        replay_control::seek_to(out.jump - lead);
       } else if (g.panel_paused && st.paused) {
         replay_control::toggle_pause();
       }
@@ -322,7 +338,7 @@ void frame(int style, const practice_menu::Frame& f) {
       // its way lands, never from the frame it restored from (replay_tips.h).
       std::vector<int32_t> starts;
       starts.reserve(g.moments.size());
-      for (const replay_coach::Moment& m : g.moments) starts.push_back(m.frame - kLead);
+      for (const replay_coach::Moment& m : g.moments) starts.push_back(std::max(st.first_frame, m.frame - lead_of(m)));
       std::sort(starts.begin(), starts.end());
       const int32_t ref = g.jump_to != replay_control::kNoFrame ? g.jump_to : st.frame;
       const int i = replay_tips::pick(starts, ref, (pressed & kX) != 0);
@@ -449,6 +465,7 @@ void frame(int style, const practice_menu::Frame& f) {
   if (live < 0 && rs.tips) {
     for (size_t i = 0; i < g.moments.size(); ++i) {
       const replay_coach::Moment& m = g.moments[i];
+      if (m.type == replay_coach::Moment::Mark) continue;   // its flag on the timeline says it
       if (st.frame < m.frame - 20 || st.frame > m.frame + 150) continue;
       const float a = std::clamp((float)(st.frame - (m.frame - 20)) / 10.0f, 0.0f, 1.0f) *
                       std::clamp((float)(m.frame + 150 - st.frame) / 15.0f, 0.0f, 1.0f);
@@ -488,12 +505,18 @@ void frame(int style, const practice_menu::Frame& f) {
   // Bottom: the buttons, with this player's tips on a thin timeline above them. While the mouse bar
   // is up it has the bottom to itself (two bars stacked hid each other's text).
   if (!replay_bar::shown()) {
+    // Last and Next stop at this player's marks too; with nothing but marks they say so.
+    size_t marks = 0;
+    for (const replay_coach::Moment& m : g.moments) marks += m.type == replay_coach::Moment::Mark;
+    const bool only_marks = marks && marks == g.moments.size();
     const char* spec = live >= 0 ? "S:Retry|S:Hold to go back to the replay"
+                       : only_marks ? (st.paused ? "A:Take over|X:Last mark|Y:Next mark|D:Frame|Z:Play|B:Hide|S:Settings"
+                                                 : "A:Take over|X:Last mark|Y:Next mark|D:5 s|Z:Pause|R:Fast|B:Hide|S:Settings")
                        : st.paused ? "A:Take over|X:Last tip|Y:Next tip|D:Frame|Z:Play|B:Hide|S:Settings"
                                    : "A:Take over|X:Last tip|Y:Next tip|D:5 s|Z:Pause|R:Fast|B:Hide|S:Settings";
     const float ls = u * 0.82f;
     const float lw = practice_menu::legend(dl, 0, 0, ls, spec, 1.0f, false);
-    const bool timeline = live < 0 && rs.tips && st.last_frame > st.first_frame;
+    const bool timeline = live < 0 && (rs.tips || marks) && st.last_frame > st.first_frame;
     const float ly = y1 - 20 * u;
     banner(dl, cxm, ly - (timeline ? 30 : 16) * u, std::min(lw + 220 * u, (x1 - x0)), (timeline ? 46 : 32) * u, 0.85f);
     if (timeline) {
@@ -505,6 +528,12 @@ void frame(int style, const practice_menu::Frame& f) {
       dl->AddRectFilled(ImVec2(tx0, ty - 1.5f * u), ImVec2(at(st.frame), ty + 1.5f * u), c_gold(0.85f), 1.5f * u);
       for (const replay_coach::Moment& m : g.moments) {
         const float mx = at(m.frame);
+        if (m.type == replay_coach::Moment::Mark) {   // a little gold flag standing on the line
+          dl->AddRectFilled(ImVec2(mx - 0.9f * u, ty - 17 * u), ImVec2(mx + 0.9f * u, ty + 5 * u), c_gold(1));
+          dl->AddTriangleFilled(ImVec2(mx + 0.9f * u, ty - 17 * u), ImVec2(mx + 11 * u, ty - 12.5f * u), ImVec2(mx + 0.9f * u, ty - 8 * u), c_gold(1));
+          continue;
+        }
+        if (!rs.tips) continue;
         dl->AddRectFilled(ImVec2(mx - 1.2f * u, ty - 5 * u), ImVec2(mx + 1.2f * u, ty + 5 * u), marker_color(m.type, 0.95f), 1.2f * u);
       }
       dl->AddCircleFilled(ImVec2(at(st.frame), ty), 4.0f * u, c_white(1), 16);

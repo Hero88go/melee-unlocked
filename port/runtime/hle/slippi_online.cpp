@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lobby_code.h"
 #include "../host/mu_plugin.h"
+#include "../host/replay_mark.h"
 #include "slippi_arena.h"
 #include "slippi_agent_lock.h"
 #include "phillip_ai.h"
@@ -1375,7 +1376,9 @@ void handle_online_inputs(const uint8_t* payload, uint32_t size, std::vector<uin
   {
     static uint8_t held = 0;
     // A MeleeVS Tag Battle owns the D-pad (D-pad Down and the Tag Bind tag): no marks from it there.
-    const uint8_t dpad = host::g_meleevs_battle.load(std::memory_order_relaxed) ? 0 : (uint8_t)(inputs[1] & 0x07);   // PAD_BUTTON_LEFT 1, PAD_BUTTON_RIGHT 2, PAD_BUTTON_DOWN 4
+    // Nor from the press the player chose to mark a moment in the replay with (host/replay_mark.h).
+    const uint8_t replay_press = (uint8_t)(host::replay_mark::kPads[std::clamp(host::replay_mark::pad.load(std::memory_order_relaxed), 0, host::replay_mark::kPadCount - 1)] & 0x07);
+    const uint8_t dpad = host::g_meleevs_battle.load(std::memory_order_relaxed) ? 0 : (uint8_t)(inputs[1] & 0x07 & ~replay_press);   // PAD_BUTTON_LEFT 1, PAD_BUTTON_RIGHT 2, PAD_BUTTON_DOWN 4
     const uint8_t pressed = (uint8_t)(dpad & ~held);
     held = dpad;
     if (pressed & 1) mark(2);

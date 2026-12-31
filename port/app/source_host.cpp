@@ -187,6 +187,7 @@ void friends_feed_event(const uint8_t* data, uint32_t size, bool squad = false) 
 #include "../runtime/host/replay_months.h"
 #include "replay_control.h"
 #include "replay_coach.h"
+#include "../runtime/host/replay_mark.h"
 #include "replay_scan.h"
 #include "mod_scan.h"
 #include "hackpack_source.h"
@@ -5988,6 +5989,10 @@ uint32_t replay_codes(const Slippi::GameSettings& s, uint8_t* ps_frozen_toggle) 
 // checked by antivirus as it closes), and an online opponent's game gave up on the stalled one.
 // Everything else (quitting, a crash, a recording not written yet) writes at once, after any write still
 // going (host::wait_file_writes; end_process waits for it too).
+std::mutex g_replay_saved_mutex;
+std::filesystem::path g_replay_saved;   // g_replay_saved_mutex: the last match's file, once it is on disk (a mark after GAME!)
+double g_replay_ended_at = -1000.0;     // simulation thread
+
 void write_replay_recording(bool in_background) {
 #if MU_SQUAD
   // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
@@ -6044,6 +6049,7 @@ void write_replay_recording(bool in_background) {
   std::strftime(name, sizeof name, "Game_%Y%m%dT%H%M%S.slp", &tm);
   // This recording is taken from here: a later call (the menu, quitting) does not write it again.
   g_replay_written = true;
+  { std::lock_guard<std::mutex> lock(g_replay_saved_mutex); g_replay_saved.clear(); }
   auto write = [file = std::move(file), voice = host::voice::replay::record_take(), dir = host::replay_month_dir(host::options.replay_dir, host::options.replay_months, tm), name = std::string(name)]() {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
@@ -6067,6 +6073,7 @@ void write_replay_recording(bool in_background) {
       const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
       host::log("replay: %s %s (%zu bytes, %.0f ms)", ok && closed ? "recording written to" : "write failed for",
                 out.string().c_str(), file.size(), ms);
+      if (ok && closed) { std::lock_guard<std::mutex> lock(g_replay_saved_mutex); g_replay_saved = out; }
       if (ok && closed) net_trace::replay_saved(out.string().c_str());
       if (ok && closed) host::voice::replay::save(out.u8string(), voice);
       if (ok && closed) mu_plugin::replay_saved(out.u8string().c_str());   // plugin API 2 (this thread)
@@ -6078,6 +6085,41 @@ void write_replay_recording(bool in_background) {
   host::file_write_begin();
   std::thread([write = std::move(write)]() mutable {
     write();
+    host::file_write_end();
+  }).detach();
+}
+
+// The player asked for a mark (host/replay_mark.h), on the simulation thread. During a match it goes into the recording.
+// Right after GAME! the file is on its way to the disk or there already: the same recording is written again with the mark
+// beside it and takes its place, so a combo that ended the match can be marked too.
+void take_replay_mark() {
+  if (g_replaying || g_replay_spectator_only || !g_replay_stream.active()) return;
+  const bool late = g_replay_stream.ended();
+  if (late && host::now_seconds() - g_replay_ended_at > host::replay_mark::kLateSeconds) return;
+  const int32_t frame = g_replay_stream.last_frame();
+  if (!g_replay_stream.add_mark(frame)) return;
+  const std::string at = replay_coach::clock(frame);
+  host::log("replay: marked at %s (frame %d)%s", at.c_str(), frame, late ? ", after the match" : "");
+  host::replay_mark::said_frame.store(frame, std::memory_order_relaxed);
+  host::replay_mark::said_at.store(host::now_seconds(), std::memory_order_relaxed);
+  if (!late || !g_replay_written) return;
+  host::file_write_begin();
+  std::thread([file = g_replay_stream.encode()] {
+    std::filesystem::path out;
+    for (int i = 0; i < 100 && out.empty(); ++i) {   // the first write may still be going (a slow disk, antivirus)
+      { std::lock_guard<std::mutex> lock(g_replay_saved_mutex); out = g_replay_saved; }
+      if (out.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    bool ok = false;
+    if (!out.empty() && !file.empty()) {
+      std::filesystem::path beside = out;
+      beside += L".mark";
+      { std::ofstream f(beside, std::ios::binary | std::ios::trunc); f.write((const char*)file.data(), (std::streamsize)file.size()); f.close(); ok = !f.fail(); }
+      std::error_code ec;
+      if (ok) std::filesystem::rename(beside, out, ec);   // in its place at once: a reader sees the old file or the new one
+      if (!ok || ec) { ok = false; std::filesystem::remove(beside, ec); }
+    }
+    host::log("replay: the mark after the match was %s", ok ? "added to the file" : "not added");
     host::file_write_end();
   }).detach();
 }
@@ -6369,6 +6411,7 @@ void h_replay_event(uint8_t command, const uint8_t* payload, uint32_t size) {
     host::log("replay: cannot record event %02X: %s", command, g_replay_stream.error().c_str());
   host::voice::replay::record_frame(g_replay_stream.last_frame());
   if (!g_replay && command == 0x39) {
+    g_replay_ended_at = host::now_seconds();
 #if MU_SQUAD
     // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
     if (!g_replay_squad)
@@ -6927,6 +6970,11 @@ uint64_t read_replay_controls64(const char* path) {
   for (int i = 0; i < 8; ++i) word = (word << 8) | p[i];
   return word;
 }
+std::vector<int32_t> read_replay_marks(const char* path) {
+  std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
+  const std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  return host::replay_mark::decode((const uint8_t*)bytes.data(), bytes.size());
+}
 std::string read_replay_mod_profile(const char* path) {
   std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
   std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -6971,6 +7019,11 @@ bool set_replay(const char* path) {
   g_replay_feature_options2 = read_replay_feature_options(path, 1);
   g_replay_feature_options3 = read_replay_feature_options(path, 2);
   g_replay_controls = read_replay_controls64(path);
+  {
+    std::vector<int32_t> marks = read_replay_marks(path);
+    if (!marks.empty()) host::log("replay: %zu marks by the player, the first at %s", marks.size(), replay_coach::clock(marks[0]).c_str());
+    host::replay_mark::set_loaded(std::move(marks));
+  }
   if (g_replay_controls) host::log("replay: recorded with control options %012llX (tap jump, tilt stick)",
                                    (unsigned long long)g_replay_controls);
   if (host::gameplay::vanilla_only() &&
@@ -7764,6 +7817,7 @@ int run(void (*shutdown)(int)) {
   int code = 0;
 #ifndef MELEE_NO_SLIPPI
   slippi::spectate::start();   // Slippi Dolphin's spectator server (settings: Spectator server)
+  host::replay_mark::handler() = take_replay_mark;
   slippi::arena::set_recording_codes(std::vector<uint8_t>(std::begin(native_online_recording_codes), std::end(native_online_recording_codes)));
   slippi::arena::set_viewer_launcher(launch_arena_viewer);
   // Tests only (hidden runs): MELEE_TEST_ARENA_VIEWER=<live .slp> opens the room's viewer on it at start,

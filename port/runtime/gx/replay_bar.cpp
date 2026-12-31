@@ -4,6 +4,7 @@
 #include "yougame_friends_lobby.h"
 #include "yougame_parity.h"
 #include "replay_control.h"
+#include "../host/replay_mark.h"
 #include "render_options.h"
 #include "host.h"
 #include "host_skin.h"
@@ -191,6 +192,16 @@ void draw(float width, float height, bool menu_open) {
   } else {
     dl->AddCircleFilled(ImVec2(done_x, line_y), over ? 7.0f : 5.0f, fill);
   }
+  // The marks this player left while playing: a gold flag each. A click on one goes to a little before it.
+  int32_t flag = INT32_MIN;
+  const ImU32 gold = IM_COL32(255, 207, 72, 255);
+  for (int32_t m : host::replay_mark::loaded()) {
+    const float x = line_x0 + (line_x1 - line_x0) * std::clamp((float)(m - st.first_frame) / (float)total, 0.0f, 1.0f);
+    dl->AddRectFilled(ImVec2(x - 1.0f, line_y - 15.0f), ImVec2(x + 1.0f, line_y + 4.0f), gold);
+    dl->AddTriangleFilled(ImVec2(x + 1.0f, line_y - 15.0f), ImVec2(x + 11.0f, line_y - 11.0f), ImVec2(x + 1.0f, line_y - 7.0f), gold);
+    if (ImGui::IsMousePosValid(&io.MousePos) && io.MousePos.x >= x - 4.0f && io.MousePos.x <= x + 12.0f &&
+        io.MousePos.y >= line_y - 17.0f && io.MousePos.y <= line_y + 10.0f) flag = m;
+  }
   if (st.seeking) {
     const float target_x = line_x0 + (line_x1 - line_x0) *
                                          std::clamp((float)(st.seek_target - st.first_frame) / (float)total, 0.0f, 1.0f);
@@ -216,8 +227,10 @@ void draw(float width, float height, bool menu_open) {
       dl->AddRectFilled(ImVec2(at_text.x - 6.0f, at_text.y - 3.0f), ImVec2(at_text.x + tw + 6.0f, at_text.y + text_h + 3.0f), back, 4.0f);
       dl->AddText(at_text, mark, there);
     }
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) replay_control::seek_to(st.first_frame + frame);
+    if (flag == INT32_MIN && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) replay_control::seek_to(st.first_frame + frame);
   }
+  if (flag != INT32_MIN && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    replay_control::seek_to(std::max(st.first_frame, flag - host::replay_mark::kLead));
 }
 
 }  // namespace replay_bar

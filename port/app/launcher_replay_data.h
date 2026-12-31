@@ -46,6 +46,7 @@ struct Info {
   std::string custom_stage;
   int last_frame=-123;
   int winner=-1;                           // index into players, -1 unknown
+  std::vector<int> marks;                  // frames the player marked while playing (host/replay_mark.h)
   bool valid=false, stats_loaded=false, l_cancel_available=false;
   std::vector<Player> players;
 };

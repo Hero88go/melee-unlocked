@@ -69,7 +69,7 @@ struct Moment {
   int sign = 0;
   std::string advice;
   bool punished = false;            // the other player hit or grabbed them right after
-  enum Type { Unsafe, LCancel, Combo, Tech } type = Unsafe;   // the timeline marker's color
+  enum Type { Unsafe, LCancel, Combo, Tech, Mark } type = Unsafe;   // the timeline marker's color; Mark: the player's own (replay_mark.h)
 };
 std::vector<Moment> moments(const std::vector<Event>& events, int player);
 // "1:23": a replay frame as match time (the match starts at frame 0).

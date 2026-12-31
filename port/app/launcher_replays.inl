@@ -446,10 +446,11 @@ bool replay_listed(int index,const std::vector<std::wstring>& words) {
   if(g_replay_favs_only&&!replay_is_fav(g_replay_files[index])) return false;
   if(g_replay_hide_short&&replay_short(r)) return false;
   if(words.empty()) return true;
-  // What a search looks through: each player's connect code, name and character, the stage, the file name.
+  // What a search looks through: each player's connect code, name and character, the stage, the file name, "marked".
   std::wstring text;
   for(const auto& p:r.players) text+=widen(p.code)+L'\n'+widen(p.name)+L'\n'+widen(launcher::replay::character_name(p.character))+L'\n';
   text+=widen(r.stage)+L'\n'+g_replay_files[index].filename().wstring();
+  if(!r.marks.empty()) text+=L"\nmarked";   // typing "marked" lists the games with a mark in them
   text=replay_lower(std::move(text));
   for(const auto& w:words) if(text.find(w)==std::wstring::npos) return false;
   return true;
@@ -1239,6 +1240,7 @@ void draw_replay_card(DRAWITEMSTRUCT* item,HDC dc) {
   // Date, length, stage
   std::wstring detail=widen(launcher::replay::display_date(replay));
   if(auto d=replay_duration(replay);!d.empty()) detail+=L"     \x23F1 "+d;
+  if(!replay.marks.empty()) detail+=L"     \x2691 "+std::to_wstring(replay.marks.size());   // marked while playing
   if(!replay.stage.empty()) detail+=L"     \x25B2 "+widen(replay.stage);
   draw_text(dc,detail,RECT{card.left+S(16),card.top+S(48),card.right-S(200),card.bottom-S(8)},replay_font(12,FW_NORMAL),RGB(0xC4,0xCD,0xDD),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
   // Lunar Melee: a mark right of the file name while it waits, once Lunar has it, or when Lunar refused it.
@@ -1768,6 +1770,7 @@ void paint_replays(HDC dc) {
     }
     std::wstring line=widen(launcher::replay::display_date(r));
     if(auto d=replay_duration(r);!d.empty()) line+=L"      \x23F1 "+d;
+    for(size_t i=0;i<r.marks.size()&&i<4;++i) line+=(i?L", ":L"      \x2691 ")+replay_clock(r.marks[i]);   // when each mark is
     if(!r.stage.empty()) line+=L"      \x25B2 "+widen(r.stage);
     if(!r.played_on.empty()) line+=L"      "+widen(r.played_on);
     draw_text(dc,line,LR(214,two_rows ? 83 : 70,600,two_rows ? 18 : 24),replay_font(12,FW_NORMAL),RGB(0xC4,0xCD,0xDD),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);

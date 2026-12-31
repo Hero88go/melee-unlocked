@@ -1,6 +1,7 @@
 // Win32 window, message pump, keyboard + XInput controller mapping to GameCube pads.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #define NOMINMAX
+#include "replay_mark.h"
 #include "mu_plugin.h"
 #ifndef _WIN32   // the media keys the SHFFL plugin takes, by their Windows numbers on every system
 #ifndef VK_MEDIA_NEXT_TRACK
@@ -861,6 +862,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
           else plugin->media_key((unsigned)w);
         }
       }
+      if (!(l & (1 << 30))) replay_mark::key_down((unsigned)w);   // a mark in this match's replay
       if (!(l & (1 << 30))) {   // F6 looked wrong, F7 input wrong, F8 plain, F9 sounded wrong
         if (w == VK_F8) g_trace_mark.store(1);
         else if (w == VK_F6) g_trace_mark.store(2);
@@ -3118,6 +3120,11 @@ static void chat_filter_pads(PadState out[4]) {
   chat::filter_pads(reinterpret_cast<chat::PadView*>(out), g_keyboard_port_mask.load(std::memory_order_relaxed), retrace_count());
 }
 
+// A mark in this match's replay (replay_mark.h): the pads' press, then whatever the key or a pad asked for.
+static void mark_presses(const PadState* out) {
+  for (int port = 0; port < 4; ++port) replay_mark::pad_frame(port, out[port].err == 0 ? (uint16_t)out[port].button : (uint16_t)0);
+  replay_mark::tick();
+}
 void input_poll(PadState out[4]) {
   controller_relay::GamePoll relay_poll;
   perf::Scope work_cost(perf::Stage::Input);
@@ -3149,6 +3156,7 @@ void input_poll(PadState out[4]) {
     // overlay stayed blank whenever a script was driving. It is the only way to see the overlay
     // without a controller in hand, so keep it fed here too.
     { std::lock_guard<std::mutex> lock(g_last_pads_mutex); for (int p = 0; p < 4; ++p) g_last_pads[p] = out[p]; }
+    mark_presses(out);
     return;
   }
   InputDebugSnapshot debug{};
@@ -3188,6 +3196,7 @@ void input_poll(PadState out[4]) {
       }
   }
 
+  mark_presses(out);
   // Measurement only (MELEE_TRACE_PAD_ARRIVAL=1): the moment each new button press reaches the game, read
   // directly or relayed by the YouGame app, on the performance counter, so a tool that pressed the
   // button can time press to arrival without the screen.

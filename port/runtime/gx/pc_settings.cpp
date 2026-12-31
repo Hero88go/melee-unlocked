@@ -121,6 +121,7 @@ static constexpr bool kShowFasterSoundEffects = true;
 #include "replay_control.h"
 #include "replay_coach.h"
 #include "replay_hud.h"
+#include "../host/replay_mark.h"
 #include "chat.h"           // chat: its settings lines
 #include "../host/send_logs.h"   // Send logs from the game (Game > Help, Shift+F12)
 #ifndef MELEE_NO_SLIPPI
@@ -485,6 +486,25 @@ bool g_code_tag_arrow = false;
 // (host API 24), in the game's font. Nana's percent: under each Ice Climbers player's damage, while
 // Nana is in play. Ally markers (online, as the code has them): YOU over your own fighter, a heart
 // over your teammate in a teams match.
+// "Marked 1:23" under the timer, with the flag the replay will show there (host/replay_mark.h). Only on this screen.
+static void draw_replay_mark_note() {
+  const double age = host::now_seconds() - host::replay_mark::said_at.load(std::memory_order_relaxed);
+  if (age < 0.0 || age > host::replay_mark::kNoteSeconds) return;
+  const OverlayBounds bounds = overlay_bounds();
+  const float height = bounds.bottom - bounds.top, px = std::clamp(height / 24.0f, 14.0f, 48.0f);
+  const float a = (float)std::clamp(std::min(age / 0.08, (host::replay_mark::kNoteSeconds - age) / 0.3), 0.0, 1.0);
+  const std::string text = std::string(settings_lang::text("Marked")) + " " + replay_coach::clock(host::replay_mark::said_frame.load(std::memory_order_relaxed));
+  const float flag = px * 0.75f, w = practice_menu::text_width(px, text.c_str()) + flag;
+  const float x = (bounds.left + bounds.right - w) * 0.5f, y = bounds.top + height * 0.19f;
+  ImDrawList* draw = ImGui::GetForegroundDrawList();
+  const ImU32 gold = IM_COL32(255, 207, 72, (int)(255 * a)), edge = IM_COL32(0, 0, 0, (int)(200 * a));
+  const float t = std::max(1.5f, px * 0.07f), top = y + px * 0.12f, foot = y + px * 0.95f;
+  draw->AddRectFilled(ImVec2(x - 1.5f, top - 1.5f), ImVec2(x + t + 1.5f, foot + 1.5f), edge);
+  draw->AddTriangleFilled(ImVec2(x + t, top - 2.0f), ImVec2(x + px * 0.55f + 2.5f, top + px * 0.22f), ImVec2(x + t, top + px * 0.44f + 2.0f), edge);
+  draw->AddRectFilled(ImVec2(x, top), ImVec2(x + t, foot), gold);
+  draw->AddTriangleFilled(ImVec2(x + t, top), ImVec2(x + px * 0.55f, top + px * 0.22f), ImVec2(x + t, top + px * 0.44f), gold);
+  practice_menu::text(draw, x + flag, y, px, IM_COL32(255, 255, 255, (int)(255 * a)), text.c_str(), 0.0f, true);
+}
 static void draw_community_code_overlays() {
   const uint32_t codes = host::g_community_codes.load(std::memory_order_relaxed) |
                          (g_code_tag_on.load(std::memory_order_relaxed) ? MU_DISPLAY_OPTION_ALLY_INDICATORS : 0u);
@@ -2830,8 +2850,10 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "lowspec_look") lowspec_look = value == "1";
       else if (key == "lightweight") { int n = std::atoi(value.c_str()); if (n >= 0 && n < kLightweightLevels) options.lightweight = n; }
       else if (key == "inputoverlay") options.input_overlay = value == "1";
-      else if (key == "clean_replays" || key == "replay_hide_names") {   // one branch: the chain is at MSVC's nesting limit
+      else if (key == "clean_replays" || key == "replay_hide_names" || key == "replay_mark_key" || key == "replay_mark_pad") {   // one branch: the chain is at MSVC's nesting limit
         if (key == "clean_replays") options.clean_replays = value == "1";
+        else if (key == "replay_mark_key") host::replay_mark::key.store(std::clamp(std::atoi(value.c_str()), 0, host::replay_mark::kKeyCount - 1));
+        else if (key == "replay_mark_pad") host::replay_mark::pad.store(std::clamp(std::atoi(value.c_str()), 0, host::replay_mark::kPadCount - 1));
         else host::g_replay_hide_names.store(value == "1", std::memory_order_relaxed);
       }
       else if (key == "labview") options.lab_view = value == "1";
@@ -6158,6 +6180,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\ninputoverlay " << options.input_overlay << "\ninputoverlayports " << options.input_overlay_ports
        << "\nclean_replays " << (options.clean_replays ? 1 : 0)
        << "\nreplay_hide_names " << (host::g_replay_hide_names.load(std::memory_order_relaxed) ? 1 : 0)
+       << "\nreplay_mark_key " << host::replay_mark::key.load() << "\nreplay_mark_pad " << host::replay_mark::pad.load()
        << "\nlabview " << options.lab_view << "\nlabskipscene " << options.lab_skip_scene
        << "\ninputoverlayhideborder " << options.input_overlay_hide_border
        << "\ninputoverlayvalues " << options.input_overlay_values
@@ -13265,7 +13288,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         {MU_DISPLAY_OPTION_NANA_PERCENT, "Show Nana's percent",
          "Nana's damage under each Ice Climbers player's percent."},
         {MU_DISPLAY_OPTION_ALLY_INDICATORS, "Ally indicators online",
-         "Online: YOU over your fighter, and a heart over your teammate in teams."},
+         "Online, in teams: a heart over your teammate."},
         {MU_DISPLAY_OPTION_ANGEL_STOCK_COLORS, "Respawn platform by stocks",
          "The respawn platform turns green with three stocks left, orange with two, red with one."},
         {MU_DISPLAY_OPTION_NO_GO_TEXT, "Hide GO! at match start",
@@ -14137,6 +14160,18 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       if (settings_toggle("Hide player names in replays", &hide)) { host::g_replay_hide_names.store(hide, std::memory_order_relaxed); changed = true; }
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", settings_lang::text("Replays play with no player names or name tags under the damage. Applies from the next replay."));
+    }
+    {   // aLF 12-31: mark a moment while playing, to find it in the replay
+      int k = host::replay_mark::key.load(), p = host::replay_mark::pad.load();
+      ImGui::SetNextItemWidth(180.0f);
+      if (settings_combo("Mark a moment: key", &k, host::replay_mark::kKeyNames, host::replay_mark::kKeyCount)) { host::replay_mark::key.store(k); changed = true; }
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", settings_lang::text("Press it during a match, or right after it, to leave a flag in that match's replay. The replay's\n"
+                          "timeline shows the flag, and X and Y there (or a click on it) go to a few seconds before it."));
+      ImGui::SetNextItemWidth(180.0f);
+      if (settings_combo("Mark a moment: controller", &p, host::replay_mark::kPadNames, host::replay_mark::kPadCount)) { host::replay_mark::pad.store(p); changed = true; }
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", settings_lang::text("The same from the controller. The game still gets the press too, so pick one you don't use in a match."));
     }
     changed |= settings_toggle("Show player nicknames above fighters", &options.show_player_nicknames);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("Shows each online player's name at Melee's player-tag anchor. Local display only."));
@@ -15045,6 +15080,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
   if (!state.fill_window && !state.open && !state.menu_open) draw_combo_counter();
   if (!state.fill_window && !state.open && !state.menu_open) draw_pro_tag_robots();
   if (!state.fill_window && !state.open && !state.menu_open) draw_community_code_overlays();
+  if (!state.open && !state.menu_open) draw_replay_mark_note();
   {   // YouGame's Sign in by code panel, over the online menu's game picture (settings stay on top)
     static bool signin_was = false;
     const bool signin_drawn = !state.fill_window && !state.open && !state.menu_open && signin_overlay::open();

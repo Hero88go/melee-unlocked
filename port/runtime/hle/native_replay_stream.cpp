@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_replay_stream.h"
 #include "sb_replay_stage.h"   // the custom stage a recording carries
+#include "../host/replay_mark.h"
 #include <algorithm>
 #include <cstring>
 #include <ctime>
@@ -136,6 +137,7 @@ bool NativeReplayStream::append(uint8_t command, const uint8_t* payload, uint32_
   if (command == 0x39) ended_ = true;
   return true;
 }
+bool NativeReplayStream::add_mark(int32_t frame) { return active_ && host::replay_mark::add(&player_marks_, frame); }
 std::vector<uint8_t> NativeReplayStream::encode() const {
   if (!active_ || !error_.empty()) return {};
   std::vector<uint8_t> out = {'{', 'U', 3, 'r', 'a', 'w', '[', '$', 'U', '#', 'l'};
@@ -179,6 +181,7 @@ std::vector<uint8_t> NativeReplayStream::encode() const {
     if (feature_options3_) { text("muOptions3"); out.push_back('l'); put32(out, feature_options3_); }
     if (controls_) { text("muControls"); out.push_back('l'); put32(out, uint32_t(controls_)); }
     if (controls_ >> 32) { text("muControls64"); out.push_back('L'); put64(out, controls_); }
+    host::replay_mark::encode(player_marks_, &out);
     out.push_back('}'); out.push_back('}');
     return out;
   }

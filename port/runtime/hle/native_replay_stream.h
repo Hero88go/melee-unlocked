@@ -45,6 +45,8 @@ class NativeReplayStream {
   // six-seat recordings also carry "muControls64" for P5/P6.
   void set_controls(uint32_t word) { controls_ = word; }
   void set_controls64(uint64_t word) { controls_ = word; }
+  // A mark the player left (host/replay_mark.h, metadata key "muMarks"), also after Game End. begin() clears them.
+  bool add_mark(int32_t frame);
   // A replay viewer's jump back: the stream as it stood at an earlier point of the same match, so
   // the frames played again are recorded once.
   struct Mark {
@@ -72,6 +74,7 @@ class NativeReplayStream {
   std::map<uint8_t, uint16_t> sizes_;
   std::vector<std::pair<uint8_t, uint16_t>> table_;   // Slippi's declared command table, in order
   std::map<uint8_t, std::map<uint8_t, uint32_t>> char_usage_;   // port -> character -> frames
+  std::vector<int32_t> player_marks_;
   int64_t start_time_ = 0;
   bool slippi_ = false;
   std::vector<uint8_t> events_;

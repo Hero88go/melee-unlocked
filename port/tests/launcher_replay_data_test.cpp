@@ -142,10 +142,13 @@ int main(int argc,char** argv) {
   Bytes file{'{','U',3,'r','a','w','[','$','U','#','l'};put32(file,uint32_t(raw.size()));
   file.insert(file.end(),raw.begin(),raw.end());
   key(file,"metadata");file.push_back('{');key(file,"startAt");file.push_back('S');key(file,"2026-09-27T03:17:02Z");
-  key(file,"lastFrame");file.push_back('l');put32(file,4);file.push_back('}');file.push_back('}');
+  key(file,"lastFrame");file.push_back('l');put32(file,4);
+  key(file,"muMarks");file.push_back('[');file.push_back('l');put32(file,1);file.push_back('l');put32(file,3);file.push_back(']');   // marked while playing
+  file.push_back('}');file.push_back('}');
   const auto path=std::filesystem::current_path()/"launcher_replay_data_test.slp";
   {std::ofstream out(path,std::ios::binary);out.write((const char*)file.data(),file.size());}
   auto info=launcher::replay::inspect(path,true);
+  if(info.marks!=std::vector<int>{1,3}) return 30;   // the player's marks (host/replay_mark.h)
   // The same replay as .slpz (replay_slpz.h): the library card and its stats read alike.
   {
     const std::string packed=slpz::compress_file(path.u8string());
