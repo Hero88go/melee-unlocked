@@ -224,6 +224,7 @@ class Server {
   uint16_t port() const { return port_; }
   const std::string& room() const { return room_; }
   json summary() { std::lock_guard<std::mutex> lock(mutex_); return rules_.summary(); }
+  std::string reached() { std::lock_guard<std::mutex> lock(mutex_); return reached_; }
 
   void stop() {
     if (stopping_.exchange(true)) return;
@@ -310,6 +311,15 @@ class Server {
     if (compat != compat_) {
       log("lan: a player with another version was refused");
       return refuse(s, "403 Forbidden", "This room uses a different lobby protocol or configuration", "lobby_mismatch");
+    }
+    {   // the address this PC was reached at: where the host's own match port is, too (not another adapter's)
+      sockaddr_in here{};
+      socklen_t len = sizeof here;
+      char ip[INET_ADDRSTRLEN] = {};
+      if (getsockname(s, (sockaddr*)&here, &len) == 0 && inet_ntop(AF_INET, &here.sin_addr, ip, sizeof ip)) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (reached_.empty() || ntohl(here.sin_addr.s_addr) >> 24 != 127) reached_ = ip;
+      }
     }
     conn->s = s; conn->id = who.id; conn->name = who.name.empty() ? "Player" : who.name;
     {
@@ -441,6 +451,7 @@ class Server {
   std::vector<std::thread> threads_;
   std::map<std::string, bool> kicked_;
   int revision_ = 0;
+  std::string reached_;
 };
 
 // ---- finding ----
@@ -666,6 +677,26 @@ void leave() {
 bool on() { std::lock_guard<std::mutex> lock(g_mutex); return g_on; }
 bool hosting() { std::lock_guard<std::mutex> lock(g_mutex); return g_server != nullptr; }
 std::string room() { std::lock_guard<std::mutex> lock(g_mutex); return g_room; }
+std::string my_address() {
+  std::string host;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_server) return g_server->reached();
+    if (!g_on || g_url.size() < 6) return {};
+    host = g_url.substr(5, g_url.rfind(':') - 5);
+  }
+  // The route to the host's PC (nothing is sent).
+  const Sock s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  if (s == kNone) return {};
+  sockaddr_in a{};
+  a.sin_family = AF_INET; a.sin_port = htons(9);
+  inet_pton(AF_INET, host.c_str(), &a.sin_addr);
+  socklen_t len = sizeof a;
+  char ip[INET_ADDRSTRLEN] = {};
+  if (connect(s, (sockaddr*)&a, sizeof a) == 0 && getsockname(s, (sockaddr*)&a, &len) == 0) inet_ntop(AF_INET, &a.sin_addr, ip, sizeof ip);
+  close_sock(s);
+  return ip;
+}
 
 json answer(const json& q) {
   const auto text = [&](const char* k) {
@@ -683,7 +714,10 @@ json answer(const json& q) {
   if (hold || type == "mpTicket") {
     // Every code asked for on a LAN means the one room there is: the one hosted here, or the one picked on the page.
     if (g_url.empty()) return {{"ok", false}, {"error", "The LAN room is closed"}, {"code", "no_room"}};
-    return good({{"url", g_url}, {"ticket", make_ticket(g_me, g_compat)}, {"room", g_room}, {"queue", "private"},
+    // The version this game asks with (a mod view changes it), else the one the room was picked with.
+    std::string compat = text("compatibility");
+    if (compat.empty() && q.count("lobby") && q["lobby"].is_object()) compat = q["lobby"].value("compatibility", std::string());
+    return good({{"url", g_url}, {"ticket", make_ticket(g_me, compat.empty() ? g_compat : compat)}, {"room", g_room}, {"queue", "private"},
                  {"player", {{"id", g_me.id}, {"name", g_me.name}}}, {"rank", "Unranked"}});
   }
   return {{"ok", false}, {"error", "Not on a LAN"}, {"code", "unsupported"}};

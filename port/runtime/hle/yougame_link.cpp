@@ -7,6 +7,7 @@
 #include "slippi_agent_lock.h"
 #include "test_env.h"
 #include "yougame_link.h"
+#include "lan_play.h"
 #include "lobby_code.h"
 #include <filesystem>
 #include <fstream>
@@ -264,6 +265,17 @@ HINTERNET http_session() {
   return session;
 }
 
+// A LAN room: straight to the host's PC. The session above looks for a proxy first, which waits for an answer that
+// never comes on a network without internet.
+HINTERNET lan_http_session() {
+  static HINTERNET session = [] {
+    HINTERNET s = WinHttpOpen(L"MeleeUnlocked-LAN/1", WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (s) WinHttpSetTimeouts(s, 3000, 3000, 5000, 5000);
+    return s;
+  }();
+  return session;
+}
+
 // ------------------------------------------------------------------ the desktop app's bridge
 // Taken out of the environment once (start()), so a program the game opens never inherits the token.
 std::string g_bridge_url, g_bridge_token;
@@ -353,6 +365,7 @@ pad_mirror::Attachment g_pad_mirror_attachment;
 #endif
 transport::Events g_net_events;
 std::atomic<bool> g_broker{false}, g_direct{false};
+bool brokered_now() { return g_broker && !lan::on(); }   // a LAN room is this game's own sockets, whoever started the game
 search_policy::Generation g_search_generation;
 thread_local std::function<bool()> g_search_stopped;
 thread_local search_policy::BusyRetry* g_ticket_retry = nullptr;
@@ -953,6 +966,7 @@ thread_local std::string g_channel_code;
 // The app's raw answer, {ok:false, code} included, over whichever bridge this run has (stdio, the local
 // channel of a game the player started, or the launcher's HTTP). Throws only when nothing answers.
 json bridge_raw(const json& body, int timeout_ms) {
+  if (lan::on()) return lan::answer(body);
   return g_stdio ? bridge_stdio(body, timeout_ms) : routed_to_bridge(body) ? bridge_http(body, timeout_ms)
        : g_channel_allowed ? bridge_channel(body, timeout_ms) : bridge_http(body, timeout_ms);
 }
@@ -968,7 +982,8 @@ json bridge(const json& body, int timeout_ms = 15000, const std::function<bool()
   json j;
   for (;;) {
     if (cancelled && cancelled()) throw std::runtime_error("Cancelled");
-    j = g_stdio ? bridge_stdio(body, timeout_ms, cancelled)
+    j = lan::on() ? lan::answer(body)   // a LAN room: this game is its own launcher and its own YouGame
+        : g_stdio ? bridge_stdio(body, timeout_ms, cancelled)
         : routed_to_bridge(body) ? bridge_http(body, timeout_ms, cancelled)
         : g_channel_allowed ? bridge_channel(body, timeout_ms, cancelled)
         : bridge_http(body, timeout_ms, cancelled);
@@ -1115,7 +1130,7 @@ class Socket {
   bool open_watch(const std::string& url, const std::string& path, const std::string& ticket, std::string* error, int timeout,
                   const std::function<bool()>& cancelled) {
     if (cancelled && cancelled()) return false;
-    if (!g_broker) return open(url + path + "?ticket=" + url_encode(ticket), error, timeout, cancelled);
+    if (!brokered_now()) return open(url + path + "?ticket=" + url_encode(ticket), error, timeout, cancelled);
     if (!broker_) broker_ = std::make_unique<transport::Stream>(g_net_events, [](const json& q, int ms) { return bridge(q, ms); });
     try { if (broker_->open(ticket, std::string(), timeout, std::string(), cancelled)) return true; }
     catch (const update::Required&) { throw; }
@@ -1127,7 +1142,7 @@ class Socket {
     if (cancelled && cancelled()) return false;
     cancel_open_ = cancelled;
     const std::string pass = room.empty() ? std::string() : join_pass_for(room);
-    if (!g_broker) return open(url + (room.empty() ? "/match" : "/room/" + url_encode(room)) + "?ticket=" + url_encode(ticket) +
+    if (!brokered_now()) return open(url + (room.empty() ? "/match" : "/room/" + url_encode(room)) + "?ticket=" + url_encode(ticket) +
                                (pass.empty() ? std::string() : "&pass=" + url_encode(pass)), error, timeout, cancelled);
     if (!broker_) broker_ = std::make_unique<transport::Stream>(g_net_events, [this](const json& q, int ms) { return bridge(q, ms, cancel_open_); });
     try {
@@ -1242,11 +1257,12 @@ class Socket {
     // the game with "the game stopped itself (abort)" on the first 1006 drop of a search (121.1, 11-17).
     if (ws_ || reader_.joinable()) close();
     Url u;
-    if (!parse_url(address, u) || (!u.secure && u.host != L"127.0.0.1" && u.host != L"localhost")) {
+    const bool lan_room = lan::on() && parse_url(address, u) && lan::local_address(std::string(u.host.begin(), u.host.end()));   // a LAN room's host (lan_play.h)
+    if (!parse_url(address, u) || (!u.secure && !lan_room && u.host != L"127.0.0.1" && u.host != L"localhost")) {
       *error = "Invalid YouGame rooms address";
       return false;
     }
-    HINTERNET conn = WinHttpConnect(http_session(), u.host.c_str(), u.port, 0);
+    HINTERNET conn = WinHttpConnect(lan_room ? lan_http_session() : http_session(), u.host.c_str(), u.port, 0);
     if (!conn) {
       last_net_error_ = GetLastError();
       host::log("yougame: socket open failed: at=%s step=connect error=%lu", address.substr(0, address.find('?')).c_str(), (unsigned long)last_net_error_);
@@ -3565,6 +3581,7 @@ bool app_button_shown() {
 
 bool active() { return g_stdio || (!g_launcher && !g_match_bridge && !g_bridge_url.empty() && !g_bridge_token.empty()); }
 bool launcher() {
+  if (lan::on()) return true;
   return !coming_soon() && (((g_launcher || g_match_bridge) && !g_bridge_url.empty() && !g_bridge_token.empty()) || g_channel_up);
 }
 bool channel_connected() { return g_channel_up; }
@@ -3930,8 +3947,9 @@ bool launcher_room_plan(const std::string& code, const std::function<std::string
   } catch (const std::exception& e) { error=e.what(); }
   return false;
 }
-bool session() { return active() || (launcher() && g_launcher_session.load()); }
-bool friends_flow() { return active() || (launcher() && g_channel_up.load()); }
+bool session() { return active() || lan::on() || (launcher() && g_launcher_session.load()); }
+bool friends_flow() { return !lan::on() && (active() || (launcher() && g_channel_up.load())); }
+std::string friends_room_key() { return lobby_room_key(); }
 bool app_holds_rooms() { return friends_flow() && !routed_to_bridge(json{{"type", "mpFriend"}, {"hold", true}}); }
 bool extension_waiting() { return kAppExpected && !kNoApp && g_match_bridge && g_channel_allowed.load() && !g_channel_up.load(); }
 std::string build_version() {
@@ -4750,6 +4768,12 @@ std::string resolve_typed(const std::string& input, bool* lobby) {
   }
 }
 Identity identity() {
+  if (lan::on()) {
+    const lan::Player me = lan::player();
+    Identity id;
+    id.ok = true; id.player_id = me.id; id.name = me.name; id.code = me.code;
+    return id;
+  }
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_identity_asked) {
@@ -5310,7 +5334,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     select_match_transport(false);
   }
 #ifndef _WIN32
-  if (g_broker && !g_direct) return fail("YouGame broker requires direct links v1 (1200-byte datagrams)");
+  if (brokered_now() && !g_direct) return fail("YouGame broker requires direct links v1 (1200-byte datagrams)");
 #endif
   const bool team_code = !arena && search.mode == 3 && !search.direct_code.empty();
   std::string team_room;
@@ -5612,7 +5636,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     if (blend && !room_code.empty()) decline();
     return fail("Cancelled");
   }
-  if ((!g_broker && url.empty()) || pass.empty()) return fail("YouGame did not return a ticket");
+  if ((!brokered_now() && url.empty()) || pass.empty()) return fail("YouGame did not return a ticket");
   if ((friends_mode || team_code || lobby_route) && (room_code != friends::room(request))) return fail("YouGame returned a different friends room");
   // The reopen loop retries every 250 ms; renewals go to the site, so at most one per 1.5 s.
   uint64_t last_renew = 0;
@@ -5848,7 +5872,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
             again = ticket_bridge(request, 30000);
           }
           const std::string next_url = again.value("url", ""), next_pass = again.value("ticket", "");
-          if ((!g_broker && next_url.empty()) || next_pass.empty()) throw std::runtime_error("no ticket");
+          if ((!brokered_now() && next_url.empty()) || next_pass.empty()) throw std::runtime_error("no ticket");
           url = next_url; pass = next_pass; pass_at = now_ms();
           room_code = friends::room(request);
           {
@@ -5921,14 +5945,14 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
   // Tests only (MELEE_TEST_YOUGAME_LINKS_SEAT): this copy opens as a seat on YouGame links (as the app's copy
   // does) with no app behind it, so a hidden pair proves a links seat moves to own UDP for a seat without links.
   const bool test_links_seat = host::test_env::getenv("MELEE_TEST_YOUGAME_LINKS_SEAT") != nullptr;
-  const bool links_hello = g_direct || test_links_seat;
+  const bool links_hello = !lan::on() && (g_direct || test_links_seat);   // a LAN match: own sockets, straight to each PC
   bool links_mode = links_hello;
   // Own sockets: always on Windows (an app-started seat's sandbox may still have no network: then the punch
   // fails and Unranked searches again); never under a Unix broker, whose sandbox has no sockets at all.
 #ifdef _WIN32
   const bool own_udp_allowed = true;
 #else
-  const bool own_udp_allowed = !g_broker;
+  const bool own_udp_allowed = !brokered_now();
 #endif
   uint16_t bound_port = search.udp_port;
   udp::Ingress ingress(&udp::own_udp_drops);
@@ -5936,7 +5960,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
   struct Closer { SOCKET& s; ~Closer() { if (s != INVALID_SOCKET) closesocket(s); } } closer{udp};
   std::string external, lan_addr;
 #ifndef _WIN32
-  if (g_broker && !links_mode) return fail("YouGame broker requires direct links v1 (1200-byte datagrams)");
+  if (brokered_now() && !links_mode) return fail("YouGame broker requires direct links v1 (1200-byte datagrams)");
 #endif
   // Binds the own UDP port, then STUN (up to ~3 s) and the LAN address. Empty on success, else the message.
   const auto open_own_udp = [&]() -> std::string {
@@ -5973,7 +5997,11 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     SocketLength length = sizeof bind_addr;
     bool stunned = false, bound = false;
     if (implicit_bind) {
-      stunned = stun(udp, external, cancelled);
+      if (lan::on()) {   // no STUN server on a LAN: any first send binds the port, and this one goes nowhere
+        sockaddr_in here{};
+        here.sin_family = AF_INET; here.sin_port = htons(9); here.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        sendto(udp, "", 0, 0, (const sockaddr*)&here, sizeof here);
+      } else stunned = stun(udp, external, cancelled);
       bound = getsockname(udp, (sockaddr*)&bind_addr, &length) == 0 && bind_addr.sin_port != 0;
       if (bound) host::log("yougame: own UDP: port bound by the first send");
       else host::log("yougame: own UDP: no send bound a port; binding one");   // no STUN server resolved
@@ -5994,8 +6022,8 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
       }
     }
     bound_port = ntohs(bind_addr.sin_port);
-    if (!stunned && (bound || !stun(udp, external, cancelled))) host::log("yougame: STUN unavailable");
-    lan_addr = udp::lan_candidate(std::getenv("YOUGAME_HOST_LAN_IP"), bound_port, lan_ip,
+    if (!lan::on() && !stunned && (bound || !stun(udp, external, cancelled))) host::log("yougame: STUN unavailable");
+    lan_addr = udp::lan_candidate(std::getenv("YOUGAME_HOST_LAN_IP"), bound_port, lan::on() ? lan::my_address : lan_ip,
         [](const char* message) { host::log("%s", message); });
     return "";
   };
@@ -6534,7 +6562,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
             queue_pass_at = now_ms();
             queue_url = qt.value("url", ""); queue_pass = qt.value("ticket", "");
             auto qs = std::make_unique<Socket>(); std::string error;
-            if (queue_pass.empty() || (!g_broker && queue_url.empty()) || !qs->open_session(queue_url, queue_pass, "", &error, 10000, cancelled))
+            if (queue_pass.empty() || (!brokered_now() && queue_url.empty()) || !qs->open_session(queue_url, queue_pass, "", &error, 10000, cancelled))
               throw std::runtime_error(error.empty() ? "YouGame did not return a search ticket" : error);
             queue_socket = std::move(qs);
           } catch (const update::Required&) { throw; }

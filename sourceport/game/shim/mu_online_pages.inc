@@ -568,7 +568,7 @@ static const char* pages_line(int row)
 static const char* pages_hint(void)
 {
     if (agent_copy || mu_ui_fix("A1") || lobby_page) return NULL;
-    return pages_shown() ? "  Z: YouGame" : "  Z: Slippi";
+    return pages_shown() ? "  Z: LAN" : "  Z: Slippi";
 }
 /* Preview A1: "Z: Slippi" / "Z: YouGame" in the description's own lettering, small, in the free right
  * part of the heading tab. Made when the page is shown, remade when the page changes. */
@@ -593,7 +593,7 @@ static void pages_hint_frame(int canvas, int show)
         pages_hint_text->font_size.y = size;
         pages_hint_text->default_kerning = 1;
         pages_hint_text->default_alignment = 0;
-        id = HSD_SisLib_803A6B98(pages_hint_text, 0.0f, 0.0f, page ? "Z: YouGame" : "Z: Slippi");
+        id = HSD_SisLib_803A6B98(pages_hint_text, 0.0f, 0.0f, page ? "Z: LAN" : "Z: Slippi");
         HSD_SisLib_803A74F0(pages_hint_text, id, &ink);
         pages_hint_page = page;
     }

@@ -42,6 +42,8 @@ void leave();                       // back to normal: the room this PC hosts cl
 bool on();                          // tickets and names come from here, not from YouGame
 bool hosting();
 std::string room();
+// This PC's address as the others in the room reach it: the one the room's own connection uses.
+std::string my_address();
 
 // The launcher's and the app's part while LAN is on: {ok, result | error, code} for one request.
 json answer(const json& request);

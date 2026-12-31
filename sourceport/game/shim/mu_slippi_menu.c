@@ -138,6 +138,8 @@ static int slippi_submenu;
 static int lobby_page;
 static int lobby_n;
 static int lobby_think(HSD_GObj* gp, u32 buttons);
+static int lan_page_open(void);   /* the LAN page (mu_lobby_page.inc): 1 when it opened */
+static int lan_ask(int op);
 static int lobby_test_press(void);
 static const char* lobby_row_words(int option);
 static HSD_Text* lobby_desc_text;
@@ -1380,6 +1382,20 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
     if (lobby_test_press()) buttons = MenuInput_XButton;   /* X on Friends opens the Lobbies page */
     if (!lobby_page && yg_beta_think(buttons)) return;   /* the Lobbies page owns the pad while it shows */
     if (lobby_think(gp, buttons)) return;
+    if (accepts_input && !lobby_page && mn_804A04F0.cur_menu == MENU_KIND_8) {
+        /* Back from a LAN room: on the LAN page again (the host says so once). MELEE_TEST_LAN_PAGE (hidden runs) opens it. */
+        static unsigned lan_poll;
+        static int test_done;
+        if (++lan_poll % 20 == 0 && (lan_ask(2) || (!test_done && mu_test_getenv("MELEE_TEST_LAN_PAGE") != NULL))) {
+            test_done = 1;
+            if (lan_page_open()) return;
+        }
+        if (!pages() && !(buttons & (MenuInput_Confirm | MenuInput_Back))) {   /* no YouGame page here: Z goes to LAN and back */
+            u64 z = 0;
+            for (port = 0; port < 4; ++port) z |= input[port][1] & 0x0010;
+            if (z && lan_page_open()) return;
+        }
+    }
     if (yg_wait_slot >= 0) {
         /* A YouGame row was picked before YouGame was connected: look again about once a second and
          * confirm that row by itself once the rows open. Moving off it or leaving the menu cancels. */
@@ -1558,6 +1574,7 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
         for (port = 0; port < 4; ++port) pressed |= input[port][1];
         if ((pressed & 0x0010) && !agent_copy) {   /* mapped GameCube Z: the other page */
             pages_player_flipped = 1;
+            if (slippi_submenu && lan_page_open()) return;   /* YouGame, Slippi, LAN, and around */
             pages_flip(0);
             return;
         }

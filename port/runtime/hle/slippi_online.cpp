@@ -8,6 +8,7 @@
 #include "../host/mu_plugin.h"
 #include "../host/replay_mark.h"
 #include "slippi_arena.h"
+#include "lan_play.h"
 #include "slippi_agent_lock.h"
 #include "phillip_ai.h"
 #include "test_env.h"
@@ -4360,6 +4361,94 @@ void stop_watching_room(const char* why) {
 }
 std::string watching_room() { std::lock_guard<std::mutex> lock(g_watch_room_mutex); return g_watch_room; }
 
+// ---- the online menu's LAN page (lan_play.h) ----
+namespace {
+bool g_lan_page = false;          // simulation thread
+bool g_lan_return = false;        // this player left a LAN room: the menu opens on the LAN page again
+std::atomic<uint32_t> g_lan_visit{0};   // each room made or joined: a late goodbye to the last one never closes the next
+// Who this player is on a LAN: their name from YouGame or Slippi when this PC knows one (no internet needed: it is on
+// the disk), else "Player 1234". The id is this run's own.
+yougame::lan::Player lan_identity() {
+  static const std::string id = [] {
+    std::random_device r;
+    char b[24];
+    std::snprintf(b, sizeof b, "pc-%08x%08x", (unsigned)r(), (unsigned)r());
+    return std::string(b);
+  }();
+  yougame::lan::Player me;
+  me.id = id;
+  const auto yg = yougame::identity();
+  if (yg.ok) me.name = yg.name;
+  if (me.name.empty() && g_user) me.name = g_user->GetUserInfo().display_name;
+  unsigned n = 0;
+  for (char c : id) n = n * 31 + (unsigned char)c;
+  const std::string digits = std::to_string(1000 + n % 9000);
+  if (me.name.empty()) me.name = "Player " + digits;
+  me.name = me.name.substr(0, 15);
+  std::string tag;
+  for (char c : me.name) if (std::isalnum((unsigned char)c) && tag.size() < 6) tag += (char)std::toupper((unsigned char)c);
+  me.code = (tag.empty() ? "LAN" : tag) + "#" + digits;
+  return me;
+}
+void lan_begin() {
+  static bool once = false;
+  if (!once) { once = true; yougame::lan::set_log([](const char* line) { host::log("%s", line); }); }
+  if (!yougame::lan::on()) yougame::lan::set_player(lan_identity());
+}
+bool lan_page_op(int op) {
+  switch (op) {
+    case 1:
+      yougame::lan::leave();   // on the menu, so in no room
+      lan_begin();
+      g_lan_page = true;
+      g_lan_return = false;
+      yougame::lan::look(true);
+      return true;
+    case 0:
+      g_lan_page = false;
+      yougame::lan::look(false);
+      return true;
+    case 2: {
+      const bool back = g_lan_return;
+      g_lan_return = false;
+      return back;
+    }
+    case 3: {   // this PC hosts: the same select as a Friends room, on this player's own code
+      lan_begin();
+      ++g_lan_visit;
+      const std::string home = yougame::friends_room_contract::home_room(yougame::lan::player().code);
+      std::string error;
+      if (!yougame::lan::create(home, yougame::friends_room_key(), yougame::build_version(), &error)) {
+        host::log("lan: %s", error.c_str());
+        yougame::friends::events.notice(error, time_ms());
+        return false;
+      }
+      slippi::native_practice::open_friends_select();
+      return true;
+    }
+    default: return false;
+  }
+}
+bool join_lan_room(const std::string& host_id) {
+  for (const auto& f : yougame::lan::found()) {
+    if (f.id != host_id) continue;
+    if (!f.same_build(yougame::friends_room_key()) || f.info.value("open", 1) <= 0) return false;
+    host::log("lan: joining %s's room", f.name.c_str());
+    ++g_lan_visit;
+    yougame::lan::join(f, yougame::friends_room_key());
+    {
+      std::lock_guard<std::mutex> lk(g_typed_mutex);
+      g_typed = TypedJoin{};
+      g_typed.room = f.room; g_typed.typed = f.name; g_typed.until = typed_now() + 180000;
+    }
+    yougame::friends::events.notice("Joining " + f.name + "'s room...", typed_now());
+    slippi::native_practice::submit_launcher_friends_join(f.room, 6);
+    return true;
+  }
+  return false;
+}
+}  // namespace
+
 bool join_friends_typed(const std::string& input) {
   const std::string typed = lobby_code::typed_text(input);
   if (typed.empty() || !(yougame::session() || static_yougame_friends()) || yougame::friends_flow()) return false;
@@ -5420,6 +5509,13 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
     ++g_lobby_arm;
     if (was) host::log("friends lobby: leaving");
     cleanup_connection(yougame::Leave::Quit);
+    if (was && yougame::lan::on()) {   // out of the LAN room: a host's room closes with them, and the menu opens on the LAN page
+      std::thread([visit = g_lan_visit.load()] {   // the leave frame first
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        if (visit == g_lan_visit.load()) yougame::lan::leave();
+      }).detach();
+      g_lan_return = true;
+    }
     q.assign(1, was ? 1 : 0);
     return true;
   }
@@ -6273,7 +6369,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
         }
         return true;
       }
-      if (payload_len >= 1 && payload[0] >= 0x60 && payload[0] <= 0x6E) {
+      if (payload_len >= 1 && ((payload[0] >= 0x60 && payload[0] <= 0x6E) || payload[0] == 0x94)) {
         struct Row { std::string code, name, line, mode, rules; uint8_t have = 0, size = 0, kind = 1; bool yg = false;
                      std::vector<std::pair<uint8_t, std::string>> seats; };
         static const char* const kCharacters[26] = {"Captain Falcon", "Donkey Kong", "Fox", "Mr. Game & Watch", "Kirby", "Bowser",
@@ -6297,6 +6393,46 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           return out;
         };
         static std::vector<Row> rows;
+        // 0x94 (LAN, lan_play.h): {1} the online menu's LAN page opens: the network is asked for rooms; {0} it closes.
+        //   {2} asks whether the menu should open on it (this player just left a LAN room, or there is nothing else to
+        //   play online with: not signed in to YouGame or Slippi). {3} Create a room.
+        if (payload[0] == 0x94 && payload_len >= 2) {
+          q.assign(1, lan_page_op(payload[1]) ? 1 : 0);
+          return true;
+        }
+        if (payload[0] == 0x60 && g_lan_page) {
+          rows.clear();
+          for (const auto& f : yougame::lan::found()) {
+            if (rows.size() >= 4) break;   // and Create a room
+            Row r; r.code = f.id; r.kind = 1; r.name = f.name + "'s room";
+            const int size = std::clamp(f.info.value("size", 6), 2, 6), in = std::clamp((int)f.info.value("who", nlohmann::json::array()).size(), 0, 6);
+            r.have = (uint8_t)in; r.size = (uint8_t)size;
+            const std::string mode = f.info.value("mode", std::string());
+            const std::string kind = mode == "squad" ? "Squad Strike" : mode == "meleevs" ? "MeleeVS" : f.info.value("teams", false) ? "Teams" : "Free-for-all";
+            const std::string length = f.info.value("time", false) ? std::to_string(f.info.value("minutes", 8)) + " min"
+                                                                   : std::to_string(f.info.value("stocks", 4)) + " stocks";
+            // No "/" in the menu's text.
+            r.line = !f.same_build(yougame::friends_room_key()) ? "Another version or mods (" + f.version + ")"
+                     : f.info.value("playing", false) ? kind + ", " + length + ". In a match"
+                     : f.info.value("open", 1) <= 0 ? kind + ", " + length + ". Full"
+                                                    : kind + ", " + length + ". " + std::to_string(in) + " in. A: Join";
+            rows.push_back(r);
+          }
+          q.clear();
+          q.push_back((uint8_t)rows.size()); q.push_back(1); q.push_back(4);
+          for (const Row& r : rows) {
+            q.push_back(r.have); q.push_back(r.size); q.push_back(r.kind);
+            std::string n = r.name.substr(0, 23), l = r.line.substr(0, 47);
+            n.resize(24, '\0'); l.resize(48, '\0');
+            q.insert(q.end(), n.begin(), n.end());
+            q.insert(q.end(), l.begin(), l.end());
+          }
+          return true;
+        }
+        if (payload[0] == 0x62 && payload_len >= 2 && g_lan_page) {
+          q.assign(1, payload[1] < rows.size() && join_lan_room(rows[payload[1]].code) ? 1 : 0);
+          return true;
+        }
         if (payload[0] == 0x60) {
           // The page is YouGame's (its Friends row opened it): YouGame is the service picked, as a YouGame row's pick
           // says, so the board of public lobbies can open (browse_public needs the YouGame session; v45-page test:
@@ -6381,7 +6517,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
         }
         if (payload[0] == 0x61 && payload_len >= 3) {
           const uint8_t row = payload[1], half = payload[2] ? 1 : 0;
-          const std::string text = row == 0xFF ? std::string("Create a lobby") : row < rows.size() ? rows[row].name : std::string();
+          const std::string text = row == 0xFF ? std::string(g_lan_page ? "Create a room" : "Create a lobby") : row < rows.size() ? rows[row].name : std::string();
           const std::vector<uint8_t> art = menu_label_art::make(text, payload_len >= 4 ? payload[3] : 0);
           q.clear();
           if (art.size() == (size_t)menu_label_art::kBytes) q.assign(art.begin() + half * (menu_label_art::kBytes / 2), art.begin() + (half + 1) * (menu_label_art::kBytes / 2));
@@ -6582,7 +6718,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
         // 0x67: the page's heading word (168x28 I4, menu_label_art::make_heading). Tests: MELEE_TEST_LP_HEADING.
         if (payload[0] == 0x67) {
           const char* w = host::test_env::getenv("MELEE_TEST_LP_HEADING");
-          q = menu_label_art::make_heading(w && *w ? std::string(w) : std::string("Play with friends"));
+          q = menu_label_art::make_heading(w && *w ? std::string(w) : std::string(g_lan_page ? "LAN" : "Play with friends"));
           return true;
         }
         if (payload[0] == 0x64 && payload_len >= 2) {

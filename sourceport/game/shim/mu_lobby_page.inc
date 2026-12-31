@@ -25,6 +25,16 @@ static void lobby_panel_unfold(void);
 static void r1_free(void);
 static void r1_frame(int row);
 static int lobby_style(void);
+/* The LAN page (host lan_play.h): this same page with the rooms of the local network, no internet and no account. The
+ * online menu's third page: Z goes YouGame, Slippi, LAN. The host lists, letters and joins; only these differ here. */
+static int lobby_lan;
+static int lan_ask(int op)
+{
+    u8 ask[2] = { 0x94, 0 }, ok = 0;
+    unsigned int got = 0;
+    ask[1] = (u8) op;
+    return mu_slippi_cmd(CMD_YOUGAME_MENU, ask, 2, &ok, 1, &got) == 0 && got == 1 && ok;
+}
 static int lobby_party_focus = -1;   /* the party's "+" under the cursor (lobby_think), -1 on the list */
 
 const unsigned char* mu_lobby_page_art(int index)   /* mu_menu_label.c: rows 0-3, 4 the Create row */
@@ -105,6 +115,8 @@ static void lobbies_page_close(void)
         lobby_data = NULL;
     }
     lobby_panel_unfold();
+    if (lobby_lan) lan_ask(0);
+    lobby_lan = 0;
     lobby_page = 0;
     lobby_party_focus = -1;
     lobby_flat_reset();
@@ -116,6 +128,7 @@ static void lobbies_page_close(void)
 static const char* lobby_row_words(int option)
 {
     if (!lobby_page) return NULL;
+    if (lobby_lan && option == MU_SLP_OPT_FRIENDS) return lobby_n > 0 ? "Open a room on this network.  Z: YouGame" : "Looking for rooms. A: Open one.  Z: YouGame";
     if (option >= MU_SLP_OPT_LOBBY0 && option < MU_SLP_OPT_LOBBY0 + lobby_n)
         return lobby_style() == 0 ? "A: Join     X: Create a lobby     Right: Invite friends" : lobby_line[option - MU_SLP_OPT_LOBBY0];
     if (option == MU_SLP_OPT_FRIENDS && lobby_style() == 0) return "A: Create a lobby     Right: Invite friends";
@@ -155,6 +168,27 @@ static int lobbies_page_open(void)
     slp.force_clear = 1;
     OSReport("online menu: X on the main menu opens the Lobbies page\n");
     return 1;
+}
+
+static int lan_page_open(void)
+{
+    if (lobby_page || mn_804D6BC8.cooldown != 0 || !lan_ask(1)) return 0;
+    lobby_lan = 1;
+    if (!lobbies_page_open()) { lan_ask(0); lobby_lan = 0; return 0; }
+    lobby_from_main = 0;
+    OSReport("online menu: the LAN page\n");
+    return 1;
+}
+/* To YouGame's page (Slippi's when that is the only one), from B or Z. */
+static void lan_page_leave(void)
+{
+    lobbies_page_close();
+    slippi_submenu = 0;
+    mu_mnmain_install_online_menu();
+    mn_804D6BC8.cooldown = 5;
+    sfxBack();
+    mn_80229894(MENU_KIND_8, (u16) mu_slippi_first_unlocked(), 3);
+    slp.force_clear = 1;
 }
 
 static int lobby_think(HSD_GObj* gp, u32 buttons)
@@ -235,6 +269,18 @@ static int lobby_think(HSD_GObj* gp, u32 buttons)
     }
     if (mn_804A04F0.cur_menu != MENU_KIND_8) { lobbies_page_close(); return 0; }   /* left the menu some other way */
     pages_flip_pending = 0;   /* no page turn here */
+    if (lobby_lan) {
+        u64 z = 0;
+        int port;
+        for (port = 0; port < 4; ++port) z |= gm_GetButtonsTriggered((u8) port) & 0x0010;
+        if (z || (buttons & MenuInput_Back)) { lan_page_leave(); return 1; }
+        if ((buttons & MenuInput_Confirm) && mu_slippi_menu_option(row) == MU_SLP_OPT_FRIENDS && mn_804D6BC8.cooldown == 0) {
+            mn_804D6BC8.cooldown = 30;
+            if (lan_ask(3)) { sfxForward(); pages_notice_show("Opening your room..."); lobby_pick_frames = 1; }
+            else sfxBack();
+            return 1;
+        }
+    }
     if ((buttons & MenuInput_Back) && lobby_from_main) {
         /* Opened from the main menu (X): B goes back to it, where the player came from (owner 12-10: "a separate
          * Lobbies menu accessible from the main menu"), not to the online menu it never went through. */
@@ -264,7 +310,7 @@ static int lobby_think(HSD_GObj* gp, u32 buttons)
             unsigned int got = 0;
             mu_slippi_cmd(CMD_YOUGAME_MENU, ask, 2, &ok, 1, &got);
             mn_804D6BC8.cooldown = 30;
-            if (got == 1 && ok) { sfxForward(); pages_notice_show("Joining the lobby..."); lobby_pick_frames = 1; }
+            if (got == 1 && ok) { sfxForward(); pages_notice_show(lobby_lan ? "Joining the room..." : "Joining the lobby..."); lobby_pick_frames = 1; }
             else sfxBack();
             return 1;
         }
@@ -653,7 +699,7 @@ static void r1_read_knobs(void)
     lp_knobs("MELEE_TEST_LP_R1", r1_k, 16);
     if (!flat_read) { flat_read = 1; lp_knobs("MELEE_TEST_LP_FLAT", flat_k, 5); }
 }
-static int lobby_style(void) { r1_read_knobs(); return (int) r1_k[6]; }
+static int lobby_style(void) { if (lobby_lan) return 1; r1_read_knobs(); return (int) r1_k[6]; }   /* the LAN page: the menu's own plates */
 
 /* px in the picture to the text's units (y down) */
 static float r1_x(float px) { return (px - r1_k[1]) / r1_k[0]; }
@@ -1102,12 +1148,13 @@ float r1_margin(void) { r1_read_knobs(); return r1_k[4]; }
  * (168x28 I4, CMD_YOUGAME_MENU 0x67); NULL keeps YouGame's. Asked once. */
 const unsigned char* mu_lobby_heading(void)
 {
-    static unsigned char words[168 * 32 / 2] __attribute__((aligned(32)));
-    static int state;   /* 0 not asked, 1 here, -1 none */
-    if (!state) {
+    static unsigned char words[2][168 * 32 / 2] __attribute__((aligned(32)));
+    static int state[2];   /* 0 not asked, 1 here, -1 none; [1] the LAN page's */
+    const int w = lobby_lan != 0;
+    if (!state[w]) {
         u8 op = 0x67;
         unsigned int got = 0;
-        state = mu_slippi_cmd(CMD_YOUGAME_MENU, &op, 1, words, sizeof words, &got) == 0 && got == sizeof words ? 1 : -1;
+        state[w] = mu_slippi_cmd(CMD_YOUGAME_MENU, &op, 1, words[w], sizeof words[w], &got) == 0 && got == sizeof words[w] ? 1 : -1;
     }
-    return state == 1 ? words : NULL;
+    return state[w] == 1 ? words[w] : NULL;
 }
