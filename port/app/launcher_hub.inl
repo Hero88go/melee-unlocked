@@ -69,7 +69,7 @@ const Row rows[]={
  {1,L"Lighting",L"Bounce strength","rtxbouncestrength",100,0,200,5},
  {2,L"Controller",L"Disable tap jump","tapjumpoff"},
  {2,L"Controller",L"Rumble","rumble",1},
- {2,L"Controller",L"Stick modifier %","stick_modifier_percent",50,10,100,5},
+ {2,L"Controller",L"Stick modifier %","stick_modifier_percent",50,10,100,1},
  {2,L"C-stick",L"Tilt stick","tiltstick"},
  {2,L"C-stick",L"Tilt dash attack","tiltdash",1},
  {2,L"C-stick",L"Tilt item throws","tiltitem"},

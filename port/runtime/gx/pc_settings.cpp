@@ -482,6 +482,29 @@ std::atomic<bool> g_code_tag_on{false};
 std::mutex g_code_tag_mutex;
 std::string g_code_tag_text;
 bool g_code_tag_arrow = false;
+// F1 > Overlays > "Name tag over your fighter" (aLF 12-31): the same tag without a code. Empty text: YOU, as Slippi's.
+std::atomic<bool> g_own_tag_on{false};
+std::string g_own_tag_text;   // under g_code_tag_mutex
+constexpr size_t kOwnTagMax = 12;
+// The letters Melee's tag font has (shim/mu_practice_cpu.c code_tag_latch); a text of spaces only is none.
+static std::string own_tag_clean(const std::string& typed) {
+  std::string s;
+  for (const char c : typed)
+    if (s.size() < kOwnTagMax && c && ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || std::strchr(" -_.!?", c))) s += c;
+  return s.find_first_not_of(' ') == std::string::npos ? std::string() : s;
+}
+static bool load_own_tag(const std::string& key, const std::string& value) {
+  if (key == "own_tag") { g_own_tag_on.store(value == "1", std::memory_order_relaxed); return true; }
+  if (key != "own_tag_text") return false;
+  std::lock_guard<std::mutex> lock(g_code_tag_mutex);
+  g_own_tag_text = own_tag_clean(value);
+  return true;
+}
+static std::string own_tag_lines() {   // only once used, so other files stay as they were
+  std::lock_guard<std::mutex> lock(g_code_tag_mutex);
+  return std::string(g_own_tag_on.load(std::memory_order_relaxed) ? "\nown_tag 1" : "") +
+         (g_own_tag_text.empty() ? std::string() : "\nown_tag_text " + g_own_tag_text);
+}
 // Community codes drawn over the match (HUD tab), from what the native game reports each drawn frame
 // (host API 24), in the game's font. Nana's percent: under each Ice Climbers player's damage, while
 // Nana is in play. Ally markers (online, as the code has them): YOU over your own fighter, a heart
@@ -551,7 +574,7 @@ static void draw_community_code_overlays() {
         own_text = g_code_tag_text;
         arrow = g_code_tag_arrow;
       }
-      if (mine && arrow) {   // a pointer down at the fighter, with a dark edge like the letters
+      if (mine && arrow && !g_own_tag_on.load(std::memory_order_relaxed)) {   // a pointer down at the fighter, with a dark edge like the letters
         const float s = px * 0.55f, top = y + px * 0.15f;
         draw->AddTriangleFilled(ImVec2(cx - s - 1.5f, top - 1.5f), ImVec2(cx + s + 1.5f, top - 1.5f),
                                 ImVec2(cx, top + s * 1.3f + 2.0f), IM_COL32(0, 0, 0, 200));
@@ -587,10 +610,12 @@ static void draw_player_nicknames() {
     IM_COL32(255, 99, 107, 255), IM_COL32(83, 164, 255, 255),
     IM_COL32(255, 211, 84, 255), IM_COL32(93, 220, 143, 255)};
   ImDrawList* draw = ImGui::GetForegroundDrawList();
+  // The player's own tag already stands there with "Name tag over your fighter" on.
+  const int own = g_own_tag_on.load(std::memory_order_relaxed) && slippi::online::is_online_match() ? slippi::online::local_player_index() : -1;
   draw->PushClipRect(ImVec2(bounds.left, bounds.top), ImVec2(bounds.right, bounds.bottom), true);
   for (int slot = 0; slot < 4; ++slot) {
     const auto& player = g_hud_players[slot];
-    if (!player.tag_visible || g_hud_player_names[slot].empty()) continue;
+    if (slot == own || !player.tag_visible || g_hud_player_names[slot].empty()) continue;
     const std::string label = "P" + std::to_string(slot + 1) + "  " + g_hud_player_names[slot];
     const ImVec2 text_size = ImGui::GetFont()->CalcTextSizeA(font_size, FLT_MAX, 0.0f, label.c_str());
     // Under True 16:9 the tag is drawn 219/320 as far from the centre (gx_shader.cpp, is_nametag_layer).
@@ -2567,6 +2592,10 @@ void load_pc_settings(RenderOptions& options, int& volume) {
   int saved_truewsaspect = -1;
   // The Redesigned UI keys, also read from the side file (redesigned_side_path).
   bool redesigned_seen = false;   // the file has "redesigned_ui": a build with the Redesigned UI wrote it
+  // Every game since 1.0.61 writes "practicedpad" beside "practicecpu"; that version also changed what the stick
+  // modifier's percent is of. A file with only the first is older, and so is its percent.
+  bool practice_seen = false, practice_dpad_seen = false, modifier_seen = false;
+  load_own_tag("own_tag", "0"); load_own_tag("own_tag_text", "");   // written only once used: a file without them has none
   auto load_redesigned_key = [&options](const std::string& key, const std::string& value) -> bool {
     if (key.compare(0, 13, "redesigned_ui") != 0) return false;
     if (key == "redesigned_ui") options.redesigned_ui = value == "1";
@@ -2642,6 +2671,8 @@ void load_pc_settings(RenderOptions& options, int& volume) {
     }
     // Read outside the long else-if chain below: one more branch there is past MSVC's nesting limit (C1061).
     if (key == "lan_name") { const std::string name = value.substr(0, 15); RenderOptions::live_lan_name(&name); continue; }   // F1 > Online > LAN
+    if (load_own_tag(key, value)) continue;   // F1 > Overlays > Name tag over your fighter
+    practice_seen |= key == "practicecpu"; practice_dpad_seen |= key == "practicedpad"; modifier_seen |= key == "stick_modifier_percent";
     if (key == "triples") { options.triples_flags = std::atoi(value.c_str()) & 7; continue; }   // five and six players
     if (key == "offlinemovementassists") {
       g_offline_movement_assists.store(mu_assist_prefs(std::clamp(std::atoi(value.c_str()), 0, (int)(MU_ASSIST_MASK | MU_ASSIST_DEPTH_MASK))),
@@ -3203,6 +3234,11 @@ void load_pc_settings(RenderOptions& options, int& volume) {
   // A Redesigned UI turned on before its defaults existed gets them once (a no-op where they are set).
   if (options.redesigned_ui) apply_redesigned_ui_defaults(options, true);
   migrate_lightweight(options, lowspec_look);   // files from before the "Lightweight" ladder
+  if (modifier_seen && practice_seen && !practice_dpad_seen) {
+    const int old = host::g_stick_modifier_percent;
+    host::g_stick_modifier_percent = std::clamp(host::stick_modifier_from_old(old), 10, 100);
+    host::log("settings: the stick modifier's %d%% was saved before 1.0.61; the same push is %d%% now", old, host::g_stick_modifier_percent);
+  }
   set_lightweight_level(options.lightweight);
 #ifdef GX_DLSS5
   dlss5::profile_set_folder(options.settings_path);
@@ -6305,6 +6341,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
   // Only when set: "key value" parsing would swallow the next line on an empty value.
   if (!options.discord_app_id.empty()) file << "\ndiscord_app_id " << options.discord_app_id;
   if (const std::string lan = RenderOptions::live_lan_name(); !lan.empty()) file << "\nlan_name " << lan;
+  file << own_tag_lines();
   if (!options.mod_profile.empty()) file << "\nmod_profile " << options.mod_profile;
   file << source_port::mods::choice_lines(options.mod_choices);
   if (!options.mods_in_direct) file << "\nmods_in_direct 0";
@@ -13949,7 +13986,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           changed |= settings_slider("Stick modifier push", &host::g_stick_modifier_percent, 10, 100, "%d%%");
           if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", settings_lang::text("While the Stick modifier is held, the stick directions bound to buttons push only\n"
-                              "this far, like Dolphin's Modifier: 50% walks. With Mod X or Mod Y bound the box\n"
+                              "this far, like Dolphin's Modifier: 50% walks, and 69% straight down from shield is a\n"
+                              "shield drop (70% is already a spot dodge). With Mod X or Mod Y bound the box\n"
                               "coordinates apply instead."));
         }
 
@@ -14195,6 +14233,23 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       if (settings_combo("Mark a moment: controller", &p, host::replay_mark::kPadNames, host::replay_mark::kPadCount)) { host::replay_mark::pad.store(p); changed = true; }
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", settings_lang::text("The same from the controller. The game still gets the press too, so pick one you don't use in a match."));
+    }
+    {   // aLF 12-31: Slippi's own tag code, as a setting
+      bool own = g_own_tag_on.load(std::memory_order_relaxed);
+      if (settings_toggle("Name tag over your fighter", &own)) { g_own_tag_on.store(own, std::memory_order_relaxed); changed = true; }
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", settings_lang::text("Melee's own name tag over your fighter only, all match, in online matches. Nobody else sees it.\n"
+                          "Applies from the next match. Source Port."));
+      if (own) {
+        char typed[kOwnTagMax + 1];
+        { std::lock_guard<std::mutex> lock(g_code_tag_mutex); std::snprintf(typed, sizeof typed, "%s", g_own_tag_text.c_str()); }
+        ImGui::SetNextItemWidth(180.0f);
+        if (settings_widgets::InputTextWithHint("Tag text", "YOU", typed, sizeof typed)) {
+          std::lock_guard<std::mutex> lock(g_code_tag_mutex);
+          g_own_tag_text = own_tag_clean(typed);
+          changed = true;
+        }
+      }
     }
     changed |= settings_toggle("Show player nicknames above fighters", &options.show_player_nicknames);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("Shows each online player's name at Melee's player-tag anchor. Local display only."));
@@ -15548,10 +15603,24 @@ bool hdr_display_available() { return false; }
 // The local player tag code (user_gecko::hand_ports_of_codes), from the game thread.
 namespace gx {
 int code_tag_for_slot(int slot, std::string* text) {
-  if (slot < 0 || slot > 3 || !g_code_tag_on.load(std::memory_order_relaxed)) return 0;
-  const int me = slippi::online::is_online_match() ? slippi::online::local_player_index() : -1;
+  const bool own = g_own_tag_on.load(std::memory_order_relaxed), code = g_code_tag_on.load(std::memory_order_relaxed);
+  if (slot < 0 || slot > 3 || (!own && !code)) return 0;
+  // The game makes the tag's text once, while it loads the online match (scene 08:02), and the match counts as online
+  // only from its first frame: asked at that moment, the answer was "none" for the whole match.
+  bool online = slippi::online::is_online_match();
+  if (!online) {
+    uint32_t major = 0, minor = 0, frame = 0;
+    host::current_scene(&major, &minor, &frame);
+    online = major == 8 && minor == 2;
+  }
+  const int me = online ? slippi::online::local_player_index() : -1;
   if (me < 0 || me > 3) return 0;
   std::lock_guard<std::mutex> lock(g_code_tag_mutex);
+  if (slot == me && own) {
+    if (text) *text = g_own_tag_text.empty() ? std::string("YOU") : g_own_tag_text;
+    return 1;
+  }
+  if (!code) return 0;
   if (slot == me) {
     if (g_code_tag_arrow) return 3;
     if (text) *text = g_code_tag_text.empty() ? std::string("YOU") : g_code_tag_text;

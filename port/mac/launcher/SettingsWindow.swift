@@ -65,7 +65,7 @@ enum SettingsCatalog {
   SettingRow(group: 1, section: "Lighting", label: "Bounce strength", key: "rtxbouncestrength", initial: 100, min: 0, max: 200, step: 5, choices: nil),
   SettingRow(group: 2, section: "Controller", label: "Disable tap jump", key: "tapjumpoff", initial: 0, min: 0, max: 1, step: 1, choices: nil),
   SettingRow(group: 2, section: "Controller", label: "Rumble", key: "rumble", initial: 1, min: 0, max: 1, step: 1, choices: nil),
-  SettingRow(group: 2, section: "Controller", label: "Stick modifier %", key: "stick_modifier_percent", initial: 50, min: 10, max: 100, step: 5, choices: nil),
+  SettingRow(group: 2, section: "Controller", label: "Stick modifier %", key: "stick_modifier_percent", initial: 50, min: 10, max: 100, step: 1, choices: nil),
   SettingRow(group: 2, section: "C-stick", label: "Tilt stick", key: "tiltstick", initial: 0, min: 0, max: 1, step: 1, choices: nil),
   SettingRow(group: 2, section: "C-stick", label: "Tilt dash attack", key: "tiltdash", initial: 1, min: 0, max: 1, step: 1, choices: nil),
   SettingRow(group: 2, section: "C-stick", label: "Tilt item throws", key: "tiltitem", initial: 0, min: 0, max: 1, step: 1, choices: nil),

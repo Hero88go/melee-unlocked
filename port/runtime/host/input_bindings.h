@@ -67,6 +67,17 @@ inline void apply_cstick_actions(uint32_t actions, int8_t& sub_x, int8_t& sub_y)
   if (left != right) sub_x = right ? 127 : -127;
 }
 
+// The stick modifier's push in the controller's units, of the game's full 80 (Melee reads 80 as all the way).
+inline constexpr int stick_modifier_push(int percent) {
+  return (80 * (percent < 0 ? 0 : percent > 100 ? 100 : percent) + 50) / 100;
+}
+// A percent saved before 1.0.61, when it was of the raw 127, as today's percent with the same push: 43 becomes 69,
+// the shield drop (Weatherman 12-31: the same 43% stopped doing one after an update).
+inline constexpr int stick_modifier_from_old(int percent) {
+  const int was = (127 * (percent < 0 ? 0 : percent > 100 ? 100 : percent) + 50) / 100;
+  return was >= 80 ? 100 : (was * 100 + 40) / 80;
+}
+
 // The same for the control stick. Returns false when nothing is bound or held, so a caller with an
 // analog stick of its own can leave it alone rather than have it zeroed by an unbound keyboard.
 // With the stick modifier held, the push is `modifier_percent` of the full one (rounded to
@@ -77,10 +88,9 @@ inline bool apply_stick_actions(uint32_t actions, int8_t& stick_x, int8_t& stick
   if (!up && !down && !left && !right) return false;
   int push = 127;
   if (actions & (1u << (int)BindAction::StickMod)) {
-    const int pct = modifier_percent < 0 ? 0 : modifier_percent > 100 ? 100 : modifier_percent;
-    // Of the game's full push (80: Melee reads 80 units as all the way), not of the raw 127, so the slider
-    // means what it says (Weatherman 12-05: above about 63% the old scale was already a full push).
-    push = (80 * pct + 50) / 100;
+    // Of the game's full push, not of the raw 127, so the slider means what it says (Weatherman 12-05: above
+    // about 63% the old scale was already a full push).
+    push = stick_modifier_push(modifier_percent);
   }
   if (up != down) stick_y = (int8_t)(up ? push : -push);
   if (left != right) stick_x = (int8_t)(right ? push : -push);

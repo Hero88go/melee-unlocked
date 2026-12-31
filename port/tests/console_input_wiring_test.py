@@ -84,6 +84,7 @@ constexpr uint16_t kMediaChord = 0x1000u | 0x0002u | 0x0010u;
 uint16_t g_media_pad_prev[4]{}; std::atomic<unsigned> g_media_pad_key{0};
 constexpr unsigned VK_MEDIA_NEXT_TRACK = 0xB0, VK_MEDIA_PREV_TRACK = 0xB1, MU_MEDIA_KEY_PAD = 0x10000u;
 namespace replay_control { bool active() { return false; } }
+namespace replay_mark { void pad_frame(int,uint16_t) {} void tick() {} }   // marks in a replay (replay_mark.h)
 #ifndef YOUGAME_AGENT_TEST_HOOK
 bool input_script_active() { return false; }
 #endif

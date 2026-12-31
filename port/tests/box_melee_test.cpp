@@ -99,6 +99,16 @@ void stick_modifier() {
   x = y = 0; CHECK(apply_stick_actions(right | up | mod, x, y, 30) && x == 24 && y == 24);
   x = y = 0; CHECK(!apply_stick_actions(mod, x, y) && x == 0 && y == 0);     // the modifier alone moves nothing
   CHECK((int)BindAction::StickMod == 26);   // appended after the box buttons
+  // 67 to 69% straight down is a shield drop (-54, -55); 70% (-56, -0.7) is a spot dodge.
+  const uint32_t down = 1u << (int)BindAction::SDown;
+  x = y = 0; CHECK(apply_stick_actions(down | mod, x, y, 69) && x == 0 && y == -55);
+  x = y = 0; CHECK(apply_stick_actions(down | mod, x, y, 70) && y == -56);
+  // A percent saved before 1.0.61 (of 127) keeps its push: 43% was the shield drop.
+  CHECK(host::stick_modifier_from_old(43) == 69);
+  for (int old = 10; old <= 100; ++old) {
+    const int was = (127 * old + 50) / 100, now = host::stick_modifier_from_old(old);
+    CHECK(now >= 10 && now <= 100 && host::stick_modifier_push(now) == (was > 80 ? 80 : was));
+  }
 }
 // A Frame1 (HayBox) in XInput mode sends each GameCube stick value x as (x - 128) * 65535 / 255 + 128
 // (C division). Every offset it can send must read back exactly, negative ones included.
