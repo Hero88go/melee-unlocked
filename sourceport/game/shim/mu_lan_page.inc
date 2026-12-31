@@ -24,7 +24,8 @@ static void lan_card_matrix(Mtx out, float slant)
     int i;
     HSD_CObjGetViewingMtx(cobj, view);
     tall = tanf(HSD_CObjGetFov(cobj) * 0.5f * 3.14159265f / 180.0f);
-    wide = tall * HSD_CObjGetAspect(cobj);
+    /* Slippi widescreen loads each camera 320/219 wider (cobj.c): the card keeps its place, so its text does too. */
+    wide = tall * HSD_CObjGetAspect(cobj) * (mu_widescreen() ? 219.0f / 320.0f : 1.0f);
     depth = -(view[2][2] * 17.0f + view[2][3]);   /* as far as the menu's other text */
     if (depth < 1.0f) depth = 1.0f;
     for (i = 0; i < 3; ++i) {
