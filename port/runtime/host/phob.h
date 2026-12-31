@@ -30,6 +30,8 @@
 //    is the controller's own value around the adapter's neutral point.
 //  - Trigger travel is measured from the trigger's rest as the adapter saw it at connect (a stock
 //    trigger rests above 0, a Phob's sensor at 0).
+//  - The Snapback Guard (x_guard, y_guard) is not from the firmware. It is off by default, and off the
+//    processing is the firmware's.
 //  - Rumble strength, auto-initialize and PhobVision's display offset have nothing to act on
 //    here (the adapter's rumble is on or off), so they are not offered.
 // SPDX-License-Identifier: GPL-3.0-only
@@ -51,6 +53,9 @@ enum Stick : uint8_t { ASTICK, CSTICK };
 constexpr int kTriggerModeMin = 0, kTriggerModeMax = 8;      // shown to the player as 1..9
 constexpr int kTriggerOffsetMin = 49, kTriggerOffsetMax = 227, kTriggerOffsetDefault = 49;
 constexpr int kSnapbackMin = -10, kSnapbackMax = 10, kSnapbackDefault = 4;
+// Snapback Guard: the largest bounce past centre it removes, in the stick's units (100 the rim), 0 off.
+// It stops at 80 so that a full push the other way is always past it.
+constexpr int kGuardMin = 0, kGuardMax = 80, kGuardStep = 5, kGuardDefault = 0;
 constexpr int kSmoothingMin = 0, kSmoothingMax = 18;
 constexpr int kCSmoothingDefault = 5;                        // "C-Stick Snapback" in the menus
 constexpr int kWaveshapingMin = -24, kWaveshapingMax = 24;
@@ -87,6 +92,7 @@ struct Settings {
   int a_cardinal = kCardinalDefault, c_cardinal = kCardinalDefault;
   int a_scaler = kScalerDefault, c_scaler = kScalerDefault;
   int tourney = 0;
+  int x_guard = kGuardDefault, y_guard = kGuardDefault;
   StickCal a_cal, c_cal;
 };
 // The firmware's Soft Reset (everything but the stick calibration) and Hard Reset (everything).
@@ -128,9 +134,16 @@ void params_from_cal(const float points_x[kCalPoints], const float points_y[kCal
 void notch_remap(float x_in, float y_in, float& x_out, float& y_out, const StickParams& p, int cal_step,
                  const Settings& s, Stick which);
 
+// One axis of the left stick's Snapback Guard, counted in 1 ms loops.
+struct GuardAxis {
+  int side = 0;      // the side the stick was let go from (-1, 1), 0 none
+  int since = 0;     // loops since it was last pushed that way
+  int crossed = -1;  // loops since it passed centre to the other side, -1 not yet
+};
 // One controller's filter and button state, the firmware's statics.
 struct PortState {
   bool primed = false;
+  GuardAxis guard_x, guard_y;
   float k_xpos = 0, k_ypos = 0, k_xvel = 0, k_yvel = 0, k_xvel_filt = 0, k_yvel_filt = 0;
   float x_pos_filt = 0, y_pos_filt = 0;
   struct Wave { float old_x = 0, old_y = 0, old_vx = 0, old_vy = 0, out_x = 0, out_y = 0; } wave_a, wave_c;
@@ -157,7 +170,7 @@ struct Output {
   uint8_t trig_l = 0, trig_r = 0;
 };
 
-// One step of the left stick's filters (smart snapback, waveshaping, smoothing) on a linearized
+// One step of the left stick's filters (the Snapback Guard, smart snapback, waveshaping, smoothing) on a linearized
 // reading; the result is in `st.smooth_ax` / `st.smooth_ay`. Part of step(), exposed for checks.
 void filter_step(const Prepared& p, PortState& st, float lin_x, float lin_y);
 // Runs the firmware's loop `steps` times (one per millisecond since the last report, at least

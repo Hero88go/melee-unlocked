@@ -1547,7 +1547,9 @@ bool gcadapter_phob_xinput_last(int pad, int8_t& sx, int8_t& sy, int8_t& cx, int
 void gcadapter_phob_set(int port, const phob::Settings& settings) {
   if (port < 0 || port >= kPhobSlots) return;
   phob::Prepared prepared;
-  phob::prepare(settings, prepared);   // the calibration fit runs outside the lock
+  phob::Settings applied = settings;
+  if (port >= 4) applied.x_guard = applied.y_guard = 0;   // the Snapback Guard is for adapter sockets
+  phob::prepare(applied, prepared);   // the calibration fit runs outside the lock
   std::lock_guard<std::mutex> lk(g_mutex);
   g_phob[port] = prepared;
   g_phob_state[port].primed = false;
