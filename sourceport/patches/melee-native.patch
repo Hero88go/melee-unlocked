@@ -146427,7 +146427,7 @@ index f8c4573e8..c87a678cc 100644
 +const char* mu_pro_tag_text(int slot);   /* shim/mu_practice_cpu.c: a pro AI's name, or NULL */
 +int mu_pro_tag_port_plate(int slot);      /* shim: draw that name on the port's coloured plate */
 +int mu_tag_icon_room(int slot);           /* shim: 1 when the tag leaves room after the name (robot, DEV) */
-+int mu_code_tag(int slot);                /* shim: a player tag code's tag, 1 name, 2 heart, 3 arrow, 0 none */ int mu_replay_tag(int slot);
++float mu_picture_widen(void); int mu_code_tag(int slot);                /* shim: a player tag code's tag, 1 name, 2 heart, 3 arrow, 0 none */ int mu_replay_tag(int slot);
 +static float mu_pro_tag_shift(int slot);   /* below: the name moves left for the robot */
 +#endif
  static inline bool has_nametag(int slot)
@@ -146543,8 +146543,8 @@ index f8c4573e8..c87a678cc 100644
 +/* Slippi Widescreen 16:9 (Nametag Fixes): the tag's background and text are narrowed so they look
 + * right once the picture is widened. */
 +#ifdef MU_NATIVE
-+#define NAMETAG_SCALE_X (mu_widescreen() ? 6.89f : 10.0f)
-+#define NAMETAG_TEXT_SCALE_X (mu_widescreen() ? 0.26952344f : 0.4f)
++#define NAMETAG_SCALE_X (mu_widescreen() ? 6.89f : mu_picture_widen() > 1.001f ? 10.0676f : 10.0f) /* True widescreen: the host narrows the tag by 219/320, these end at Slippi's widths */
++#define NAMETAG_TEXT_SCALE_X (mu_widescreen() ? 0.26952344f : mu_picture_widen() > 1.001f ? 0.3868f : 0.4f)
 +#else
 +#define NAMETAG_SCALE_X 10.0f
 +#define NAMETAG_TEXT_SCALE_X 0.4f
