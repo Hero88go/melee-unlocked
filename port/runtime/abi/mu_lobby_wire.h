@@ -165,6 +165,9 @@
 /* A CPU's door that plays as a pro: the pro's number + 1 in these bits, 0 a plain CPU. */
 #define MU_LOBBY_S_PRO_SHIFT 3
 #define MU_LOBBY_S_PRO_MASK 0x78
+/* A LAN room (hle/lan_play.h), where a second controller on a PC takes any open door: on this player's own seat, the
+ * room is one; on a second controller's door (KIND_LOCAL), it is this PC's. */
+#define MU_LOBBY_S_PADS 0x80
 static inline int mu_lobby_seat_pro(unsigned flags) { return (int) ((flags & MU_LOBBY_S_PRO_MASK) >> MU_LOBBY_S_PRO_SHIFT) - 1; }
 /* The numbers of the pros the VS player type list offers; 2 has no player. Their names: the list's own
  * (include/mu_vs_cpu_picker.inc) and the runtime's roster (hle/practice_ghosts.h). */
@@ -258,6 +261,29 @@ static inline int mu_lobby_local_controls(const MuLobbyView* v)
 static inline int mu_lobby_local_owned(const MuLobbyView* v)
 {
     return mu_lobby_local_controls(v) && (v->mode & MU_LOBBY_M_LOCAL_OWNER) && v->seats[1].kind == MU_LOBBY_KIND_LOCAL;
+}
+static inline int mu_lobby_lan_room(const MuLobbyView* v)
+{
+    return v && (v->flags & MU_LOBBY_F_KNOWN) && v->my_seat < v->seat_count && v->my_seat < MU_LOBBY_SEATS &&
+           (v->seats[v->my_seat].flags & MU_LOBBY_S_PADS) != 0;
+}
+/* The door this PC's second controller has, on the select and through the match; -1 none. */
+static inline int mu_lobby_local_door(const MuLobbyView* v)
+{
+    unsigned i;
+    if (!v) return -1;
+    if (v->mode & MU_LOBBY_M_DOUBLES) return (v->mode & MU_LOBBY_M_LOCAL_OWNER) && v->seats[1].kind == MU_LOBBY_KIND_LOCAL ? 1 : -1;
+    if (mu_lobby_lan_room(v))
+        for (i = 0; i < v->seat_count && i < MU_LOBBY_SEATS; ++i)
+            if (v->seats[i].kind == MU_LOBBY_KIND_LOCAL && (v->seats[i].flags & MU_LOBBY_S_PADS)) return (int) i;
+    return -1;
+}
+/* The same while its controller moves it: the select, no match being set up. */
+static inline int mu_lobby_local_played(const MuLobbyView* v)
+{
+    if (!v) return -1;
+    if (v->mode & MU_LOBBY_M_DOUBLES) return mu_lobby_local_owned(v) ? 1 : -1;
+    return v->flags & MU_LOBBY_F_STARTED ? -1 : mu_lobby_local_door(v);
 }
 
 /* Shown on the select screen, one line each, in Melee's label font: letters, digits, spaces and
@@ -516,11 +542,13 @@ static inline int mu_lobby_view_decode(const unsigned char* b, size_t n, MuLobby
             }
         }
         if (s->kind > MU_LOBBY_KIND_LOCAL || s->route > MU_LOBBY_ROUTE_UNKNOWN) return 0;
-        if (s->kind == MU_LOBBY_KIND_LOCAL && (!(v->mode & MU_LOBBY_M_DOUBLES) || i != 1)) return 0;
+        if (s->kind == MU_LOBBY_KIND_LOCAL && (v->mode & MU_LOBBY_M_DOUBLES) && i != 1) return 0;
         if (i >= v->seat_count && s->kind != MU_LOBBY_KIND_OPEN) return 0;
         if ((s->flags & MU_LOBBY_S_PRO_MASK) && (s->kind != MU_LOBBY_KIND_CPU || !mu_lobby_pro_ok(mu_lobby_seat_pro(s->flags)))) return 0;
     }
     if ((v->mode & MU_LOBBY_M_LOCAL_OWNER) && v->seats[1].kind != MU_LOBBY_KIND_LOCAL) return 0;
+    for (i = 0; i < MU_LOBBY_SEATS; ++i)   /* a second controller outside Doubles: only a LAN room has them */
+        if (v->seats[i].kind == MU_LOBBY_KIND_LOCAL && !(v->mode & MU_LOBBY_M_DOUBLES) && v->my_seat != MU_LOBBY_NONE && !mu_lobby_lan_room(v)) return 0;
     return 1;
 }
 

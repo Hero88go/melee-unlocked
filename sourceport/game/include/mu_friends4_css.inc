@@ -59,6 +59,7 @@ static struct {
     unsigned char door_press[MU_F4_DOORS];  /* frames left in which this player's A on the door's switch still counts */
     unsigned char kind_seen[MU_F4_DOORS];   /* each door's kind as this code last left it, 0xFF: not yet; any
                                      * other kind at the next frame is the host's own switch press */
+    unsigned char second_drawn;             /* a LAN room: this PC's second controller's door, plus 1, once its coin was put in its hand */
     unsigned char partner_sent[4];
     unsigned char sent[4];          /* this player's last HOVER/PICK/UNPICK request, sent[0] 0xFF: none,
                                      * MU_F4_IDLE: no pick or hover outstanding */
@@ -175,6 +176,7 @@ static void mu_friends4_css_build(void)
     for (i = 0; i < MU_F4_DOORS; ++i) mu_f4.kind_seen[i] = 0xFF;
     mu_f4.mode_seen = mu_f4.seat_seen = 0xFF;
     mu_f4.lineup_sent[0] = 0xFF;
+    mu_f4.second_drawn = 0;
     mu_f4.text = mu_f4.panel = NULL;
     memset(mu_f4.drawn, 0, sizeof mu_f4.drawn);
     memset(mu_f4.panel_drawn, 0, sizeof mu_f4.panel_drawn);
@@ -197,6 +199,12 @@ static void mu_f4_code_entry(int port);
 static int mu_f4_mine(void)
 {
     return mu_f4.view_ok && mu_f4.view.my_seat < mu_f4_doors_built() ? mu_f4.view.my_seat : (gm_801677F0() & 3);
+}
+/* The door this PC's second controller moves now: Player 2's in Doubles, any in a LAN room. -1 none. */
+static int mu_f4_second(void)
+{
+    const int door = mu_f4.view_ok ? mu_lobby_local_played(&mu_f4.view) : -1;
+    return door < mu_f4_doors_built() ? door : -1;
 }
 static int mu_f4_host(void)
 {
@@ -227,7 +235,7 @@ static int mu_friends4_coin_locked(u8 door)
     if (mu_f4.view_ok && (mu_f4.view.flags & MU_LOBBY_F_STARTED)) return 1;
     if (mu_f4_searching()) return 1;   /* Doubles: Rooms refuses every change while it searches */
     if (door == mu_f4_mine()) return 0;
-    if (door == 1 && mu_lobby_local_owned(&mu_f4.view)) return 0;
+    if (door == mu_f4_second()) return 0;
     if (mu_f4.view_ok && door < MU_LOBBY_SEATS && mu_lobby_seat_pro(mu_f4.view.seats[door].flags) >= 0) return 1;   /* a pro keeps its own fighter */
     return !(mu_f4_host() && door < mu_f4_doors_open() && mu_f4.view.seats[door].kind == MU_LOBBY_KIND_CPU);
 }
@@ -605,9 +613,9 @@ static void mu_f4_bounds(int mine)
         const int toggle = host && kind != MU_LOBBY_KIND_HUMAN && (doubles || kind != MU_LOBBY_KIND_LOCAL);
         /* Doubles: matchmaking sets who plays whom; the box picks the pair's colour (red, blue or green) on
          * the doors this machine plays, until a match is being set up. */
-        const int own = i == mine || (i == 1 && mine == 0 && mu_f4.view_ok && mu_lobby_local_owned(&mu_f4.view));
+        const int own = i == mine || i == mu_f4_second();
         const int teambox = doubles ? own && !locked && !(mu_f4.view.flags & MU_LOBBY_F_STARTED)
-                                    : i == mine || (host && kind == MU_LOBBY_KIND_CPU);
+                                    : own || (host && kind == MU_LOBBY_KIND_CPU);
         if (mu_f4.toggle[i][0] == mu_f4.toggle[i][1] && door->togglebtn_left != door->togglebtn_right) {
             mu_f4.toggle[i][0] = door->togglebtn_left;
             mu_f4.toggle[i][1] = door->togglebtn_right;
@@ -914,6 +922,7 @@ static void mu_f4_local(CSSData* css, int mine)
     }
     if (coin == NULL) return;
 #if MU_SQUAD
+    if (gmSquad_LobbyChosen() && mine != mu_f4.view.my_seat) return;   /* a crew is one player's */
     if (gmSquad_LobbyChosen()) {
         GmSquadMember line[GMSQUAD_SIZE];
         unsigned char request[10] = { MU_LOBBY_OP_LINEUP, 0 };
@@ -1132,6 +1141,29 @@ static void mu_f4_draw(CSSData* css, int i, const MuLobbySeat* s)
     mnCharSel_8025DB34((u8) i);
 }
 
+/* A LAN room's second controller, its first frame on this select: the fighter the room has for it (back from a match),
+ * else Melee's own start for a person: an empty door, and the hand takes the coin as it comes up to the fighters. */
+static void mu_f4_second_door(CSSData* css, int i)
+{
+    CSSDoor* door = &mnCharSel_803F0DFC.doors[i];
+    struct CSSCharModel* coin = mnCharSel_804A0BD0[i];
+    struct CSSCursorData* hand = mnCharSel_804A0BC0[i];
+    const MuLobbySeat* s = &mu_f4.view.seats[i];
+    if ((s->flags & MU_LOBBY_S_PICKED) || coin == NULL || hand == NULL) {
+        mu_f4_draw(css, i, s);
+        return;
+    }
+    mu_f4_hand_out(hand);
+    hand->x5 = 2;
+    coin->x5 = 0;
+    door->p_kind = door->p_kind_prev = Gm_PKind_Human;
+    door->sel_icon = door->sel_icon_prev = CSS_NONE;
+    css->vs.start.players[i].slot_type = Gm_PKind_Human;
+    css->vs.start.players[i].ckind = ChKind_None;
+    mu_f4.kind_seen[i] = Gm_PKind_Human;
+    mnCharSel_8025DB34((u8) i);
+}
+
 /* Doubles, the partner tab on Pro AI and Player 2's seat ours: the door's coin goes down on the pro's fighter,
  * as a remote pick is drawn (mu_f4_draw); mu_f4_local then sends it as Player 2's pick. A coin down on another
  * fighter (the tab moved to the next pro) comes back up first: its UNPICK goes out, then the new pick. */
@@ -1179,7 +1211,7 @@ static int mu_friends4_view_hand(u8 port)
     if (port < 6 && mu_f4_live_hand[port]) return 0;   /* a live hand shows where it is */
     if (!mu_lobby_css() || !mu_f4.view_ok || !(mu_f4.view.flags & MU_LOBBY_F_KNOWN) || port >= mu_f4_doors_open())
         return 0;
-    if (port == mu_f4_mine() || (port == 1 && mu_lobby_local_owned(&mu_f4.view))) return 0;
+    if (port == mu_f4_mine() || port == mu_f4_second()) return 0;
     return mu_f4.view.seats[port].kind == MU_LOBBY_KIND_HUMAN || mu_f4.view.seats[port].kind == MU_LOBBY_KIND_LOCAL;
 }
 
@@ -1371,7 +1403,7 @@ static void mu_f4_doors(CSSData* css, int mine)
         const MuLobbySeat* s = &mu_f4.view.seats[i];
         unsigned sig;
         int reopen;
-        if (i == mine || (i == 1 && mu_lobby_local_owned(&mu_f4.view))) continue;
+        if (i == mine || i == mu_f4_second()) continue;
         if (mu_f4.hold[i] > 0) {
             /* The host's change held the door; when the hold runs out the door is drawn from the view again. */
             if (--mu_f4.hold[i] == 0) mu_f4.sig[i] = 0;
@@ -1381,7 +1413,7 @@ static void mu_f4_doors(CSSData* css, int mine)
         /* The first cursor think after the select is rebuilt (back from the stage select) still sees the
          * last screen's pads, so a port with no controller closes its door once, after the build drew it.
          * Nothing else here closes a person's door: draw it again. */
-        reopen = mu_friends_css_frames >= 2 && s->kind == MU_LOBBY_KIND_HUMAN &&
+        reopen = mu_friends_css_frames >= 2 && (s->kind == MU_LOBBY_KIND_HUMAN || s->kind == MU_LOBBY_KIND_LOCAL) &&
                  mnCharSel_803F0DFC.doors[i].p_kind != Gm_PKind_Human;
         if (sig == mu_f4.sig[i] && !reopen) continue;
         if (reopen) OSReport("friends lobby: seat %d's door was closed, drawn again\n", i);
@@ -1608,7 +1640,7 @@ void mu_lobby_menu_open(int door, u16 held);
 static int mu_f4_alone(void)
 {
     int i, humans = 0;
-    if (!mu_f4.view_ok || !(mu_f4.view.flags & MU_LOBBY_F_KNOWN)) return 0;
+    if (!mu_f4.view_ok || !(mu_f4.view.flags & MU_LOBBY_F_KNOWN) || mu_lobby_lan_room(&mu_f4.view)) return 0;   /* a LAN room: no codes */
     for (i = 0; i < mu_f4.view.seat_count && i < MU_LOBBY_SEATS; ++i)
         if (mu_f4.view.seats[i].kind == MU_LOBBY_KIND_HUMAN) ++humans;
     return humans <= 1;
@@ -1648,7 +1680,7 @@ static void mu_f4_invite(int mine)
     struct CSSCursorData* hand = mnCharSel_804A0BC0[mine];
     const char* why = NULL;
     int i;
-    if (mu_f4_doubles()) return;   /* Doubles: the partner tab's Invite and START (mu_f4_partner_start) */
+    if (mu_f4_doubles() || mu_lobby_lan_room(&mu_f4.view)) return;   /* Doubles: the partner tab's Invite and START (mu_f4_partner_start); a LAN room is found on the LAN page */
     if (!hand || !(HSD_PadCopyStatus[mine].trigger & HSD_PAD_A)) return;
     if (hand->x5 == 1 && hand->x6 >= MU_CSS_DOORS) why = "holding a level slider";
     else if (mu_f4.view.flags & MU_LOBBY_F_STARTED) why = "a match is being set up";
@@ -1944,6 +1976,18 @@ static void mu_f4_door_menu(int mine)
 /* While the invite picker is open, the one door that says "Inviting...": the door whose card opened it,
  * while it is still open, else the first open door (the picker opened another way, or that door filled).
  * The other open doors keep "Invite". -1: none. */
+/* A LAN room's open doors and second controllers' doors: what a second controller on this PC can do there. */
+static const char* mu_f4_lan_door(const MuLobbyView* v, int door)
+{
+    const int second = mu_lobby_local_door(v);
+    int i;
+    if (v->seats[door].kind == MU_LOBBY_KIND_LOCAL) return door == second && !(v->seats[door].flags & MU_LOBBY_S_PICKED) ? "B: Leave" : "";
+    if (second < 0 && !(v->mode & (MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS)) && mu_lobby_other_pad()) {
+        for (i = 0; i < v->seat_count && v->seats[i].kind != MU_LOBBY_KIND_OPEN; ++i) {}
+        if (i == door) return "2nd pad: A";
+    }
+    return "Open";
+}
 static int mu_f4_inviting_door(const MuLobbyView* v, int mine)
 {
     int i, d = (int) mu_f4.invite_door - 1;
@@ -2795,7 +2839,9 @@ static void mu_f4_texts(int mine)
             mu_f4.route_logged[i] = (unsigned char) (s->route + 1);
         }
         if (s && i != mine && (v->flags & MU_LOBBY_F_KNOWN) && !doubles) {
-            if (s->kind == MU_LOBBY_KIND_OPEN)
+            if (mu_lobby_lan_room(v) && (s->kind == MU_LOBBY_KIND_OPEN || s->kind == MU_LOBBY_KIND_LOCAL))
+                sprintf(buf, "%s", mu_f4_lan_door(v, i));
+            else if (s->kind == MU_LOBBY_KIND_OPEN)
                 sprintf(buf, "%s", i == mu_f4_inviting_door(v, mine) ? "Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Join by code");   /* the beta: IV2 by the host; else A opens the code entry (12-07) */
             else if (s->kind == MU_LOBBY_KIND_CPU)
                 if (mu_lobby_seat_pro(s->flags) >= 0) sprintf(buf, "%s", mu_vs_cpu_pro_name(mu_lobby_seat_pro(s->flags)));
@@ -3170,8 +3216,24 @@ static void mu_friends4_css_frame(void)
         mu_f4_pair_team(css, mine);    /* first: the pick and hover below carry the pair's colour */
         mu_f4_local(css, mine);
         if (mu_lobby_local_owned(&mu_f4.view) && mu_lobby_partner_want() == MU_LOBBY_WANT_PROAI) mu_f4_proai_door(css);
-        if (mu_lobby_local_owned(&mu_f4.view)) mu_f4_local(css, 1);
-        else mu_f4.partner_sent[0] = 0xFF;
+        {
+            int second = mu_f4_second();
+            /* The seat reaches this select a frame before its controller does: until then Melee takes the port for an
+             * unplugged one and drops its coin on a random fighter. */
+            if (!mu_f4_doubles() && second >= 0 && HSD_PadCopyStatus[second].err != 0) second = -1;
+            if (!mu_f4_doubles() && second + 1 != mu_f4.second_drawn) {
+                /* A LAN room's second controller sat down, or the select is back after a match: its coin in its hand, or
+                 * on the fighter the room has. A door it left is drawn from the room's view again. */
+                const int left = (int) mu_f4.second_drawn - 1;
+                OSReport("friends lobby: this PC's second controller: door %d (was %d)\n", second + 1, left + 1);
+                mu_f4.partner_sent[0] = 0xFF;
+                if (left >= 0 && left < MU_F4_DOORS) { mu_f4.sig[left] = 0; mu_f4.hold[left] = 0; }
+                if (second >= 0) mu_f4_second_door(css, second);
+                mu_f4.second_drawn = (unsigned char) (second + 1);
+            }
+            if (second >= 0) mu_f4_local(css, second);
+            else mu_f4.partner_sent[0] = 0xFF;
+        }
         mu_f4_doors(css, mine);        /* the view first: the host's doors then see what the room has */
         mu_f4_partner_sync(css, mine);
         mu_f4_test_partner(mine);

@@ -362,7 +362,7 @@ inline json cpu_seat_frame(int seat, int level, int64_t rev) {
   json f = envelope("seat"); f["rev"] = rev; f["seat"] = seat; f["kind"] = "cpu"; f["level"] = level; return f;
 }
 inline json open_seat_frame(int seat, int64_t rev) { json f = envelope("seat"); f["rev"] = rev; f["seat"] = seat; f["kind"] = "open"; return f; }
-inline json local_seat_frame(int64_t rev) { json f = open_seat_frame(1, rev); f["kind"] = "local"; return f; }
+inline json local_seat_frame(int64_t rev, int seat = 1) { json f = open_seat_frame(seat, rev); f["kind"] = "local"; return f; }
 // stage: 0 = "random", else the stage id. input_delay 0 = not sent.
 inline json start_frame(int stage, int64_t rev, int input_delay) {
   json f = envelope("start");

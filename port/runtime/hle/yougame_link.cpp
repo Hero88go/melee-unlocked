@@ -6329,6 +6329,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
             lobby::Session::Options o;
             o.me = lobby_me; o.connection_id = room->me; o.profile = lobby_profile;
             o.party_home = true;
+            o.second_pads = lan::on();
             o.ranked = search.lobby_control && search.lobby_control->ranked_choice();
             o.mode = search.lobby_control ? search.lobby_control->mode() : team_code ? "teams" : "ffa";
             // The Doubles match room takes only the setup: no hello (the home sent it), nothing to call off.

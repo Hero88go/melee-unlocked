@@ -77,7 +77,7 @@ float advance(char c) {
 }
 }  // namespace
 
-std::vector<uint8_t> make(const std::string& text, int left_margin) {
+std::vector<uint8_t> make(const std::string& text, int left_margin, bool native_letters) {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (!g_font.tried) load();
   if (!g_font.ok) return {};
@@ -88,28 +88,31 @@ std::vector<uint8_t> make(const std::string& text, int left_margin) {
   // A lobby's name (set in from the left) is smaller, over its seats, as the owner's R1 mockup has it.
   float k = left_margin > 0 ? 0.48f : 0.8f;
   const float room = left_margin > 0 ? (float)kWidth - (float)left_margin - margin : (float)kWidth - 2 * margin;
-  if (width * k > room) k = room / std::max(1.0f, width);
+  float across = native_letters ? 0.84f : 1.0f;   // the letters' width beside their height
+  if (native_letters && width * k * across > room) across = std::max(0.58f, room / std::max(1.0f, width * k));
+  if (width * k * across > room) k = room / std::max(1.0f, width * across);
+  const float kx = k * across;
   const float cell = 32.0f * k;
   std::vector<float> fill((size_t)kWidth * 32, 0.0f);
-  float pen = left_margin > 0 ? (float)left_margin : (kWidth - width * k) / 2.0f;
+  float pen = left_margin > 0 ? (float)left_margin : (kWidth - width * kx) / 2.0f;
   const float top = (kHeight - cell) / 2.0f + 1.0f - (left_margin > 0 ? 6.0f : 0.0f);
   for (char c : text) {
     const Glyph& g = g_font.glyph[(unsigned char)c & 127];
     if (c != ' ' && g.index >= 0) {
-      const float gx0 = pen - (float)(g.left - 1) * k;
+      const float gx0 = pen - (float)(g.left - 1) * kx;
       for (int y = 0; y < kHeight; ++y)
-        for (int x = (int)gx0; x < (int)(gx0 + cell) + 1 && x < kWidth; ++x) {
+        for (int x = (int)gx0; x < (int)(gx0 + 32.0f * kx) + 1 && x < kWidth; ++x) {
           if (x < 0) continue;
           // 2x2 samples a texel
           float a = 0.0f;
           for (int sy = 0; sy < 2; ++sy)
             for (int sx = 0; sx < 2; ++sx)
-              a += glyph_at(g.index, ((float)x + 0.25f + 0.5f * sx - gx0) / k, ((float)y + 0.25f + 0.5f * sy - top) / k);
+              a += glyph_at(g.index, ((float)x + 0.25f + 0.5f * sx - gx0) / kx, ((float)y + 0.25f + 0.5f * sy - top) / k);
           float& f = fill[(size_t)y * kWidth + x];
           f = std::max(f, a / 4.0f);
         }
     }
-    pen += advance(c) * k;
+    pen += advance(c) * kx;
   }
   // The rim: the letters grown by 1.5 texels, dark, under the white.
   std::vector<float> rim(fill.size(), 0.0f);

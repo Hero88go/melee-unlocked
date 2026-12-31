@@ -80,6 +80,11 @@ uint32_t random32() {
 }
 // Tests on one PC (MELEE_TEST_LAN_LOOPBACK=1): everything stays on 127.0.0.1, so Windows Firewall asks nothing.
 bool loopback_only() { static const bool v = std::getenv("MELEE_TEST_LAN_LOOPBACK") != nullptr; return v; }
+// Tests at the same time: MELEE_TEST_LAN_LOOPBACK=<n> above 1 asks on ports of its own.
+int ask_port() {
+  static const int v = [] { const char* t = std::getenv("MELEE_TEST_LAN_LOOPBACK"); const int n = t ? std::atoi(t) : 1; return kAskPort + (n > 1 && n < 100 ? (n - 1) * kAskPorts : 0); }();
+  return v;
+}
 
 std::mutex g_log_mutex;
 std::function<void(const char*)> g_log;
@@ -492,7 +497,7 @@ class Beacon {
       sockaddr_in a{};
       a.sin_family = AF_INET;
       a.sin_addr.s_addr = htonl(loopback_only() ? INADDR_LOOPBACK : INADDR_ANY);
-      a.sin_port = htons((uint16_t)(kAskPort + i));
+      a.sin_port = htons((uint16_t)(ask_port() + i));
       if (bind(s_, (sockaddr*)&a, sizeof a) == 0) { t_ = std::thread([this] { run(); }); return true; }
     }
     return false;
@@ -549,6 +554,7 @@ void hear(const std::string& text, const sockaddr_in& from) {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (f.id == g_me.id) return;   // this PC's own room
   const bool fresh = !g_found.count(f.id);
+  if (fresh && g_found.size() >= 64) return;
   g_found[f.id] = f;
   if (fresh) log("lan: found " + f.name + "'s room");
 }
@@ -581,7 +587,7 @@ void find_loop() {
           sockaddr_in to{};
           to.sin_family = AF_INET;
           to.sin_addr.s_addr = htonl(loopback_only() ? INADDR_LOOPBACK : INADDR_BROADCAST);
-          to.sin_port = htons((uint16_t)(kAskPort + i));
+          to.sin_port = htons((uint16_t)(ask_port() + i));
           sendto(s, kAsk, sizeof kAsk - 1, 0, (const sockaddr*)&to, sizeof to);
         }
     }

@@ -1156,6 +1156,7 @@ void mu_lobby_curtain_frame(const struct MuLobbyView* v);
 int mu_lobby_watch_pads(struct PADStatus* status);   /* PADRead: a guest on the host's stage select only watches */
 void mu_lobby_watch_stage(void);
 int mu_lobby_partner_source(void); /* physical controller for the owned local partner, else -1 */
+int mu_lobby_other_pad(void);      /* another controller than the select's own is plugged in (a LAN room) */
 /* Doubles: the partner door's tab, this machine's alone (never on the wire): FIND each home. */
 /* PROAI: the local seat (as P2) played by a Pro AI on this machine (the pro: mu_lobby_partner_pro_*). */
 enum { MU_LOBBY_WANT_FIND = 0, MU_LOBBY_WANT_INVITE = 1, MU_LOBBY_WANT_P2 = 2, MU_LOBBY_WANT_CPU = 3,

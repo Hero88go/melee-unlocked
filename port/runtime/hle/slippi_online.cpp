@@ -4364,6 +4364,7 @@ std::string watching_room() { std::lock_guard<std::mutex> lock(g_watch_room_mute
 // ---- the online menu's LAN page (lan_play.h) ----
 namespace {
 bool g_lan_page = false;          // simulation thread
+int g_lan_first = 0;              // the first room the page shows (four at a time)
 bool g_lan_return = false;        // this player left a LAN room: the menu opens on the LAN page again
 std::atomic<uint32_t> g_lan_visit{0};   // each room made or joined: a late goodbye to the last one never closes the next
 // Who this player is on a LAN: their name from YouGame or Slippi when this PC knows one (no internet needed: it is on
@@ -4396,11 +4397,13 @@ void lan_begin() {
   if (!yougame::lan::on()) yougame::lan::set_player(lan_identity());
 }
 bool lan_page_op(int op) {
+  if (op >= 0x10) { g_lan_first = op - 0x10; return true; }   // the list moved
   switch (op) {
     case 1:
       yougame::lan::leave();   // on the menu, so in no room
       lan_begin();
       g_lan_page = true;
+      g_lan_first = 0;
       g_lan_return = false;
       yougame::lan::look(true);
       return true;
@@ -4423,7 +4426,7 @@ bool lan_page_op(int op) {
         yougame::friends::events.notice(error, time_ms());
         return false;
       }
-      slippi::native_practice::open_friends_select();
+      slippi::native_practice::submit_launcher_friends_create(false, true);   // from the menu: the room's select is the next screen
       return true;
     }
     default: return false;
@@ -6402,24 +6405,36 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
         }
         if (payload[0] == 0x60 && g_lan_page) {
           rows.clear();
-          for (const auto& f : yougame::lan::found()) {
-            if (rows.size() >= 4) break;   // and Create a room
-            Row r; r.code = f.id; r.kind = 1; r.name = f.name + "'s room";
-            const int size = std::clamp(f.info.value("size", 6), 2, 6), in = std::clamp((int)f.info.value("who", nlohmann::json::array()).size(), 0, 6);
-            r.have = (uint8_t)in; r.size = (uint8_t)size;
+          const auto found = yougame::lan::found();
+          for (size_t at = (size_t)g_lan_first; at < found.size() && rows.size() < 4; ++at) {   // and Create a room
+            const auto& f = found[at];
+            Row r; r.code = f.id; r.kind = 1; r.name = f.name.size() > 10 ? f.name : f.name + "'s room";   // a long name takes the row alone
+            const nlohmann::json who = f.info.value("who", nlohmann::json::array());
+            const int size = std::clamp(f.info.value("size", 6), 2, 6), open = std::clamp(f.info.value("open", 1), 0, 6);
+            int people = 0;
+            for (const auto& w : who) {   // who is in, on the card: their fighter (0xFE: none picked yet) and name
+              if (!w.is_object() || r.seats.size() >= 6) continue;
+              const std::string name = w.value("n", std::string("Player"));
+              const int fighter = w.value("c", -1);
+              if (name != "CPU") ++people;
+              r.seats.push_back({(uint8_t)(fighter >= 0 && fighter < 26 ? fighter : 0xFE), name});
+            }
+            if (open > 0) r.seats.push_back({0xFF, open == 1 ? std::string("Open") : std::to_string(open) + " open"});
+            r.have = (uint8_t)std::min(people, 6); r.size = (uint8_t)size;
             const std::string mode = f.info.value("mode", std::string());
-            const std::string kind = mode == "squad" ? "Squad Strike" : mode == "meleevs" ? "MeleeVS" : f.info.value("teams", false) ? "Teams" : "Free-for-all";
-            const std::string length = f.info.value("time", false) ? std::to_string(f.info.value("minutes", 8)) + " min"
-                                                                   : std::to_string(f.info.value("stocks", 4)) + " stocks";
-            // No "/" in the menu's text.
-            r.line = !f.same_build(yougame::friends_room_key()) ? "Another version or mods (" + f.version + ")"
-                     : f.info.value("playing", false) ? kind + ", " + length + ". In a match"
-                     : f.info.value("open", 1) <= 0 ? kind + ", " + length + ". Full"
-                                                    : kind + ", " + length + ". " + std::to_string(in) + " in. A: Join";
+            r.mode = mode == "squad" ? "Squad Strike" : mode == "meleevs" ? "MeleeVS" : f.info.value("teams", false) ? "Teams" : "Free-for-all";
+            if (mode != "squad" && mode != "meleevs")
+              r.mode += f.info.value("time", false) ? ", " + std::to_string(f.info.value("minutes", 8)) + " min" : ", " + std::to_string(f.info.value("stocks", 4)) + " stocks";
+            r.rules = "Local network";
+            // The line under the rows; the game adds where Z goes.
+            r.line = !f.same_build(yougame::friends_room_key()) ? (f.version != yougame::build_version() ? "Their game is version " + f.version.substr(0, 12) + "." : std::string("Their mods are not yours."))
+                     : f.info.value("playing", false) ? std::string("In a match.") + (open > 0 ? "  A: Join" : "")
+                     : open <= 0 ? std::string("This room is full.")
+                                 : std::to_string(people) + (people == 1 ? " player waiting.  A: Join" : " players waiting.  A: Join");
             rows.push_back(r);
           }
           q.clear();
-          q.push_back((uint8_t)rows.size()); q.push_back(1); q.push_back(4);
+          q.push_back((uint8_t)rows.size()); q.push_back((uint8_t)std::min<size_t>(found.size(), 99)); q.push_back((uint8_t)g_lan_first);
           for (const Row& r : rows) {
             q.push_back(r.have); q.push_back(r.size); q.push_back(r.kind);
             std::string n = r.name.substr(0, 23), l = r.line.substr(0, 47);
@@ -6518,7 +6533,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
         if (payload[0] == 0x61 && payload_len >= 3) {
           const uint8_t row = payload[1], half = payload[2] ? 1 : 0;
           const std::string text = row == 0xFF ? std::string(g_lan_page ? "Create a room" : "Create a lobby") : row < rows.size() ? rows[row].name : std::string();
-          const std::vector<uint8_t> art = menu_label_art::make(text, payload_len >= 4 ? payload[3] : 0);
+          const std::vector<uint8_t> art = menu_label_art::make(text, payload_len >= 4 ? payload[3] : 0, g_lan_page);
           q.clear();
           if (art.size() == (size_t)menu_label_art::kBytes) q.assign(art.begin() + half * (menu_label_art::kBytes / 2), art.begin() + (half + 1) * (menu_label_art::kBytes / 2));
           return true;
@@ -6731,7 +6746,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           put(r.mode.empty() ? r.line : r.mode, 32);
           put(r.rules, 32);
           std::vector<std::pair<uint8_t, std::string>> seats = r.seats;
-          while (seats.size() < r.size && seats.size() < 8) seats.push_back({0xFF, std::string()});
+          while (!g_lan_page && seats.size() < r.size && seats.size() < 8) seats.push_back({0xFF, std::string()});
           q.push_back((uint8_t)seats.size());
           for (const auto& s : seats) { q.push_back(s.first); put(s.first == 0xFF && s.second.empty() ? std::string("Open seat") : s.second, 16); }
           std::vector<std::pair<uint8_t, std::string>> party;

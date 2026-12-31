@@ -86,6 +86,7 @@ class Session {
     // code: {"t":"setting","pass"}, sent once as host; empty: none).
     int room_size = 0;
     std::string password;
+    bool second_pads = false;           // a LAN room (lan_rules.h): a second controller on a PC takes any open seat
     bool plays_pros = true;             // this game can play a pro's seat (the Source Port; the Static Recomp can't)
   };
   explicit Session(Options o) : opt_(std::move(o)) {
@@ -116,7 +117,7 @@ class Session {
       hover_sent_ = hover_; hover_has_sent_ = true; hover_pending_ = false; hover_sent_at_ = now;
     }
     if (local_hover_pending_ && owns_local() && lobby_open() && now >= local_hover_sent_at_ + kHoverMs) {
-      out.push_back(hover_frame(1, local_hover_));
+      out.push_back(hover_frame(local_index(), local_hover_));
       local_hover_sent_ = local_hover_; local_hover_has_sent_ = true;
       local_hover_pending_ = false; local_hover_sent_at_ = now;
     }
@@ -298,11 +299,23 @@ class Session {
     } else r.teams = true;
     return set_rules(r);
   }
-  bool owns_local() const {
-    return doubles() && my_seat() == 0 && state_.seats[1].kind == Kind::Local &&
-           state_.seats[1].connection_id == (opt_.connection_id.empty() ? opt_.me : opt_.connection_id);
+  // The seat this PC's second controller has: the partner's in Doubles, any in a LAN room. -1 none.
+  int local_index() const {
+    const std::string& mine = opt_.connection_id.empty() ? opt_.me : opt_.connection_id;
+    const auto ours = [&](int i) { return state_.seats[(size_t)i].kind == Kind::Local && state_.seats[(size_t)i].connection_id == mine; };
+    if (doubles()) return my_seat() == 0 && ours(1) ? 1 : -1;
+    if (opt_.second_pads && my_seat() >= 0) for (int i = 0; i < state_.size; ++i) if (ours(i)) return i;
+    return -1;
   }
+  bool owns_local() const { return local_index() >= 0; }
+  bool second_pads() const { return opt_.second_pads && !doubles(); }
   bool local_seat(bool claim) {
+    if (second_pads()) {   // a LAN room: any player's second controller, on the first open seat
+      if (!lobby_open() || my_seat() < 0 || claim == owns_local() || (claim && (state_.rules.squad || state_.rules.meleevs))) return false;
+      if (!claim) return shared(open_seat_frame(local_index(), state_.rev));
+      for (int i = 0; i < state_.size; ++i) if (state_.seats[(size_t)i].kind == Kind::Open) return shared(local_seat_frame(state_.rev, i));
+      return false;
+    }
     if (!host_can() || !doubles() || (claim ? state_.seats[1].kind != Kind::Open : !owns_local())) return false;
     return shared(claim ? local_seat_frame(state_.rev) : open_seat_frame(1, state_.rev));
   }
@@ -312,9 +325,9 @@ class Session {
     return true;
   }
   bool local_pick(const Pick& p) {
-    return owns_local() && lobby_open() && pick_ok(p) && push(pick_frame(1, p, nullptr));
+    return owns_local() && lobby_open() && pick_ok(p) && push(pick_frame(local_index(), p, nullptr));
   }
-  bool local_unpick() { return owns_local() && lobby_open() && push(unpick_frame(1, nullptr)); }
+  bool local_unpick() { return owns_local() && lobby_open() && push(unpick_frame(local_index(), nullptr)); }
   // ---- the host's (shared state, carries rev) ----
   bool cpu_pick(int seat, const Pick& p) {
     if (!host_can() || !cpu_seat(seat) || !pick_ok(p)) return false;
@@ -787,7 +800,7 @@ class Session {
     return true;
   }
   void adopt(const State& s) {
-    const int before = my_seat();
+    const int before = my_seat(), local_before = local_index();
     std::array<std::string, kSeatsMax> old_ids;
     for (int i = 0; i < kSeatsMax; ++i) old_ids[i] = known_ && state_.seats[i].kind == Kind::Human ? state_.seats[i].id : "";
     if (state_.seats[1].kind != s.seats[1].kind || state_.seats[1].connection_id != s.seats[1].connection_id) {
@@ -799,6 +812,7 @@ class Session {
     for (int i = 0; i < kSeatsMax; ++i)
       if (pros_mine_[(size_t)i] >= 0 && state_.seats[(size_t)i].kind == Kind::Cpu && s.seats[(size_t)i].kind != Kind::Cpu) set_pro(i, -1);
     state_ = s;
+    if (local_before != local_index()) local_hover_has_sent_ = local_hover_pending_ = false;
     state_.error.clear(); state_.action.clear(); state_.has_refused_seat = false;
     known_ = true;
     // Entered through Friends into this player's own room left in Doubles by the Doubles home (FLiiNcHy 12-09:
@@ -918,7 +932,9 @@ class Session {
       last_lineup_["rev"] = state_.rev; ++lineup_resends_; push(last_lineup_); return;
     }
     if (e != "revision" || last_shared_.is_null() || last_shared_.value("op", "") != a) return;
-    if (a == "start" || resends_ >= kMaxResends || !is_host()) return;
+    if (a == "start" || resends_ >= kMaxResends) return;
+    // The host's changes, and a second controller's own seat (any player's in a LAN room).
+    if (!is_host() && !(second_pads() && a == "seat" && (last_shared_.value("kind", "") == "local" || last_shared_.value("seat", -1) == local_index()))) return;
     // Send the same change on the rev Rooms just handed back, if it still applies.
     json again = last_shared_;
     again["rev"] = s.rev;
@@ -1155,7 +1171,8 @@ class Control {
   bool matched() const { std::lock_guard<std::mutex> lock(mutex_); return matched_; }
   struct View {
     bool known = false, host = false, started = false, unsupported = false;
-    bool owns_local = false;
+    bool owns_local = false, second_pads = false;
+    int local_seat = -1;
     unsigned room_modifiers = 0, room_set = 0;
     ProSeats pros = kNoPros;               // by seat: the pro a CPU's door plays as
     bool squad_available = false;
@@ -1188,7 +1205,7 @@ class Control {
     v.known = s.known(); v.host = s.is_host(); v.unsupported = s.unsupported();
     v.squad_available = s.squad_available(); v.squad_budget = s.squad_budget();
     v.meleevs_available = s.meleevs_available();
-    v.owns_local = s.owns_local(); v.searching = s.searching(); v.profile = profile_; v.mode = s.known() ? s.state().mode : mode_;
+    v.owns_local = s.owns_local(); v.second_pads = s.second_pads(); v.local_seat = s.local_index(); v.searching = s.searching(); v.profile = profile_; v.mode = s.known() ? s.state().mode : mode_;
     v.ranked = s.ranked();
     v.locked = s.sent_password();
     v.state = s.state(); v.my_seat = s.my_seat(); v.start = s.can_start();

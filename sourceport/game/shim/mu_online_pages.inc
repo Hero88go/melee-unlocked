@@ -567,6 +567,7 @@ static const char* pages_line(int row)
 }
 static const char* pages_hint(void)
 {
+    if (lobby_lan) return lan_hint();
     if (agent_copy || mu_ui_fix("A1") || lobby_page) return NULL;
     return pages_shown() ? "  Z: LAN" : "  Z: Slippi";
 }
@@ -605,7 +606,7 @@ static void pages_describe(HSD_Text* text, int row)
 {
     const char* line = pages_line(row);
     const char* own = line ? NULL : pages_row_words(mu_slippi_menu_option(row));
-    if (lobby_page) {   /* the page draws its own line (mu_lobby_page.inc lobby_desc_frame) */
+    if (lobby_page && !lobby_lan) {   /* the page draws its own line (mu_lobby_page.inc lobby_desc_frame) */
         (void) own;
         pages_desc = text; pages_desc_buffer = text->sis_buffer; pages_desc_line = line;
         return;
@@ -733,7 +734,8 @@ static void pages_frame(HSD_GObj* menu, int canvas, int idle)
     /* The Unranked row's arrows show whichever row is hovered (owner 11-18): they say the row has other
      * values, so they stay on its plate like its label does. */
     (void) row;
-    if (lobby_page || lobby_desc_text != NULL) lobby_desc_frame(data, row);
+    if (lobby_lan) lan_page_frame(data, row, idle);
+    else if (lobby_page || lobby_desc_text != NULL) lobby_desc_frame(data, row);
     yg_beta_frame(data, idle);   /* the lobby beta's YouGame page (NF4) */
     pages_arrows_show(data, !agent_copy && !lobby_page && mn_804A04F0.cur_menu == MENU_KIND_8 &&
                             data->state != MENU_STATE_EXIT_FROM && data->state != MENU_STATE_ENTER_FROM);

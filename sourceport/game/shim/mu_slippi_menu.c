@@ -136,6 +136,7 @@ static int friends_offered;   /* FA bit 1: YouGame Online > Friends is offered *
 static int slippi_submenu;
 /* The Lobbies page (mu_lobby_page.inc, included at the end of this file): its rows replace YouGame's while shown. */
 static int lobby_page;
+static int lobby_lan;   /* the page is the LAN page (mu_lan_page.inc): the rooms on this network, then Create a room */
 static int lobby_n;
 static int lobby_think(HSD_GObj* gp, u32 buttons);
 static int lan_page_open(void);   /* the LAN page (mu_lobby_page.inc): 1 when it opened */
@@ -145,6 +146,9 @@ static const char* lobby_row_words(int option);
 static HSD_Text* lobby_desc_text;
 static void lobby_desc_free(void);
 static void lobby_desc_frame(MainMenuData* data, int row);
+static void lan_page_frame(MainMenuData* data, int row, int idle);   /* mu_lan_page.inc */
+static void lan_page_forget(void);
+static const char* lan_hint(void);
 /* The lobby beta's YouGame page (mu_yg_panel.inc, included at the end of this file). */
 static void yg_beta_frame(MainMenuData* data, int idle);
 static void yg_root_frame(HSD_GObj* menu, int idle);
@@ -659,6 +663,7 @@ void mu_slippi_log_online_rows(void)
 }
 int mu_slippi_menu_count(void)
 {
+    if (lobby_page && lobby_lan) return (lobby_n > 0 ? lobby_n : 0) + 1;   /* the rooms, then Create a room */
     if (lobby_page) return lobby_n > 0 ? lobby_n : 1;   /* the lobbies; Create (X) only when there are none */
     return mu_online_menu_count(pages(), slippi_submenu);
 }
@@ -666,6 +671,7 @@ int mu_slippi_menu_option(int row)
 {
     if (lobby_page) {
         const int n = lobby_n > 0 ? lobby_n : 0;
+        if (lobby_lan && row == n) return MU_SLP_OPT_FRIENDS;
         return row >= 0 && row < n ? MU_SLP_OPT_LOBBY0 + row : n == 0 && row == 0 ? MU_SLP_OPT_FRIENDS : -1;
     }
     return mu_online_menu_option(pages(), slippi_submenu, row);
@@ -1998,6 +2004,7 @@ static struct {
     int partner_pro;      /* Doubles, the tab on Pro AI: which pro (mu_lobby_pros) */
     int pad_known;        /* pad_used and pad_held have been read once */
     int pad_used;         /* the controller driving this select was used on it (mu_lobby_take_pad) */
+    unsigned char pad_there[4];   /* each controller was plugged in when last read there */
     u16 pad_held[4];      /* each controller's buttons and stick last read there */
     u16 join_held[4];     /* Doubles: each other controller's A/START last read, for the first press that joins */
     int menu_door;        /* KP2: the door whose menu is open, plus 1 (0: none) */
@@ -2248,7 +2255,7 @@ int mu_lobby_watch_pads(PADStatus* status)
  * over only while the current one was never used here or is gone. */
 static int mu_lobby_take_pad(const PADStatus* status, int src)
 {
-    const int second = lobby.view_ok && ((lobby.view.mode & MU_LOBBY_M_DOUBLES) || mu_lobby_local_owned(&lobby.view));
+    const int second = lobby.view_ok && ((lobby.view.mode & MU_LOBBY_M_DOUBLES) || mu_lobby_lan_room(&lobby.view));
     u16 now[4], fresh[4];
     int i;
     for (i = 0; i < 4; ++i) {
@@ -2256,6 +2263,7 @@ static int mu_lobby_take_pad(const PADStatus* status, int src)
         now[i] = status[i].err == 0 ? (u16) ((status[i].button & 0x1FFF) | (push ? 0x2000 : 0)) : 0;
         fresh[i] = lobby.pad_known ? (u16) (now[i] & ~lobby.pad_held[i]) : 0;   /* held since before the select: not a press */
         lobby.pad_held[i] = now[i];
+        lobby.pad_there[i] = status[i].err == 0;
     }
     if (!lobby.pad_known) {
         lobby.pad_known = 1;
@@ -2279,7 +2287,7 @@ int mu_lobby_rules_tabs(void);   /* below: VR3 */
 void mu_lobby_pads(PADStatus* status)
 {
     PADStatus mine, partner;
-    int src, seat, i;
+    int src, seat, i, second = -1;
     if (!mu_lobby_css()) return;
     src = mu_lobby_take_pad(status, gm_801677F0() & 3);
     seat = lobby.view_ok && lobby.view.my_seat < lobby.view.seat_count ? lobby.view.my_seat : src;
@@ -2310,15 +2318,34 @@ void mu_lobby_pads(PADStatus* status)
             }
             break;
         }
+    } else if (lobby.view_ok && mu_lobby_lan_room(&lobby.view) && !(lobby.view.flags & MU_LOBBY_F_STARTED) &&
+               mu_lobby_local_door(&lobby.view) < 0 && !lobby.curtain) {
+        /* A LAN room: another controller's A or START takes an open door as this PC's second player, as a controller
+         * plugged into Melee's own select does. The room gives it the first open one. */
+        for (i = 0; i < 4; ++i) {
+            const u16 press = status[i].err == 0 ? (u16) (status[i].button & (PAD_BUTTON_A | PAD_BUTTON_START)) : 0;
+            const int fresh = (press & ~lobby.join_held[i]) != 0;
+            lobby.join_held[i] = press;
+            if (i == src || !fresh) continue;
+            {
+                const unsigned char claim[2] = { MU_LOBBY_OP_LOCAL_SEAT, 1 };
+                OSReport("friends lobby: controller %d asks for a door as this PC's second player%s\n", i + 1,
+                         mu_lobby_send(claim, sizeof claim) ? "" : " (not sent)");
+                lobby.partner_source = i;
+                lobby.partner_b_held = (status[i].button & PAD_BUTTON_B) != 0;
+            }
+            break;
+        }
     } else {
         for (i = 0; i < 4; ++i)
             lobby.join_held[i] = status[i].err == 0 ? (u16) (status[i].button & (PAD_BUTTON_A | PAD_BUTTON_START)) : 0;
     }
-    if (lobby.view_ok && mu_lobby_local_owned(&lobby.view) && lobby.partner_want == MU_LOBBY_WANT_PROAI) {
+    if (lobby.view_ok) second = mu_lobby_local_played(&lobby.view);
+    if (second >= 0 && (lobby.view.mode & MU_LOBBY_M_DOUBLES) && lobby.partner_want == MU_LOBBY_WANT_PROAI) {
         /* A Pro AI's door: a still, connected pad (the select puts its coin on the pro's fighter). */
         partner.err = 0;
         lobby.partner_source = -1;
-    } else if (lobby.view_ok && mu_lobby_local_owned(&lobby.view)) {
+    } else if (second >= 0) {
         /* Player 2's door (the partner tab on P2 claimed it: mu_friends4_partner_cycle) is played by the first
          * other connected controller, taken as it is plugged in; until one is, the door stays a person's with a
          * still pad, as if a 2nd controller were plugged in. */
@@ -2336,7 +2363,7 @@ void mu_lobby_pads(PADStatus* status)
             const int b = (status[lobby.partner_source].button & PAD_BUTTON_B) != 0;
             partner = status[lobby.partner_source];
             partner.button &= (u16) ~PAD_BUTTON_START; /* only the main controller starts a search */
-            if (!(lobby.view.seats[1].flags & MU_LOBBY_S_PICKED) && b) {
+            if (!(lobby.view.seats[second].flags & MU_LOBBY_S_PICKED) && b) {
                 if (!lobby.partner_b_held) {
                     const unsigned char release[2] = { MU_LOBBY_OP_LOCAL_SEAT, 0 };
                     if (mu_lobby_send(release, sizeof release)) lobby.partner_want = MU_LOBBY_WANT_FIND;
@@ -2391,7 +2418,7 @@ void mu_lobby_pads(PADStatus* status)
     }
     if (lobby.menu_door) mu_lobby_menu_think(&mine);
     else mu_lobby_settings_think(&mine);
-    if (lobby.view_ok && mu_lobby_local_owned(&lobby.view)) status[1] = partner;
+    if (second >= 0) *(second < 4 ? &status[second] : &lobby.extra[second - 4]) = partner;
     {
         PADStatus* pad = seat < 4 ? &status[seat] : &lobby.extra[seat - 4];   /* a six-seat room's door 5 or 6 */
         *pad = mine;
@@ -2615,8 +2642,14 @@ int mu_lobby_six(void)
 /* The physical controller that claimed door 2 stays fixed through this home's matches. */
 int mu_lobby_partner_source(void)
 {
-    return lobby.major && lobby.view_ok && (lobby.view.mode & MU_LOBBY_M_LOCAL_OWNER) &&
-           lobby.view.seats[1].kind == MU_LOBBY_KIND_LOCAL ? lobby.partner_source : -1;
+    return lobby.major && lobby.view_ok && mu_lobby_local_door(&lobby.view) >= 0 ? lobby.partner_source : -1;
+}
+/* Another controller than the one that plays here is plugged in (a LAN room's hint on an open door). */
+int mu_lobby_other_pad(void)
+{
+    int i;
+    for (i = 0; i < 4; ++i) if (i != (gm_801677F0() & 3) && lobby.pad_there[i]) return 1;
+    return 0;
 }
 
 /* Doubles: the partner door's tab (mu_friends4_css.inc). Kept on this machine through the home's matches; the
@@ -3514,6 +3547,7 @@ void mu_slippi_menu_soon(int canvas, int idle)
     if (canvas < 0) {
         soon_text = NULL;
         pages_texts_forget();
+        lan_page_forget();
         yg_forget();
         return;
     }

@@ -16,6 +16,7 @@
 #include "../host/mouse_menu.h"
 #include "../host/test_env.h"
 #include "../host/voice.h"
+#include "lan_play.h"
 #include "yougame_link.h"
 
 #include "imgui.h"
@@ -1349,7 +1350,7 @@ void own_door_mark(const Frame& f) {
 }
 
 void open_door_bars(const Frame& f) {
-  if (!f.css || !f.many_doors || !f.open_doors) return;
+  if (!f.css || !f.many_doors || !f.open_doors || yougame::lan::on()) return;   // a LAN room is found on the LAN page: the select says what an open door takes
   const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
   if (gw < 100 || gh < 100) return;
   practice_menu::font_ensure();

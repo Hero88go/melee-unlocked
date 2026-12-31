@@ -13,7 +13,9 @@ namespace menu_label_art {
 constexpr int kWidth = 176, kHeight = 30, kBytes = 176 * 32;
 // The label for `text` (ASCII; others drawn as spaces), shrunk to fit the width. Empty when the disc has no font.
 // left_margin: 0 centres the word; above 0 it starts that many texels in (room for the host's icon on the plate).
-std::vector<uint8_t> make(const std::string& text, int left_margin = 0);
+// native_letters: the letters as narrow and tall as the baked rows' own, narrower still for a longer word (their height
+// is kept as long as they stay readable), as the LAN page's rows have them.
+std::vector<uint8_t> make(const std::string& text, int left_margin = 0, bool native_letters = false);
 // A heading word for the online menu's title quad: GX I4 168x28 (rows padded to 32, 8x8 tiles, high nibble first),
 // the game's font slanted and heavier like the menu's own headings. Empty when the disc has no font.
 std::vector<uint8_t> make_heading(const std::string& text);

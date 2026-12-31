@@ -27,7 +27,8 @@ static void r1_frame(int row);
 static int lobby_style(void);
 /* The LAN page (host lan_play.h): this same page with the rooms of the local network, no internet and no account. The
  * online menu's third page: Z goes YouGame, Slippi, LAN. The host lists, letters and joins; only these differ here. */
-static int lobby_lan;
+static int lan_first, lan_total;   /* the first room shown, and how many there are */
+static void lan_card_free(void);
 static int lan_ask(int op)
 {
     u8 ask[2] = { 0x94, 0 }, ok = 0;
@@ -92,9 +93,10 @@ static int lobby_fetch(void)
     lobby_n = n;
     if (changed) {
         for (i = 0; i < n; ++i) lobby_label(i, (u8) i);
-        lobby_label(LOBBY_ROWS, 0xFF);
+        if (!lobby_lan || !lobby_art_ok[LOBBY_ROWS]) lobby_label(LOBBY_ROWS, 0xFF);
         OSReport("online menu: Lobbies page: %d lobbies\n", n);
     }
+    if (lobby_lan) { lan_total = buf[1]; return changed; }
     r1_fetch();   /* the seats, the party and the friends: they change without the names changing */
     return changed;
 }
@@ -115,7 +117,7 @@ static void lobbies_page_close(void)
         lobby_data = NULL;
     }
     lobby_panel_unfold();
-    if (lobby_lan) lan_ask(0);
+    if (lobby_lan) { lan_ask(0); lobby_art_ok[LOBBY_ROWS] = 0; }
     lobby_lan = 0;
     lobby_page = 0;
     lobby_party_focus = -1;
@@ -128,7 +130,7 @@ static void lobbies_page_close(void)
 static const char* lobby_row_words(int option)
 {
     if (!lobby_page) return NULL;
-    if (lobby_lan && option == MU_SLP_OPT_FRIENDS) return lobby_n > 0 ? "Open a room on this network.  Z: YouGame" : "Looking for rooms. A: Open one.  Z: YouGame";
+    if (lobby_lan && option == MU_SLP_OPT_FRIENDS) return lobby_n > 0 ? "Open a room on this network." : "Looking for rooms.  A: Open one";
     if (option >= MU_SLP_OPT_LOBBY0 && option < MU_SLP_OPT_LOBBY0 + lobby_n)
         return lobby_style() == 0 ? "A: Join     X: Create a lobby     Right: Invite friends" : lobby_line[option - MU_SLP_OPT_LOBBY0];
     if (option == MU_SLP_OPT_FRIENDS && lobby_style() == 0) return "A: Create a lobby     Right: Invite friends";
@@ -174,6 +176,8 @@ static int lan_page_open(void)
 {
     if (lobby_page || mn_804D6BC8.cooldown != 0 || !lan_ask(1)) return 0;
     lobby_lan = 1;
+    lan_first = 0;
+    lobby_art_ok[LOBBY_ROWS] = 0;
     if (!lobbies_page_open()) { lan_ask(0); lobby_lan = 0; return 0; }
     lobby_from_main = 0;
     OSReport("online menu: the LAN page\n");
@@ -191,6 +195,8 @@ static void lan_page_leave(void)
     slp.force_clear = 1;
 }
 
+static int lan_relabel;   /* the rows' words changed under them (lan_page_frame sets them) */
+static int lan_list_frame(int row);
 static int lobby_think(HSD_GObj* gp, u32 buttons)
 {
     const int row = mn_804A04F0.hovered_selection;
@@ -274,6 +280,17 @@ static int lobby_think(HSD_GObj* gp, u32 buttons)
         int port;
         for (port = 0; port < 4; ++port) z |= gm_GetButtonsTriggered((u8) port) & 0x0010;
         if (z || (buttons & MenuInput_Back)) { lan_page_leave(); return 1; }
+        /* More rooms than rows: the list moves under the cursor at its ends. */
+        if (lobby_n == LOBBY_ROWS && !(buttons & MenuInput_Confirm)) {
+            const int move = (buttons & MenuInput_Down) && row == LOBBY_ROWS - 1 && lan_first + LOBBY_ROWS < lan_total ? 1 :
+                             (buttons & MenuInput_Up) && row == 0 && lan_first > 0 ? -1 : 0;
+            if (move && lan_ask(0x10 + lan_first + move)) {
+                lan_first += move;
+                if (lobby_fetch()) lan_relabel = 1;
+                sfxMove();
+                return 1;
+            }
+        }
         if ((buttons & MenuInput_Confirm) && mu_slippi_menu_option(row) == MU_SLP_OPT_FRIENDS && mn_804D6BC8.cooldown == 0) {
             mn_804D6BC8.cooldown = 30;
             if (lan_ask(3)) { sfxForward(); pages_notice_show("Opening your room..."); lobby_pick_frames = 1; }
@@ -330,6 +347,7 @@ static int lobby_think(HSD_GObj* gp, u32 buttons)
         }
         return 0;
     }
+    if (lobby_lan) return lan_list_frame(row);
     if (++lobby_frames % 120 == 0 && lobby_fetch()) {
         const int keep = row < mu_slippi_menu_count() ? row : mu_slippi_menu_count() - 1;
         mu_mnmain_install_online_menu();
@@ -390,6 +408,7 @@ static void lobby_desc_free(void)
 {
     card_free();
     r1_free();
+    lan_card_free();
     if (lobby_desc_text != NULL) HSD_SisLib_803A5CC4(lobby_desc_text);
     lobby_desc_text = NULL;
     lobby_desc_row = -1;
@@ -1158,3 +1177,5 @@ const unsigned char* mu_lobby_heading(void)
     }
     return state[w] == 1 ? words[w] : NULL;
 }
+
+#include "mu_lan_page.inc"

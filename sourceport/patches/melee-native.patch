@@ -190134,12 +190134,12 @@ index dc6746eeed95461347f21822856857ff13243a50..1b4318d5246a8cc5cba45cec12912809
 +#ifdef MELEE_DOUBLES
 +                     option == MU_SLP_OPT_DOUBLES ? MU_SLP_MODE_TEAMS :
 +#endif
-+                     option == MU_SLP_OPT_SLIPPI ? MU_SLP_MODE_TEAMS : option == MU_SLP_OPT_TOURNAMENT ? MU_SLP_MODE_PARTY : option >= MU_SLP_OPT_PLUGIN0 ? MU_SLP_MODE_DIRECT : option;
++                     option == MU_SLP_OPT_SLIPPI ? MU_SLP_MODE_TEAMS : option == MU_SLP_OPT_TOURNAMENT ? MU_SLP_MODE_PARTY : option >= MU_SLP_OPT_LOBBY0 ? MU_SLP_MODE_DIRECT : option;   /* a lobby's, a plugin's row */
 +#if MU_SQUAD
 +        /* Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026) */
 +        if (option == MU_SLP_OPT_SQUAD) source = MU_SLP_MODE_UNRANKED;
 +#endif
-+        anim[i] = original[source];
++        anim[i] = option >= MU_SLP_OPT_LOBBY0 && option < MU_SLP_OPT_PLUGIN0 ? (AnimLoopSettings){ 500.0f, 549.0f, 500.0f } : original[source];   /* a lobby's card is its own: the blank preview */
 +        descriptions[i] = source_descriptions[source];
 +    }
 +    mn_803EB6B0[MENU_KIND_8].anim_loop = anim;
