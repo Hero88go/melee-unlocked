@@ -280,6 +280,12 @@ static int lobby_think(HSD_GObj* gp, u32 buttons)
         int port;
         for (port = 0; port < 4; ++port) z |= gm_GetButtonsTriggered((u8) port) & 0x0010;
         if (z || (buttons & MenuInput_Back)) { lan_page_leave(); return 1; }
+        if ((buttons & MenuInput_XButton) && row < lobby_n && mn_804D6BC8.cooldown == 0) {   /* watch the room's matches, or stop */
+            mn_804D6BC8.cooldown = 20;
+            if (lan_ask(8 + row)) { sfxForward(); lobby_frames = 119; }   /* its line, next frame */
+            else sfxBack();
+            return 1;
+        }
         /* More rooms than rows: the list moves under the cursor at its ends. */
         if (lobby_n == LOBBY_ROWS && !(buttons & MenuInput_Confirm)) {
             const int move = (buttons & MenuInput_Down) && row == LOBBY_ROWS - 1 && lan_first + LOBBY_ROWS < lan_total ? 1 :

@@ -146,7 +146,7 @@ class RoomRules {
         if (!is_host) return refuse("host_only");
         if (op != "hover" && !current) return refuse("revision");
       }
-      if (op == "unpick") s.picked = false;
+      if (op == "unpick") s.picked = s.hovering = false;   // and off the fighters: the door is empty for everyone
       else {
         lobby::Pick p;
         if (!lobby::read_pick(m, &p)) return refuse("shape");

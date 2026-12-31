@@ -35,7 +35,7 @@ static void nap(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(
 struct Game {
   SOCKET s = 0;
   std::string id, in, status;
-  bool open(const std::string& url, const std::string& room, const std::string& ticket) {
+  bool open(const std::string& url, const std::string& room, const std::string& ticket, const char* path = "/room/") {
     const size_t colon = url.rfind(':');
     sockaddr_in a{};
     a.sin_family = AF_INET; a.sin_port = htons((uint16_t)std::atoi(url.c_str() + colon + 1));
@@ -48,7 +48,7 @@ struct Game {
     timeval t{3, 0}; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
 #endif
     // RFC 6455's own example key: the answer is known.
-    const std::string req = "GET /room/" + room + "?ticket=" + ticket + " HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+    const std::string req = std::string("GET ") + path + room + "?ticket=" + ticket + " HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                             "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
     send(s, req.data(), (int)req.size(), 0);
     std::string head;
@@ -173,8 +173,27 @@ int main() {
   f.clear();
   for (int i = 0; i < 60 && (f.empty() || !f[0].info["playing"].get<bool>()); ++i) { nap(50); f = lan::found(); }
   CHECK(!f.empty() && f[0].info["playing"] == true && f[0].info["who"].size() == 2 && f[0].info["who"][1]["c"] == 20);
+  // Someone who watches gets the host's recording from its start, not the other player's copy, then the next match's.
+  Game w1, w2;
+  const json lw = lan::answer({{"type", "liveWatch"}, {"room", room}})["result"];
+  CHECK(lw["watch"] == "/watch/" + room);
+  CHECK(!w1.open(url, "other", lw["ticket"], "/watch/") && w1.status == "404"); closesocket(w1.s);
+  CHECK(w1.open(url, room, lw["ticket"], "/watch/"));
+  a.say({{"t", "rs"}, {"b", "WUdSUwEAAAA="}}); a.say({{"t", "rs"}, {"b", "AAAA"}});
+  CHECK(w1.until("rs")["b"] == "WUdSUwEAAAA=" && w1.until("rs")["b"] == "AAAA");
+  b.say({{"t", "rs"}, {"b", "WUdSUwEAAAA="}}); b.say({{"t", "rs"}, {"b", "BBBB"}});
+  b.say({{"t", "ping"}, {"at", 6}}); b.until("pong");
+  a.say({{"t", "rs"}, {"b", "CCCC"}});
+  CHECK(w1.until("rs")["b"] == "CCCC");
+  CHECK(w2.open(url, room, lw["ticket"], "/watch/"));   // in the middle: all of it so far
+  CHECK(w2.until("rs")["b"] == "WUdSUwEAAAA=" && w2.until("rs")["b"] == "AAAA" && w2.until("rs")["b"] == "CCCC");
+  closesocket(w2.s);
   b.say({{"t", "finish"}, {"matchId", sb.match_id}, {"ranking", {"pc-a", "pc-b"}}});
   CHECK(a.until("result")["matchId"] == sa.match_id && a.state().setup.is_null());
+  a.say({{"t", "rs"}, {"b", "DDDD"}});             // late, from the match before
+  b.say({{"t", "rs"}, {"b", "WUdSUwEAAAA="}});   // the next match: whoever starts first
+  CHECK(w1.hear()["t"] == "reset" && w1.until("rs")["b"] == "WUdSUwEAAAA=");
+  closesocket(w1.s);
 
   // The host removes a player, who can't come back.
   a.say({{"t", "kick"}, {"id", "pc-b"}});

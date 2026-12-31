@@ -2641,6 +2641,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       continue;
     }
     // Read outside the long else-if chain below: one more branch there is past MSVC's nesting limit (C1061).
+    if (key == "lan_name") { const std::string name = value.substr(0, 15); RenderOptions::live_lan_name(&name); continue; }   // F1 > Online > LAN
     if (key == "triples") { options.triples_flags = std::atoi(value.c_str()) & 7; continue; }   // five and six players
     if (key == "offlinemovementassists") {
       g_offline_movement_assists.store(mu_assist_prefs(std::clamp(std::atoi(value.c_str()), 0, (int)(MU_ASSIST_MASK | MU_ASSIST_DEPTH_MASK))),
@@ -6303,6 +6304,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\ndiscordon " << (options.discord_presence ? 1 : 0);   // the key the load reads ("discord" was never read back)
   // Only when set: "key value" parsing would swallow the next line on an empty value.
   if (!options.discord_app_id.empty()) file << "\ndiscord_app_id " << options.discord_app_id;
+  if (const std::string lan = RenderOptions::live_lan_name(); !lan.empty()) file << "\nlan_name " << lan;
   if (!options.mod_profile.empty()) file << "\nmod_profile " << options.mod_profile;
   file << source_port::mods::choice_lines(options.mod_choices);
   if (!options.mods_in_direct) file << "\nmods_in_direct 0";
@@ -12921,6 +12923,27 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         ImGui::SetTooltip("%s", settings_lang::text("In a room, the panels fold into thin tabs at the screen edges and slide out when your hand\n"
                           "or mouse comes near that side."));
       }
+    }
+#endif
+
+    // ---- LAN rooms (hle/lan_play.h): Online Play, Z to the LAN page ----
+#ifndef MELEE_NO_SLIPPI
+    settings_section("LAN");
+    {
+      char lan_name[16];
+      std::snprintf(lan_name, sizeof lan_name, "%s", RenderOptions::live_lan_name().c_str());
+      ImGui::SetNextItemWidth(180.0f);
+      if (settings_widgets::InputTextWithHint("Your name in LAN rooms", settings_lang::text("YouGame or Slippi name"), lan_name, sizeof lan_name)) {
+        // Letters the menus' font has; a name of spaces only is none.
+        std::string name;
+        for (const char* c = lan_name; *c; ++c) if (*c >= 32 && *c < 127) name += *c;
+        if (name.find_first_not_of(' ') == std::string::npos) name.clear();
+        RenderOptions::live_lan_name(&name);
+        changed = true;
+      }
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", settings_lang::text("LAN: Online Play, then Z until the heading says LAN. The PCs need one network, no internet.\n"
+                          "The PC that makes the room may see a Windows Firewall question: allow it, or the others can't find the room."));
     }
 #endif
 

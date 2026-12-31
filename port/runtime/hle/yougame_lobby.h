@@ -939,6 +939,12 @@ class Session {
     json again = last_shared_;
     again["rev"] = s.rev;
     if (a == "seat") {
+      if (second_pads() && again.value("kind", "") == "local") {   // another PC took that door first: the next open one
+        int open = 0;
+        while (open < state_.size && state_.seats[(size_t)open].kind != Kind::Open) ++open;
+        if (open == state_.size || owns_local()) return;
+        again["seat"] = open;
+      }
       const auto kind = state_.seats[again.value("seat", 0)].kind;
       if (again.value("kind", "") == "local" && kind != Kind::Open) return;
       if (again.value("kind", "") == "cpu" && kind != Kind::Open && kind != Kind::Cpu) return;

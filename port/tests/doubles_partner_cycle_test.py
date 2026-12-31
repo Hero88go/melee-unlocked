@@ -321,7 +321,7 @@ struct PADStatus { u16 button = 0; int stickX = 0, stickY = 0; int err = 0; };
 constexpr int PAD_ERR_NO_CONTROLLER = -1, PAD_BUTTON_START = 0x1000, PAD_BUTTON_B = 0x200, PAD_BUTTON_A = 0x100;
 enum { MU_LOBBY_WANT_FIND = 0, MU_LOBBY_WANT_INVITE = 1, MU_LOBBY_WANT_P2 = 2, MU_LOBBY_WANT_CPU = 3,
        MU_LOBBY_WANT_PROAI = 4 };
-struct { int view_ok = 1, partner_source = -1, partner_b_held = 0, partner_want = 0, curtain = 0, cancel_held = 0, cancel_mask = 0, menu_door = 0, menu_eat = 0, settle = 0, pad_known = 0, pad_used = 0; unsigned short pad_held[4]{}; unsigned short join_held[4]{}; MuLobbyView view{}; PADStatus extra[2]{}; } lobby;
+struct { unsigned char pad_there[4] = {}; int view_ok = 1, partner_source = -1, partner_b_held = 0, partner_want = 0, curtain = 0, cancel_held = 0, cancel_mask = 0, menu_door = 0, menu_eat = 0, settle = 0, pad_known = 0, pad_used = 0; unsigned short pad_held[4]{}; unsigned short join_held[4]{}; MuLobbyView view{}; PADStatus extra[2]{}; } lobby;
 static void mu_lobby_menu_think(PADStatus*) {}   // the door menu (KP2, beta): closed in these tests
 static void mu_lobby_settings_think(PADStatus*) {}   // the Lobby settings panel (LS2): closed in these tests
 int requests = 0, op = -1, arg = -1;

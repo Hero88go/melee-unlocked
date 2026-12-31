@@ -41,7 +41,7 @@ class YouGame1000MergeTest(unittest.TestCase):
         self.assertIn('g_launcher = take("MELEE_YOUGAME_LAUNCHER") == "1" && !g_stdio;', link)
         # Neither the launcher's bridge nor its hybrid (extension on, MELEE_YOUGAME_MATCH_BRIDGE=1) is an app session.
         self.assertIn("bool active() { return g_stdio || (!g_launcher && !g_match_bridge && !g_bridge_url.empty()", link)
-        self.assertIn("bool session() { return active() || (launcher() && g_launcher_session.load()); }", link)
+        self.assertIn("bool session() { return active() || lan::on() || (launcher() && g_launcher_session.load()); }", link)
         online = source("port/runtime/hle/slippi_online.cpp")
         # Slippi's account, start-up and the app's friends page stay on the app check.
         for kept in ("if (!yougame::active()) report::init(", "case CMD_LOGOUT: if (!yougame::active())",

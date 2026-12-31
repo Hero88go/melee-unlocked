@@ -267,10 +267,11 @@ class PairColourWiring(unittest.TestCase):
 
     def test_team_box_on_this_machines_doors_in_doubles(self):
         bounds = body(self.inc, 'static void mu_f4_bounds(int mine)')
-        self.assertIn('const int own = i == mine || (i == 1 && mine == 0 && mu_f4.view_ok && '
-                      'mu_lobby_local_owned(&mu_f4.view));', bounds)
+        self.assertIn('const int own = i == mine || i == mu_f4_second();', bounds)
+        # Player 2's door in Doubles is what mu_lobby_local_owned says it is; elsewhere only a LAN room has one.
+        self.assertIn('if (v->mode & MU_LOBBY_M_DOUBLES) return mu_lobby_local_owned(v) ? 1 : -1;', read('port/runtime/abi/mu_lobby_wire.h'))
         self.assertIn('const int teambox = doubles ? own && !locked && !(mu_f4.view.flags & MU_LOBBY_F_STARTED)\n'
-                      '                                    : i == mine || (host && kind == MU_LOBBY_KIND_CPU);', bounds)
+                      '                                    : own || (host && kind == MU_LOBBY_KIND_CPU);', bounds)
 
     def test_pair_colour_runs_each_frame_before_any_pick_goes_out(self):
         # The pair's colour is settled before this machine's hover or pick (so a press goes out the same frame) and

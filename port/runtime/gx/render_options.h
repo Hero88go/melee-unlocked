@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 #ifdef GX_DLSS5
@@ -576,6 +577,15 @@ struct RenderOptions {
                                      // the other builds' shader folders are never pruned from it
   std::string dump_path;      // write a text dump of draw state + shaders at dump_frame
   uint32_t dump_frame = 0;
+  // This player's name in LAN rooms (F1 > Online); empty: their YouGame or Slippi name, else Player 1234. The settings
+  // file's reader and writer, the panel and the online side (slippi_online.cpp lan_identity) all use this one.
+  static std::string live_lan_name(const std::string* set = nullptr) {
+    static std::mutex mutex;
+    static std::string value;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (set) value = *set;
+    return value;
+  }
 };
 
 // Compatibility name retained for tests and backend-facing callers from before the shared options

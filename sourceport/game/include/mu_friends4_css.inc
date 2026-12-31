@@ -1680,7 +1680,8 @@ static void mu_f4_invite(int mine)
     struct CSSCursorData* hand = mnCharSel_804A0BC0[mine];
     const char* why = NULL;
     int i;
-    if (mu_f4_doubles() || mu_lobby_lan_room(&mu_f4.view)) return;   /* Doubles: the partner tab's Invite and START (mu_f4_partner_start); a LAN room is found on the LAN page */
+    if (mu_f4_doubles()) return;   /* Doubles: the partner tab's Invite and START (mu_f4_partner_start) */
+    if (mu_lobby_lan_room(&mu_f4.view)) return;   /* a LAN room is found on the LAN page */
     if (!hand || !(HSD_PadCopyStatus[mine].trigger & HSD_PAD_A)) return;
     if (hand->x5 == 1 && hand->x6 >= MU_CSS_DOORS) why = "holding a level slider";
     else if (mu_f4.view.flags & MU_LOBBY_F_STARTED) why = "a match is being set up";
@@ -2738,6 +2739,8 @@ static void mu_f4_texts(int mine)
             mu_f4_line(0, "Z: Controls     R: Room     X: Player menu     Y: Chat");
         } else if (mu_f4_alone() && !(v && (v->flags & MU_LOBBY_F_BETA))) {
             mu_f4_line(0, "Press START to join a friend by code or name");   /* 12-07: where to type a code */
+        } else if (mu_lobby_lan_room(v) && (hint == MU_LOBBY_HINT_PLAYERS || hint == MU_LOBBY_HINT_HUMANS)) {
+            mu_f4_line(0, hint == MU_LOBBY_HINT_PLAYERS ? "Other PCs join from their LAN page" : "Needs a second PC in the room");
         } else mu_f4_line(0, hint == MU_LOBBY_HINT_PRESS_START ? "" : mu_lobby_hint_text(hint));
     }
     {   /* Tests only (MELEE_TEST_F4_HINTS=<frames>): every hint in turn, that many frames each (textcheck captures). */

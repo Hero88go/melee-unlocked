@@ -1332,7 +1332,7 @@ void own_door_mark(const Frame& f) {
   practice_menu::text(dl(), sx + pw + gap, cy - px * 0.55f, px, IM_COL32(248, 216, 28, 255), "Controls", 0.0f, true);
   // Owner 12-08 (Rivals 2's sit-out sign, top right of the door, beside HMN): Y on your door or a click on it sits out
   // and watches. The door's top is 336 units over its footer (1280 x 960 measure, capture 12-08).
-  {
+  if (!yougame::lan::hosting()) {   // (the PC that made a LAN room stays in it)
     const float r = 18 * k * s6, ex = bar.x1 - 3 * k - r, ey = bar.y0 - 336 * k + (f.team_doors ? 58 : 4) * k + r;   // under the team colour (mu_friends4_css.inc mu_f4_over_eye)
     dl()->AddCircleFilled(ImVec2(ex, ey), r, IM_COL32(26, 22, 34, 235), 24);
     dl()->AddCircle(ImVec2(ex, ey), r, IM_COL32(205, 184, 255, 255), 24, 1.6f * k);

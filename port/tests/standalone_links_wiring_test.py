@@ -30,7 +30,7 @@ class StandaloneLinksWiring(unittest.TestCase):
         self.assertIn("g_direct = g_stdio && route == transport::DatagramRoute::Ring;", LINK)
 
     def test_links_decision_reads_the_hello(self):
-        self.assertIn("const bool links_hello = g_direct || test_links_seat;", LINK)
+        self.assertIn("const bool links_hello = !lan::on() && (g_direct || test_links_seat);", LINK)
 
     def test_links_reattach_after_app_reconnect(self):
         # A self-started copy outlives the app: a new channel connection attaches to the new section.

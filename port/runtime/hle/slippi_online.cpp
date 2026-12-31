@@ -4378,8 +4378,9 @@ yougame::lan::Player lan_identity() {
   }();
   yougame::lan::Player me;
   me.id = id;
+  me.name = gx::RenderOptions::live_lan_name();   // F1 > Online
   const auto yg = yougame::identity();
-  if (yg.ok) me.name = yg.name;
+  if (me.name.empty() && yg.ok) me.name = yg.name;
   if (me.name.empty() && g_user) me.name = g_user->GetUserInfo().display_name;
   unsigned n = 0;
   for (char c : id) n = n * 31 + (unsigned char)c;
@@ -4400,7 +4401,7 @@ bool lan_page_op(int op) {
   if (op >= 0x10) { g_lan_first = op - 0x10; return true; }   // the list moved
   switch (op) {
     case 1:
-      yougame::lan::leave();   // on the menu, so in no room
+      if (watching_room().empty()) yougame::lan::leave();   // on the menu, so in no room (sat out: the watch goes on)
       lan_begin();
       g_lan_page = true;
       g_lan_first = 0;
@@ -4410,6 +4411,10 @@ bool lan_page_op(int op) {
     case 0:
       g_lan_page = false;
       yougame::lan::look(false);
+      if (yougame::lan::on() && !watching_room().empty()) {   // the page is left: so is the match watched from it
+        stop_watching_room("left the LAN page");
+        yougame::lan::leave();
+      }
       return true;
     case 2: {
       const bool back = g_lan_return;
@@ -4417,6 +4422,7 @@ bool lan_page_op(int op) {
       return back;
     }
     case 3: {   // this PC hosts: the same select as a Friends room, on this player's own code
+      if (yougame::lan::on()) stop_watching_room("this player makes a LAN room");
       lan_begin();
       ++g_lan_visit;
       const std::string home = yougame::friends_room_contract::home_room(yougame::lan::player().code);
@@ -4432,11 +4438,29 @@ bool lan_page_op(int op) {
     default: return false;
   }
 }
+// X on a room of the page: its matches in the viewer window until X again, the page is left or this player joins one.
+bool watch_lan_room(const std::string& host_id) {
+  for (const auto& f : yougame::lan::found()) {
+    if (f.id != host_id) continue;
+    if (watching_room() == f.room) {
+      stop_watching_room("X on the LAN page");
+      yougame::lan::leave();
+      return true;
+    }
+    if (!f.same_build(yougame::friends_room_key())) return false;
+    stop_watching_room("another LAN room");
+    ++g_lan_visit;
+    yougame::lan::join(f, yougame::friends_room_key());
+    return start_watching_room(f.room, "the LAN page");
+  }
+  return false;
+}
 bool join_lan_room(const std::string& host_id) {
   for (const auto& f : yougame::lan::found()) {
     if (f.id != host_id) continue;
     if (!f.same_build(yougame::friends_room_key()) || f.info.value("open", 1) <= 0) return false;
     host::log("lan: joining %s's room", f.name.c_str());
+    if (yougame::lan::on()) stop_watching_room("joining a LAN room");
     ++g_lan_visit;
     yougame::lan::join(f, yougame::friends_room_key());
     {
@@ -5515,7 +5539,7 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
     if (was && yougame::lan::on()) {   // out of the LAN room: a host's room closes with them, and the menu opens on the LAN page
       std::thread([visit = g_lan_visit.load()] {   // the leave frame first
         std::this_thread::sleep_for(std::chrono::milliseconds(400));
-        if (visit == g_lan_visit.load()) yougame::lan::leave();
+        if (visit == g_lan_visit.load() && watching_room().empty()) yougame::lan::leave();   // sat out: still there, to watch
       }).detach();
       g_lan_return = true;
     }
@@ -5641,8 +5665,12 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
       case MU_LOBBY_OP_SIT_OUT: {   // the eye on this player's own door: watch the room's match instead of playing it
         const std::string room = lobby.control->view().room;
         if (room.empty()) break;
+        if (yougame::lan::hosting()) {   // the room is in this game: it would close
+          yougame::friends::events.notice("The PC that made the room can't sit out", time_ms());
+          break;
+        }
         ok = start_watching_room(room, "sat out on the Friends select");
-        if (ok) chat::system_note("You're watching this room. Its next match opens in its own window. Friends brings you back in.");
+        if (ok) chat::system_note("You're watching this room. Its next match opens in its own window. " + std::string(yougame::lan::on() ? "Pick the room again to play." : "Friends brings you back in."));
         break;
       }
       case MU_LOBBY_OP_INVITE_LINK: {   // IN1: what friends type in Join, on the clipboard
@@ -6396,6 +6424,12 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           return out;
         };
         static std::vector<Row> rows;
+        // 0x94 {8 + row}: watch that LAN room's matches, or stop.
+        if (payload[0] == 0x94 && payload_len >= 2 && payload[1] >= 8 && payload[1] < 12) {
+          const size_t row = payload[1] - 8u;
+          q.assign(1, g_lan_page && row < rows.size() && watch_lan_room(rows[row].code) ? 1 : 0);
+          return true;
+        }
         // 0x94 (LAN, lan_play.h): {1} the online menu's LAN page opens: the network is asked for rooms; {0} it closes.
         //   {2} asks whether the menu should open on it (this player just left a LAN room, or there is nothing else to
         //   play online with: not signed in to YouGame or Slippi). {3} Create a room.
@@ -6408,7 +6442,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           const auto found = yougame::lan::found();
           for (size_t at = (size_t)g_lan_first; at < found.size() && rows.size() < 4; ++at) {   // and Create a room
             const auto& f = found[at];
-            Row r; r.code = f.id; r.kind = 1; r.name = f.name.size() > 10 ? f.name : f.name + "'s room";   // a long name takes the row alone
+            Row r; r.code = f.id; r.kind = 1; r.name = f.name.size() > 10 || f.name.find(' ') != std::string::npos ? f.name : f.name + "'s room";   // "Jape's room"; "Setup 2" and long names alone
             const nlohmann::json who = f.info.value("who", nlohmann::json::array());
             const int size = std::clamp(f.info.value("size", 6), 2, 6), open = std::clamp(f.info.value("open", 1), 0, 6);
             int people = 0;
@@ -6428,8 +6462,9 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             r.rules = "Local network";
             // The line under the rows; the game adds where Z goes.
             r.line = !f.same_build(yougame::friends_room_key()) ? (f.version != yougame::build_version() ? "Their game is version " + f.version.substr(0, 12) + "." : std::string("Their mods are not yours."))
-                     : f.info.value("playing", false) ? std::string("In a match.") + (open > 0 ? "  A: Join" : "")
-                     : open <= 0 ? std::string("This room is full.")
+                     : watching_room() == f.room ? std::string("Watching.") + (open > 0 ? "  A: Join" : "") + "  X: Stop"
+                     : f.info.value("playing", false) ? std::string("In a match.") + (open > 0 ? "  A: Join" : "") + "  X: Watch"
+                     : open <= 0 ? std::string("This room is full.  X: Watch")
                                  : std::to_string(people) + (people == 1 ? " player waiting.  A: Join" : " players waiting.  A: Join");
             rows.push_back(r);
           }

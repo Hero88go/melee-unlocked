@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lan_play.h"
 #include "lan_rules.h"
+#include "../host/test_env.h"
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -31,6 +32,8 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <condition_variable>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -79,10 +82,10 @@ uint32_t random32() {
   return g();
 }
 // Tests on one PC (MELEE_TEST_LAN_LOOPBACK=1): everything stays on 127.0.0.1, so Windows Firewall asks nothing.
-bool loopback_only() { static const bool v = std::getenv("MELEE_TEST_LAN_LOOPBACK") != nullptr; return v; }
+bool loopback_only() { static const bool v = host::test_env::getenv("MELEE_TEST_LAN_LOOPBACK") != nullptr; return v; }
 // Tests at the same time: MELEE_TEST_LAN_LOOPBACK=<n> above 1 asks on ports of its own.
 int ask_port() {
-  static const int v = [] { const char* t = std::getenv("MELEE_TEST_LAN_LOOPBACK"); const int n = t ? std::atoi(t) : 1; return kAskPort + (n > 1 && n < 100 ? (n - 1) * kAskPorts : 0); }();
+  static const int v = [] { const char* t = host::test_env::getenv("MELEE_TEST_LAN_LOOPBACK"); const int n = t ? std::atoi(t) : 1; return kAskPort + (n > 1 && n < 100 ? (n - 1) * kAskPorts : 0); }();
   return v;
 }
 
@@ -236,7 +239,8 @@ class Server {
     if (listener_ != kNone) { shut(listener_); close_sock(listener_); }
     if (accept_.joinable()) accept_.join();
     std::vector<std::shared_ptr<Conn>> all;
-    { std::lock_guard<std::mutex> lock(mutex_); all = conns_; }
+    { std::lock_guard<std::mutex> lock(mutex_); all = conns_; all.insert(all.end(), watchers_.begin(), watchers_.end()); }
+    streamed_.notify_all();
     for (auto& c : all) close_conn(*c, 4004, "room closed");
     std::vector<std::thread> threads;
     { std::lock_guard<std::mutex> lock(mutex_); threads.swap(threads_); }
@@ -311,7 +315,8 @@ class Server {
     auto conn = std::make_shared<Conn>();
     Player who;
     std::string compat;
-    if (key.empty() || target.compare(0, target.find('?'), "/room/" + room_) != 0) return refuse(s, "404 Not Found", "No such room", "not_found");
+    const bool watch = target.compare(0, target.find('?'), "/watch/" + room_) == 0;   // someone who watches the room's matches
+    if (key.empty() || (!watch && target.compare(0, target.find('?'), "/room/" + room_) != 0)) return refuse(s, "404 Not Found", "No such room", "not_found");
     if (!read_ticket(param(target, "ticket"), &who, &compat)) return refuse(s, "403 Forbidden", "Bad ticket", "bad_ticket");
     if (compat != compat_) {
       log("lan: a player with another version was refused");
@@ -327,7 +332,7 @@ class Server {
       }
     }
     conn->s = s; conn->id = who.id; conn->name = who.name.empty() ? "Player" : who.name;
-    {
+    if (!watch) {
       std::lock_guard<std::mutex> lock(mutex_);
       if (kicked_.count(conn->id)) return refuse(s, "403 Forbidden", "The host removed you from this room", "kicked");
       // The seat is taken here, not once the socket is up: two PCs arriving together never share the last one.
@@ -336,6 +341,7 @@ class Server {
     const auto digest = sha1(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
     const std::string up = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
                            base64(digest.data(), digest.size()) + "\r\n\r\n";
+    if (watch) { if (conn->send(up)) watch_loop(conn); return; }
     if (!conn->send(up)) {
       std::lock_guard<std::mutex> lock(mutex_);
       if (std::none_of(conns_.begin(), conns_.end(), [&](const ConnPtr& c) { return c->id == conn->id; })) rules_.leave(conn->id);
@@ -345,6 +351,58 @@ class Server {
     read_loop(conn);
     gone(conn);
   }
+  // ---- the room's match for those who watch it (yougame_live_stream.h) ----
+  // The players' games send the match's recording as "rs" frames. One player's is kept, from its header on, and each
+  // watcher is sent all of it so far and then the rest, by its own thread: a slow one never holds the room up.
+  void take_stream(const ConnPtr& c, const json& m) {   // mutex_ held
+    const std::string b = m.value("b", json()).is_string() ? m["b"].get<std::string>() : std::string();
+    const bool header = b.compare(0, 5, "WUdSU") == 0;   // "YGRS", the recording's first bytes, in base64
+    if (header) {
+      const bool other_streams = !stream_from_.empty() && stream_from_ != c->id;
+      if (other_streams) return;
+      stream_from_ = c->id; stream_.clear(); stream_bytes_ = 0; ++stream_number_;
+      log("lan: " + c->name + "'s game sends the match out for who watches");
+    } else if (stream_from_.empty()) {
+      if (rules_.playing()) c->send(text({{"t", "rs_header"}}));   // the one who sent it left: this one from its start
+      return;
+    } else if (stream_from_ != c->id) return;
+    if (stream_bytes_ > kStreamMax) return;
+    stream_.push_back(text({{"t", "rs"}, {"b", b}}));
+    stream_bytes_ += stream_.back().size();
+    streamed_.notify_all();
+  }
+  void watch_loop(const ConnPtr& c) {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      watchers_.push_back(c);
+      log("lan: " + c->name + " watches (" + std::to_string(watchers_.size()) + ")");
+    }
+    size_t at = 0;
+    int number = 0;
+    while (!c->dead && !stopping_) {
+      std::vector<std::string> out;
+      {
+        std::unique_lock<std::mutex> lock(mutex_);
+        streamed_.wait_for(lock, std::chrono::milliseconds(100), [&] { return stopping_ || number != stream_number_ || at < stream_.size(); });
+        if (number != stream_number_) {   // another match
+          if (number) out.push_back(text({{"t", "reset"}}));
+          number = stream_number_; at = 0;
+        }
+        while (at < stream_.size() && out.size() < 64) out.push_back(stream_[at++]);
+      }
+      for (const auto& f : out) if (!c->send(f)) break;
+      // What a watcher says (pings, its goodbye) needs no answer; the end of its socket ends this.
+      fd_set set;
+      FD_ZERO(&set); FD_SET(c->s, &set);
+      timeval none{0, 0};
+      char skip[512];
+      if (select((int)c->s + 1, &set, nullptr, nullptr, &none) > 0 && ::recv(c->s, skip, sizeof skip, 0) <= 0) break;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    watchers_.erase(std::remove(watchers_.begin(), watchers_.end(), c), watchers_.end());
+    log("lan: " + c->name + " stopped watching");
+  }
+
   json roster() const {
     json out = json::array();
     int slot = 0;
@@ -377,6 +435,7 @@ class Server {
     if (it == conns_.end()) return;   // replaced by the same player's newer connection
     conns_.erase(it);
     rules_.leave(c->id);
+    if (stream_from_ == c->id) stream_from_.clear();
     ++revision_;
     log("lan: " + c->name + " left (" + std::to_string(conns_.size()) + " PCs)");
     to_all({{"t", "leave"}, {"player", c->id}, {"participants", roster()}, {"players", roster()}, {"revision", revision_},
@@ -422,8 +481,9 @@ class Server {
     if (std::find(conns_.begin(), conns_.end(), c) == conns_.end()) return false;
     if (t == "ping") { c->send(text({{"t", "pong"}, {"at", m.value("at", json())}})); return true; }
     if (t == lobby::kType) { deliver(c, rules_.frame(c->id, m)); return true; }
-    if (t == "finish") { deliver(c, rules_.finish(m)); return true; }
-    if (t == "end-session") { deliver(c, rules_.end_session(m)); return true; }
+    if (t == "rs") { take_stream(c, m); return true; }
+    if (t == "finish") { deliver(c, rules_.finish(m)); if (!rules_.playing()) stream_from_.clear(); return true; }
+    if (t == "end-session") { deliver(c, rules_.end_session(m)); if (!rules_.playing()) stream_from_.clear(); return true; }
     if (t == "leave") return false;
     if (t == "msg") {
       json out = {{"t", "msg"}, {"from", c->id}, {"d", m.value("d", json())}};
@@ -457,6 +517,13 @@ class Server {
   std::map<std::string, bool> kicked_;
   int revision_ = 0;
   std::string reached_;
+  static constexpr size_t kStreamMax = 12u << 20;   // (a player sends 8 MiB of a match at most, a third more as text)
+  std::vector<ConnPtr> watchers_;
+  std::condition_variable streamed_;
+  std::deque<std::string> stream_;   // the running match so far, as the frames a watcher gets
+  size_t stream_bytes_ = 0;
+  std::string stream_from_;          // whose game sends it, empty between matches
+  int stream_number_ = 0;
 };
 
 // ---- finding ----
@@ -725,6 +792,10 @@ json answer(const json& q) {
     if (compat.empty() && q.count("lobby") && q["lobby"].is_object()) compat = q["lobby"].value("compatibility", std::string());
     return good({{"url", g_url}, {"ticket", make_ticket(g_me, compat.empty() ? g_compat : compat)}, {"room", g_room}, {"queue", "private"},
                  {"player", {{"id", g_me.id}, {"name", g_me.name}}}, {"rank", "Unranked"}});
+  }
+  if (type == "liveWatch") {
+    if (g_url.empty()) return {{"ok", false}, {"error", "The LAN room is closed"}, {"code", "no_room"}};
+    return good({{"url", g_url}, {"watch", "/watch/" + g_room}, {"ticket", make_ticket(g_me, g_compat)}});
   }
   return {{"ok", false}, {"error", "Not on a LAN"}, {"code", "unsupported"}};
 }

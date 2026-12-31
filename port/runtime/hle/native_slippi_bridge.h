@@ -124,7 +124,7 @@ inline bool command_payload_valid(uint8_t cmd, const uint8_t* payload, uint32_t 
                                   (payload && payload_len == 2 && payload[0] == 0x69) ||   // a lobby's short code (owner 12-01)
                                   (payload && payload_len == 3 && payload[0] == 0x91) ||   // a plugin row's label half
                                   (payload && payload_len == 2 && payload[0] == 0x92) ||   // a plugin row chosen
-                                  (payload && payload_len == 2 && payload[0] == 0x94 && (payload[1] <= 3 || (payload[1] >= 0x10 && payload[1] < 0x80))) ||   // the LAN page (slippi_online.cpp lan_page_op)
+                                  (payload && payload_len == 2 && payload[0] == 0x94 && (payload[1] <= 3 || (payload[1] >= 8 && payload[1] < 12) || (payload[1] >= 0x10 && payload[1] < 0x80))) ||   // the LAN page (slippi_online.cpp lan_page_op)
                                   (payload && payload_len == 2 && payload[0] == 0x70 && payload[1] == 1) ||   // poll from the main menu
                                   (payload && payload_len == 2 && payload[0] >= 0x71 && payload[0] <= 0x73) ||   // the lobby beta's page (yg_page.h)
                                   (payload && payload_len == 5 && payload[0] == 0x77) ||

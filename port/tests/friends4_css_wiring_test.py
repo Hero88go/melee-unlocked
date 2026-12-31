@@ -125,12 +125,12 @@ class Screen(unittest.TestCase):
                      'door->sel_icon = (u8) icon;'):
             self.assertIn(step, draw)
         doors = body(self.inc, 'static void mu_f4_doors(CSSData* css, int mine)')
-        self.assertIn('if (i == mine || (i == 1 && mu_lobby_local_owned(&mu_f4.view))) continue;', doors)
+        self.assertIn('if (i == mine || i == mu_f4_second()) continue;', doors)
         self.assertIn('if (sig == mu_f4.sig[i] && !reopen) continue;', doors)
 
     def test_a_person_s_door_closed_by_the_rebuild_is_drawn_again(self):
         doors = body(self.inc, 'static void mu_f4_doors(CSSData* css, int mine)')
-        self.assertIn('reopen = mu_friends_css_frames >= 2 && s->kind == MU_LOBBY_KIND_HUMAN &&', doors)
+        self.assertIn('reopen = mu_friends_css_frames >= 2 && (s->kind == MU_LOBBY_KIND_HUMAN || s->kind == MU_LOBBY_KIND_LOCAL) &&', doors)
         self.assertIn('mnCharSel_803F0DFC.doors[i].p_kind != Gm_PKind_Human;', doors)
         self.assertLess(doors.index('reopen ='), doors.index('mu_f4_draw(css, i, s);'))
 
@@ -146,7 +146,7 @@ class Screen(unittest.TestCase):
         self.assertIn('const int toggle = host && kind != MU_LOBBY_KIND_HUMAN && (doubles || kind != MU_LOBBY_KIND_LOCAL);', bounds)
         # Doubles: the team box picks the pair's colour on this machine's doors (doubles_pair_colour_test.py).
         self.assertIn('const int teambox = doubles ? own && !locked && !(mu_f4.view.flags & MU_LOBBY_F_STARTED)\n'
-                      '                                    : i == mine || (host && kind == MU_LOBBY_KIND_CPU);', bounds)
+                      '                                    : own || (host && kind == MU_LOBBY_KIND_CPU);', bounds)
 
     def test_rules_are_exactly_the_six_and_only_the_host_sends_them(self):
         rules = body(self.inc, 'static void mu_f4_rules(CSSData* css)')
@@ -190,7 +190,7 @@ class Screen(unittest.TestCase):
         self.assertLess(draw.index('door->sel_icon_prev = door->sel_icon;'), draw.rindex('mnCharSel_8025DB34((u8) i);'))
         hand = body(self.inc, 'static int mu_friends4_view_hand(u8 port)')
         self.assertIn('port == mu_f4_mine()', hand)
-        self.assertIn('mu_lobby_local_owned', hand)
+        self.assertIn('mu_f4_second()', hand)
         patch = (ROOT / 'sourceport/patches/melee-native.patch').read_text(errors='replace')
         self.assertRegex(patch, r'\+\s+door = cursor->x6;|if \(mu_friends4_view_hand\(port\)\) goto update_display;')
         self.assertIn('if (mu_friends4_view_hand(port)) goto update_display;', patch)
@@ -772,7 +772,7 @@ using s8 = int8_t;
 struct PADStatus { u16 button = 0; int stickX = 0, stickY = 0; int err = 0; };
 constexpr int PAD_ERR_NO_CONTROLLER = -1, PAD_BUTTON_START = 0x1000, PAD_BUTTON_B = 0x200, PAD_BUTTON_A = 0x100;
 constexpr int MU_LOBBY_WANT_FIND = 0, MU_LOBBY_WANT_P2 = 2, MU_LOBBY_WANT_PROAI = 4;
-struct { int view_ok = 1, partner_source = -1, partner_b_held = 0, partner_want = 0, curtain = 0, cancel_held = 0, cancel_mask = 0, menu_door = 0, settle = 0, pad_known = 0, pad_used = 0; unsigned short pad_held[4]{}; unsigned short join_held[4]{}, menu_eat = 0; MuLobbyView view{}; PADStatus extra[2]{}; } lobby;
+struct { unsigned char pad_there[4] = {}; int view_ok = 1, partner_source = -1, partner_b_held = 0, partner_want = 0, curtain = 0, cancel_held = 0, cancel_mask = 0, menu_door = 0, settle = 0, pad_known = 0, pad_used = 0; unsigned short pad_held[4]{}; unsigned short join_held[4]{}, menu_eat = 0; MuLobbyView view{}; PADStatus extra[2]{}; } lobby;
 void mu_lobby_menu_think(PADStatus*) {}   // KP2's door menu: not open in these samples
 void mu_lobby_settings_think(PADStatus*) {}   // LS2's Lobby settings: the beta's only, never open in these samples
 int screen = 1, requests = 0, op = -1, arg = -1;
@@ -833,7 +833,26 @@ int main() {
     sample(pads,PAD_BUTTON_START | PAD_BUTTON_A | PAD_BUTTON_B);
     assert(requests == 1 && lobby.partner_source == -1 && pads[1].err == 0 && pads[1].button == 0 && pads[1].stickX == 0);
     assert(lobby.partner_want == MU_LOBBY_WANT_PROAI && pads[0].stickX == 10);
-    screen = 0; sample(pads,PAD_BUTTON_A); assert(pads[3].stickX == 47 && requests == 1);
+    // A LAN room (12-31): on any door of it, another controller's A asks for one as this PC's second player; the room
+    // gives it door 3 here, which that controller then plays, its B leaving before a pick. A guest does the same.
+    requests = 0; lobby.partner_source = -1; lobby.partner_want = MU_LOBBY_WANT_FIND; lobby.partner_b_held = 0;
+    for (auto& seat : v.seats) seat = {};
+    v.mode = 0; v.my_seat = 1; v.flags = MU_LOBBY_F_ARMED | MU_LOBBY_F_KNOWN;
+    v.seats[0].kind = v.seats[1].kind = MU_LOBBY_KIND_HUMAN;
+    sample(pads, 0); sample(pads, PAD_BUTTON_A); assert(requests == 0);   // an online room: never (there it plays on alone, 12-11)
+    driver = 2; lobby.pad_used = 1;
+    v.seats[1].flags = MU_LOBBY_S_PADS;
+    sample(pads, 0); sample(pads, PAD_BUTTON_A);
+    assert(requests == 1 && op == MU_LOBBY_OP_LOCAL_SEAT && arg == 1 && lobby.partner_source == 3 && pads[1].stickX == 10);
+    v.seats[2].kind = MU_LOBBY_KIND_LOCAL;                                 // the other PC's second player: not ours
+    sample(pads, 0); assert(pads[2].stickX != 47 && pads[2].err == 0);
+    v.seats[2].flags = MU_LOBBY_S_PADS;
+    sample(pads, PAD_BUTTON_START | PAD_BUTTON_A);
+    assert(requests == 1 && pads[2].stickX == 47 && pads[2].button == PAD_BUTTON_A && pads[1].stickX == 10);
+    sample(pads, 0); sample(pads, PAD_BUTTON_B); assert(requests == 2 && arg == 0 && pads[2].button == 0);
+    v.flags |= MU_LOBBY_F_STARTED; sample(pads, PAD_BUTTON_A); assert(requests == 2 && pads[2].stickX != 47);
+    v.flags &= ~MU_LOBBY_F_STARTED;
+    screen = 0; sample(pads,PAD_BUTTON_A); assert(pads[3].stickX == 47 && requests == 2);
 }
 '''.replace('ROUTER', router).replace('TAKE', take)
         with tempfile.TemporaryDirectory(prefix='local-partner-pads-') as d:
@@ -914,7 +933,7 @@ int main() {
 
     def test_partner_cursor_and_match_input_are_wired(self):
         inc, online = read(INC), read('sourceport/game/shim/mu_online.c')
-        self.assertIn('if (mu_lobby_local_owned(&mu_f4.view)) mu_f4_local(css, 1);', inc)
+        self.assertIn('if (second >= 0) mu_f4_local(css, second);', inc)
         for op in ('MU_LOBBY_OP_LOCAL_HOVER', 'MU_LOBBY_OP_LOCAL_PICK', 'MU_LOBBY_OP_LOCAL_UNPICK'):
             self.assertIn(op, body(inc, 'static void mu_f4_local('))
         self.assertIn('kind != MU_LOBBY_KIND_LOCAL', body(inc, 'static void mu_f4_bounds('))

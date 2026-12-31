@@ -213,7 +213,7 @@ class FriendsMenuWiringTest(unittest.TestCase):
                           f'if (mu_slippi_menu_label_kind({row}))\n+' + ' ' * (indent + 4) + call + '\n+' +
                           ' ' * indent + games + '\n+#endif', patch)
         # The preview and existing Update frame retain their original ownership.
-        self.assertIn('+        anim[i] = original[source];', patch)
+        self.assertIn(' : original[source];   /* a lobby\'s card is its own: the blank preview */', patch)
         self.assertIn('+    mn_803EB6B0[MENU_KIND_8].start_frame = 140;', patch)
 
     def test_mirror_observes_the_match_service_loop(self):

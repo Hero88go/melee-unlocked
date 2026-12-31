@@ -25,7 +25,7 @@ fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 # The Lobbies page (shim/mu_lobby_page.inc) is off in these fixtures: its state for the row functions they lift.
 # Plugin rows (PR 152): their option ids, and no plugin rows in these fixtures.
-LOBBY_PAGE_STUB = ('#ifndef MU_SLP_OPT_LOBBY0\n#define MU_SLP_OPT_LOBBY0 20\n#endif\nstatic int lobby_page, lobby_n;\n'
+LOBBY_PAGE_STUB = ('#ifndef MU_SLP_OPT_LOBBY0\n#define MU_SLP_OPT_LOBBY0 20\n#endif\nstatic int lobby_page, lobby_lan, lobby_n;\n'
                    '#ifndef MU_SLP_OPT_PLUGIN0\n#define MU_SLP_OPT_PLUGIN0 30\n#define MU_SLP_PLUGIN_ROWS 4\n#endif\n'
                    'static unsigned char plugin_row_enabled[MU_SLP_PLUGIN_ROWS];\nstatic int plugin_row_of(int) { return -1; }\n')
 

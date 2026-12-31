@@ -24,7 +24,7 @@ class LinksFalseWiring(unittest.TestCase):
         self.assertIn("l->is_boolean() && !l->get<bool>()", seat)
 
     def test_decision_follows_the_roster(self):
-        self.assertIn("const bool links_hello = g_direct || test_links_seat;\n  bool links_mode = links_hello;", LINK)
+        self.assertIn("const bool links_hello = !lan::on() && (g_direct || test_links_seat);   // a LAN match: own sockets, straight to each PC\n  bool links_mode = links_hello;", LINK)
         decide = body(LINK, "const auto decide_transport = [&]")
         self.assertIn("if (!links_hello) return;", decide)
         self.assertIn("!transport::any_seat_without_links(participants)", decide)
@@ -53,7 +53,7 @@ class LinksFalseWiring(unittest.TestCase):
         self.assertIn('std::getenv("YOUGAME_UDP_PORT")', body(LINK, "const auto open_own_udp = [&]() -> std::string"))
 
     def test_unix_broker_has_no_own_sockets(self):
-        self.assertIn("#ifdef _WIN32\n  const bool own_udp_allowed = true;\n#else\n  const bool own_udp_allowed = !g_broker;\n#endif", LINK)
+        self.assertIn("#ifdef _WIN32\n  const bool own_udp_allowed = true;\n#else\n  const bool own_udp_allowed = !brokered_now();\n#endif", LINK)
 
     def test_match_enet_stays_native_until_the_next_search(self):
         select = body(LINK, "void select_match_transport(bool slippi)")

@@ -246,7 +246,7 @@ static void yg_root_frame(HSD_GObj* menu, int idle)
 #define YG_BAR "\x81\x62"
 static const char* yg_beta_line(int row)
 {
-    if (!yg_active || yg_root || slippi_submenu || !yg_img[0].ok) return NULL;   /* keep the main menu's stock row descriptions */
+    if (!yg_active || yg_root || slippi_submenu || lobby_lan || !yg_img[0].ok) return NULL;   /* keep the main menu's stock row descriptions */
     if (yg_layout == 1) {   /* the owner's OJ1F / OJ2F lines; the brackets and the plus are the font's own glyphs */
         if (yg_area == 5) return "A: type, START: join\x81\x69" "pasted links work too\x81\x6A";
         if (yg_area == 2) return "Up: Join.  Type a name or code, or paste a link \x81\x69" "Ctrl\x81\x7B" "V\x81\x6A.";
