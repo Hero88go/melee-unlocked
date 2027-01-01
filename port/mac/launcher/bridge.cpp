@@ -280,7 +280,7 @@ json stages() {
   const st::View v = st::view();
   json cards = json::array(), mine = json::array();
   for (const auto& c : v.cards) cards.push_back(stage_card(c));
-  for (const auto& l : g_exported) mine.push_back({{"name", u8s(l.name)}, {"problem", u8s(l.problem)}});
+  for (const auto& l : g_exported) mine.push_back({{"name", u8s(l.name)}, {"problem", u8s(l.problem)}, {"unnamed", l.unnamed}});
   using S = st::Upload::Step;
   const S step = v.upload.step;
   return {{"asked", g_stages_asked}, {"tab", int(v.tab)}, {"query", u8s(v.query)}, {"loading", v.loading}, {"moderator", v.moderator}, {"signed_in", v.signed_in},

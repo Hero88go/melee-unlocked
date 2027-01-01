@@ -611,6 +611,7 @@ std::string picture(const std::string& id) {
   return {};
 }
 
+constexpr const wchar_t* kOwnStage = L"Your latest stage";
 std::vector<Local> exported() {
   std::vector<std::pair<fs::file_time_type, Local>> found; std::error_code ec;
   for (const auto& e : fs::directory_iterator(game_dir() / "Mods" / "StageBuilder" / "exports", ec)) {
@@ -621,6 +622,22 @@ std::vector<Local> exported() {
     else l.problem = check_stage(l.json, &l.host, &name);
     if (name.empty() || name == "Stage Builder" || name == "Custom stage") name = e.path().stem().u8string();
     l.name = wide(name); found.emplace_back(e.last_write_time(fe), std::move(l));
+  }
+  // The stage in the builder, which the game saves by itself while it is built (the same text an export holds): nobody
+  // found Export, and no stage was up five days after this page opened (owner 01-01). An older export of it is left out.
+  const fs::path own = game_dir() / "Mods" / "StageBuilder" / "ingame_stage.json"; std::error_code oe;
+  if (fs::is_regular_file(own, oe) && fs::file_size(own, oe) <= 2 * 1024 * 1024) {
+    Local l; l.file = own; l.json = read_file(own); std::string name; const auto at = fs::last_write_time(own, oe);
+    if (check_stage(l.json, &l.host, &name).empty()) {   // an empty stage, or one not finished, is not offered
+      const bool named = !name.empty() && name != "Stage Builder" && name != "Custom stage";
+      l.name = named ? wide(name) : std::wstring(kOwnStage); l.unnamed = !named;
+      bool same = false;
+      for (auto i = found.begin(); i != found.end();) {
+        if (i->second.json == l.json) same = true;
+        if (named && i->second.name == l.name && i->second.json != l.json && i->first <= at) i = found.erase(i); else ++i;
+      }
+      if (!same) found.emplace_back(at, std::move(l));
+    }
   }
   std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
   std::vector<Local> out; for (auto& f : found) out.push_back(std::move(f.second)); return out;
@@ -652,7 +669,9 @@ void prepare(const Local& stage) {
       for (const char* n : {"card", "replays", "game.log"}) fs::remove_all(dir / n, ec);
       fs::create_directories(in, ec); fs::create_directories(dir, ec);
       for (const auto& e : fs::directory_iterator(dir, ec)) if (e.path().extension() == ".ppm") { std::error_code gone; fs::remove(e.path(), gone); }
-      write_file(dir / "input.txt", kScript); fs::copy_file(stage.file, in / "stage.sbstage", fs::copy_options::overwrite_existing, ec);
+      write_file(dir / "input.txt", kScript);
+      if (stage.file.extension() == ".json") write_file(in / "stage.sbstage", sbstage(stage.json, narrow(stage.name), stage.host));   // the builder's own save
+      else fs::copy_file(stage.file, in / "stage.sbstage", fs::copy_options::overwrite_existing, ec);
       auto at = [&](const char* n) { return (dir / n).u8string(); };
       const int code = h.run_game({"--hidden", "--volume", "0", "--fast", "--dlss", "off", "--time-base", "1", "--window", "1280x720", "--widescreen", "--card-dir", at("card"), "--replay-dir", at("replays"),
                                    "--log-file", at("game.log"), "--settings-path", at("settings.ini"), "--user-dir", at("user"), "--script", at("input.txt"),

@@ -240,13 +240,13 @@ struct StageUpload: View {
     VStack(alignment: .leading, spacing: 12) {
       Text(L("Upload a stage")).font(.title2.bold())
       if mine.isEmpty {
-        Text(L("You haven't exported a stage yet. In the game, open the Stage Builder, build your stage, open its menu and pick Export. It shows up here."))
+        Text(L("You haven't built a stage yet. In the game, open the Stage Builder and build one. It shows up here by itself."))
           .fixedSize(horizontal: false, vertical: true)
       } else {
         HStack(alignment: .top, spacing: 14) {
           VStack(alignment: .leading, spacing: 6) {
-            Text(L("Pick one you exported in the Stage Builder:")).font(.callout).foregroundStyle(.secondary)
-            List(mine.indices, id: \.self, selection: $pick) { i in Text(mine[i]["name"].s) }.frame(width: 230, height: 130)
+            Text(L("Pick one of your stages:")).font(.callout).foregroundStyle(.secondary)
+            List(mine.indices, id: \.self, selection: $pick) { i in Text(mine[i]["unnamed"].b ? L(mine[i]["name"].s) : mine[i]["name"].s) }.frame(width: 230, height: 130)
           }
           VStack(alignment: .leading, spacing: 6) {
             ZStack {
@@ -277,7 +277,7 @@ struct StageUpload: View {
     .onAppear { if pick == nil && !store.stages["exported"].a.isEmpty { pick = 0 } }
     .onChange(of: pick) {
       guard let n = pick, mine.indices.contains(n) else { return }
-      name = String(mine[n]["name"].s.prefix(32))
+      name = mine[n]["unnamed"].b ? "" : String(mine[n]["name"].s.prefix(32))
       Core.act("stage_prepare", ["n": n])
     }
     .onChange(of: step) { if step == "done" { close() } }

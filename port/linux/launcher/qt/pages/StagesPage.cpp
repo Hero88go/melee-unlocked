@@ -181,14 +181,14 @@ void StagesPage::upload(QPainter& p, const stages::View& v, double W, double H) 
   fill_box(p, x, y, 560, 494, 12, P.page); line_box(p, x, y, 560, 494, 12, P.line_strong);
   melee_text::draw(p, L("Upload a stage"), ix, y + 18, 30, Qt::white);
   if (mine_.empty()) {
-    paragraph(p, L("You haven't exported a stage yet. In the game, open the Stage Builder, build your stage, open its menu and pick Export. It shows up here."), QRectF(ix, y + 60, 512, 90), P.text2);
+    paragraph(p, L("You haven't built a stage yet. In the game, open the Stage Builder and build one. It shows up here by itself."), QRectF(ix, y + 60, 512, 90), P.text2);
   } else {
-    tx(p, L("Pick one you exported in the Stage Builder:"), ix, y + 56, f13, P.text2);
+    tx(p, L("Pick one of your stages:"), ix, y + 56, f13, P.text2);
     mine_area_ = QRectF(ix, y + 80, 236, 110); up_skip_ = std::clamp(up_skip_, 0, std::max(0, int(mine_.size()) - 3));
     for (int i = 0; i < 3 && i + up_skip_ < int(mine_.size()); ++i) {
       const int n = i + up_skip_; const bool on = n == up_pick_; const QRectF r(ix, y + 80 + i * 36, 236, 31);
       fill_box(p, r.x(), r.y(), 236, 31, 7, on ? P.accent2 : hot(S_PICK, n) ? P.raised : P.shell); line_box(p, r.x(), r.y(), 236, 31, 7, P.line_strong);
-      tx(p, q(mine_[n].name), ix + 12, r.y() + 7, f13, on ? QColor(Qt::white) : P.text2, 212);
+      tx(p, mine_[n].unnamed ? L10(q(mine_[n].name)) : q(mine_[n].name), ix + 12, r.y() + 7, f13, on ? QColor(Qt::white) : P.text2, 212);
       if (!sending) hit(r, S_PICK, n);
     }
     if (mine_.size() > 3) { const double th = std::max(24.0, 103.0 * 3 / mine_.size()); fill_box(p, ix + 240, y + 80, 4, 103, 2, P.soft_shell); fill_box(p, ix + 240, y + 80 + (103 - th) * up_skip_ / (mine_.size() - 3), 4, th, 2, P.dim); }
@@ -269,7 +269,7 @@ void StagesPage::paintEvent(QPaintEvent*) {
 
 void StagesPage::pick(int n) {
   if (n < 0 || n >= int(mine_.size())) return;
-  up_pick_ = n; stages::upload_close(); name_->setText(q(mine_[n].name).left(32));
+  up_pick_ = n; stages::upload_close(); name_->setText(mine_[n].unnamed ? QString() : q(mine_[n].name).left(32));
   if (mine_[n].problem.empty()) stages::prepare(mine_[n]);
 }
 void StagesPage::trigger(int act, int arg) {

@@ -130,10 +130,10 @@ void stage_upload(HDC dc, const stages::View& v, double bottom) {
   const auto& up = v.upload; using Step = stages::Upload::Step;
   const bool sending = up.step == Step::Sending;
   if (g_st_mine.empty()) {
-    paragraph(dc, L"You haven't exported a stage yet. In the game, open the Stage Builder, build your stage, open its menu and pick Export. It shows up here.", R(ix, y + 60, 512, 90), g_f13, P.text2);
+    paragraph(dc, L"You haven't built a stage yet. In the game, open the Stage Builder and build one. It shows up here by itself.", R(ix, y + 60, 512, 90), g_f13, P.text2);
     for (HWND e : {g_st_name, g_st_about}) if (e && IsWindowVisible(e)) ShowWindow(e, SW_HIDE);
   } else {
-    tx(dc, L"Pick one you exported in the Stage Builder:", ix, y + 56, g_f13, P.text2);
+    tx(dc, L"Pick one of your stages:", ix, y + 56, g_f13, P.text2);
     g_st_up_area = R(ix, y + 80, 236, 110); g_st_up_skip = std::clamp(g_st_up_skip, 0, std::max(0, (int)g_st_mine.size() - 3));
     for (int i = 0; i < 3 && i + g_st_up_skip < (int)g_st_mine.size(); ++i) {
       const int n = i + g_st_up_skip; const bool on = n == g_st_up_pick; const double ry = y + 80 + i * 36;
@@ -216,7 +216,7 @@ bool stages_wheel(POINT p, int delta) {
 void stages_pick(int n) {
   if (n < 0 || n >= (int)g_st_mine.size()) return;
   g_st_up_pick = n; stages::upload_close();
-  std::wstring name = g_st_mine[n].name; if (name.size() > 32) name.resize(32); SetWindowTextW(g_st_name, name.c_str());
+  std::wstring name = g_st_mine[n].unnamed ? L"" : g_st_mine[n].name; if (name.size() > 32) name.resize(32); SetWindowTextW(g_st_name, name.c_str());
   if (g_st_mine[n].problem.empty()) stages::prepare(g_st_mine[n]);
 }
 void stages_play() { toast(L"In the game: VS Mode, then Custom stage on the stage select."); if (g_cb.play_offline) g_cb.play_offline(); }
