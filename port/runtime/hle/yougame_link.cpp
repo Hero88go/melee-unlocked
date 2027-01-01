@@ -6357,6 +6357,13 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
             const std::string key = std::to_string(st.host) + "/" + std::to_string(lobby_session->my_seat()) + "/" +
                                     room->host_connection;
             if (key != lobby_host_logged) {
+              // A player who opens their own room again while someone stayed in it is not its host: said once, so it does
+              // not read as another player's room (dbbadabf 12-29: "made my own lobby and i joined pgps room instead").
+              if (lobby_host_logged.empty() && search.lobby_room.empty() && !queued_room && !lan::on() && st.host >= 0 &&
+                  st.host < lobby::kSeatsMax && st.host != lobby_session->my_seat() && lobby_session->my_seat() >= 0) {
+                const std::string who = st.seats[(size_t)st.host].name;
+                friends::events.notice((who.empty() ? std::string("Someone") : who) + " was still in your room and is its host now", now_ms());
+              }
               lobby_host_logged = key;
               host::log("friends lobby: host seat %d, my seat %d, room host connection %s", st.host,
                         lobby_session->my_seat(), ranked::log_text(room->host_connection, 12).c_str());
