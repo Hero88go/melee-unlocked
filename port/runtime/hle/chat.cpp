@@ -9,6 +9,7 @@
 #include "../host/lobby_beta.h"
 #include "yougame_link.h"
 #include "party_desktop.h"
+#include "name_titles.h"
 #include <thread>
 
 #include <algorithm>
@@ -253,6 +254,7 @@ void note(const std::string& text) {
 
 std::string clean_name(const std::string& n) {
   std::string s = wire::sanitize(n, 24);
+  s = name_titles::without(s);   // no typed "Moderator" (01-01)
   s.erase(std::remove(s.begin(), s.end(), '|'), s.end());
   return s.empty() ? std::string("Player") : s;
 }

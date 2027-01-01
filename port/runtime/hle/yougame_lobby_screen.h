@@ -4,6 +4,7 @@
 #pragma once
 #include "yougame_lobby.h"
 #include "../abi/mu_lobby_wire.h"
+#include "name_titles.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -186,7 +187,7 @@ inline MuLobbyView screen_view(const Control::View& v, const ScreenFlags& f) {
     const bool other = s.kind == Kind::Human && i != v.my_seat;
     d.route = other ? route_code(v.links[i].route) : MU_LOBBY_ROUTE_NONE;
     d.rtt_ms = d.route != MU_LOBBY_ROUTE_NONE && v.links[i].rtt >= 0 ? (unsigned short)std::min(v.links[i].rtt, 9999) : 0;
-    if (s.kind == Kind::Human || s.kind == Kind::Local) screen_name(s.name, d.name);
+    if (s.kind == Kind::Human || s.kind == Kind::Local) screen_name(name_titles::without(s.name), d.name);
   }
   return out;
 }

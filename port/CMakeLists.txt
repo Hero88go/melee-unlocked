@@ -430,6 +430,10 @@ add_executable(port_replay_mark_test tests/replay_mark_test.cpp runtime/hle/nati
 target_include_directories(port_replay_mark_test PRIVATE runtime/hle runtime/host third_party)
 target_compile_features(port_replay_mark_test PRIVATE cxx_std_17)
 add_test(NAME port_replay_mark COMMAND port_replay_mark_test)
+add_executable(port_name_titles_test tests/name_titles_test.cpp)
+target_include_directories(port_name_titles_test PRIVATE runtime/hle)
+target_compile_features(port_name_titles_test PRIVATE cxx_std_17)
+add_test(NAME port_name_titles COMMAND port_name_titles_test)
 # LAN rooms (lan_play.h): the room's rules, two people on one PC, and the whole of it over real sockets on 127.0.0.1.
 add_executable(port_lan_rules_test tests/lan_rules_test.cpp)
 add_executable(port_lan_second_pad_test tests/lan_second_pad_test.cpp)

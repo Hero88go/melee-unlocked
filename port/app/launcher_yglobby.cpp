@@ -6,6 +6,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "../runtime/hle/name_titles.h"
 #include "../runtime/hle/lobby_code.h"
 #include "../runtime/hle/party_desktop.h"
 #include "launcher_yglobby.h"
@@ -60,6 +61,7 @@
 #pragma comment(lib, "msimg32.lib")
 
 namespace launcher::yglobby {
+bool tag_holder(const std::string& username);   // a tag of this community (DEV, ...) belongs to this YouGame account
 namespace {
 
 #include "launcher_yglobby_badges.inc"
@@ -215,6 +217,11 @@ std::wstring wide(const std::string& s) {
   std::wstring w(n, L'\0'); MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), w.data(), n); return w;
 }
 std::string str(const json& o, const char* k) { return o.is_object() && o.count(k) && o[k].is_string() ? o[k].get<std::string>() : std::string(); }
+// A player's own display name, as shown here: "Moderador", "Admin" and the like only stay with an account that holds a tag.
+std::string person_name(const json& o) {
+  const std::string name = str(o, "name"), user = str(o, "username");
+  return name.empty() || tag_holder(user) ? name : name_titles::without(name, user);
+}
 int num(const json& o, const char* k, int d = 0) { return o.is_object() && o.count(k) && o[k].is_number() ? (int)o[k].get<double>() : d; }
 
 void parse_counts(const json& c, Data& d) {
@@ -1018,7 +1025,7 @@ void merge_friend_watches(Data& d, const launcher::yougame::Account& account) {
         if (cached.size() >= 20) break;
         const std::string code = str(m, "room");
         if (!::yougame::friends_room_contract::valid_code(code) || !m.count("friend") || !m["friend"].is_object()) continue;
-        const std::wstring username = wide(str(m["friend"], "username")), name = wide(str(m["friend"], "name"));
+        const std::wstring username = wide(str(m["friend"], "username")), name = wide(person_name(m["friend"]));
         if (username.empty()) continue;
         Live live; live.code = wide(code); live.what = L"Friends match"; live.kind = 1; live.viewers = -1;
         const std::string mode = str(m, "mode");
@@ -1082,7 +1089,7 @@ void parse_players(const json& players, Data& d) {
       d.me_listed = true;                                // and YouGame's Online count has you already
     }
     if (!q.is_object() || str(q, "friend") == "you") continue;   // you are on your own card, not in the list
-    Player x; x.name = wide(str(q, "name")); x.code = wide(str(q, "username"));
+    Player x; x.name = wide(person_name(q)); x.code = wide(str(q, "username"));
     if (x.name.empty()) x.name = x.code;
     if (x.name.empty()) continue;
     x.main = -1; x.in_match = str(q, "status") == "in_match";
@@ -1126,13 +1133,13 @@ void merge_friends(const json& j, Data& d) {
     }
     const bool on = f.value("online", false) || f.value("here", false);
     if (!found && !on && !pending) {
-      Player x; x.code = user; x.name = wide(str(f, "name")); if (x.name.empty()) x.name = user;
+      Player x; x.code = user; x.name = wide(person_name(f)); if (x.name.empty()) x.name = user;
       x.friend_ = true; x.link = friend_reply::Friends; x.main = -1; x.rating = rating;
       d.offline_friends.push_back(x);
       continue;
     }
     if (found) continue;
-    Player x; x.code = user; x.name = wide(str(f, "name")); if (x.name.empty()) x.name = user;
+    Player x; x.code = user; x.name = wide(person_name(f)); if (x.name.empty()) x.name = user;
     x.friend_ = !pending; x.link = pending ? relation : friend_reply::Friends; x.main = -1; x.rating = rating;
     d.players.push_back(x); ++added;
   }
@@ -1145,7 +1152,7 @@ void parse_live(const json& live, Data& d) {
     if (!m.is_object() || str(m, "code").empty() || !m.count("players") || !m["players"].is_array()) continue;
     Live x; x.code = wide(str(m, "code"));
     const auto& ps = m["players"]; const size_t half = (ps.size() + 1) / 2;
-    for (size_t i = 0; i < ps.size(); ++i) { Side side{-1, wide(str(ps[i], "name"))}; (i < half ? x.a : x.b).push_back(side); }
+    for (size_t i = 0; i < ps.size(); ++i) { Side side{-1, wide(person_name(ps[i]))}; (i < half ? x.a : x.b).push_back(side); }
     const std::string q = str(m, "queue"), mode = str(m, "mode");
     x.kind = q == "tournament" ? 3 : mode.find("team") != std::string::npos ? 2 : q == "ranked" ? 0 : 1;
     x.what = q == "tournament" ? L"Tournament" : q == "ranked" ? L"Ranked" : mode.find("team") != std::string::npos ? L"Teams" : L"Unranked";
@@ -1576,7 +1583,7 @@ void work(std::string version) {
           for (const auto& e : b["top"]) {
             if (!e.is_object()) continue;
             auto number=[&](const char* key) {return e.count(key) && e[key].is_number() ? (int)e[key].get<double>() : -1;};
-            l.data.leaders.push_back({wide(str(e,"name")),wide(str(e,"username")),number("place"),number("rating"),number("wins"),number("matches")});
+            l.data.leaders.push_back({wide(person_name(e)),wide(str(e,"username")),number("place"),number("rating"),number("wins"),number("matches")});
             if(l.data.leaders.size()==10) break;
           }
           for (const auto& t : b["top"]) { const std::string u = str(t, "username"), a = str(t, "avatar_url"); if (!u.empty() && a.rfind("https://", 0) == 0) board[u] = a; }
@@ -2789,6 +2796,13 @@ std::string row_username(const Player& p) {
   return u;
 }
 }  // namespace
+bool tag_holder(const std::string& username) {
+  std::string u = username; for (auto& c : u) c = (char)std::tolower((unsigned char)c);
+  if (u.empty()) return false;
+  const std::string f = tag_fingerprint(u);
+  for (const auto& h : kTags) if (f == h.fingerprint) return true;
+  return false;
+}
 const NameTag* tag_of(const Player& p) {
   const std::string u = row_username(p);
   if (u.empty()) return nullptr;
@@ -4158,7 +4172,7 @@ void take(const json& j, bool older_page = false) {
     if (l.sender.empty()) l.sender = l.from;
     const int main = launcher::room_snapshot::int_value(m, "main", -1);
     if (main >= 0 && main < 26) l.main = main;
-    std::wstring n = wide(str(m, "name").empty() ? str(m, "username") : str(m, "name"));
+    std::wstring n = wide(str(m, "name").empty() ? str(m, "username") : person_name(m));
     if (const size_t h = n.find(L'#'); h != std::wstring::npos && h > 0) n.resize(h);
     l.name = n.empty() ? L"Player" : n;
     l.at = timestamp(m);

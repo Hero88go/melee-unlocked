@@ -97,6 +97,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include "../host/mouse_menu.h"
+#include "name_titles.h"
 
 namespace slippi::online {
 void controls_pump();   // tap jump off and tilt stick: the exchange (below), also run while a match is set up
@@ -4836,7 +4837,7 @@ FriendsRoomView friends_room_view() {
     out.rules = yougame::lobby::rules_json(view.state.rules).dump();
     if (view.room_modifiers & MU_ROOM_PERSONAL) out.room_attributes = (int)view.room_modifiers;
     if (view.state.host >= 0 && view.state.host < out.capacity)
-      out.host_name = view.state.seats[(size_t)view.state.host].name;
+      out.host_name = name_titles::without(view.state.seats[(size_t)view.state.host].name);
     for (int i = 0; i < out.capacity && i < yougame::lobby::kSeatsMax; ++i) {
       const auto& seat = view.state.seats[(size_t)i];
       // A closed seat is nobody (KillerAndMX 12-13: "6 players when there's only 4", a room of four closes seats 4 and 5).
@@ -4847,7 +4848,7 @@ FriendsRoomView friends_room_view() {
       member.team = seat.pick.team;
       member.kind = seat.kind == yougame::lobby::Kind::Cpu ? "cpu" :
                     seat.kind == yougame::lobby::Kind::Local ? "local" : "human";
-      member.name = seat.name;
+      member.name = name_titles::without(seat.name);
       if (member.name.empty())
         member.name = view.pros[(size_t)i] >= 0 ? practice_ghosts::kGhosts[view.pros[(size_t)i]].name : member.kind == "cpu" ? "CPU" : member.kind == "local" ? "Local player" : "Player";
       member.ready = seat.ready;
