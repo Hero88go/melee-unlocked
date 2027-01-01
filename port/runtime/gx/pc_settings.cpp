@@ -485,7 +485,7 @@ bool g_code_tag_arrow = false;
 // F1 > Overlays > "Name tag over your fighter" (aLF 12-31): the same tag without a code. Empty text: YOU, as Slippi's.
 std::atomic<bool> g_own_tag_on{false};
 std::string g_own_tag_text;   // under g_code_tag_mutex
-constexpr size_t kOwnTagMax = 12;
+constexpr size_t kOwnTagMax = 8;   // more gets too thin on the plate (owner 12-31, picked beside Dolphin, where long names spill off it)
 // The letters Melee's tag font has (shim/mu_practice_cpu.c code_tag_latch); a text of spaces only is none.
 static std::string own_tag_clean(const std::string& typed) {
   std::string s;
