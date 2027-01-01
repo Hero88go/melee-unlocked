@@ -569,15 +569,26 @@ std::string g_mod_display_name;
 
 uint32_t be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
+// A read that fails at start is tried again for two seconds (report 8985966e 01-01: a second start with the PC out of
+// memory and the old game still closing blamed a disc that was fine a minute before).
+bool g_disc_unreadable = false;
+bool read_at_start(uint32_t offset, void* dst, uint32_t size) {
+  for (int i = 0; i < 10; ++i) {
+    if (host::disc_read(offset, dst, size)) return true;
+    Sleep(200);
+  }
+  g_disc_unreadable = true;
+  return false;
+}
 bool read_fst() {
   uint8_t header[0x440];
-  if (!host::disc_read(0, header, sizeof header)) return false;
+  if (!read_at_start(0, header, sizeof header)) return false;
   const uint32_t fst_offset = be32(header + 0x424), fst_size = be32(header + 0x428);
   // A trimmed, compressed or damaged image can have no usable table here: refuse it plainly instead
   // of reading an empty buffer (a 0.8.5 player's disc crashed at startup this way).
   if (fst_size < 12 || fst_size > (16u << 20)) return false;
   std::vector<uint8_t> fst(fst_size);
-  if (!host::disc_read(fst_offset, fst.data(), fst_size)) return false;
+  if (!read_at_start(fst_offset, fst.data(), fst_size)) return false;
   const uint32_t count = be32(fst.data() + 8);
   if (count < 1 || (uint64_t)count * 12 > fst_size) return false;
   const char* names = (const char*)fst.data() + count * 12;
@@ -7362,7 +7373,10 @@ int run(void (*shutdown)(int)) {
   // Tests only: 20XX TE's features without mounting its save (its menu memory changes scripted runs).
   if (yougame::mode_policy::mod_sources(yougame::active()).folders && host::test_env::getenv("MELEE_TEST_TE_OWNED"))
     mods::status().te_owned = true;
-  if (!read_fst()) host::die("this disc image has no readable file table. Use a clean, uncompressed Melee NTSC 1.02 ISO (a trimmed or compressed image will not work)");
+  const bool fst_ok = read_fst();
+  if (!fst_ok && g_disc_unreadable)
+    host::die("the disc image could not be read. Close other copies of the game and check that its drive is connected, then start again");
+  if (!fst_ok) host::die("this disc image has no readable file table. Use a clean, uncompressed Melee NTSC 1.02 ISO (a trimmed or compressed image will not work)");
 #if MU_SQUAD && !defined(MELEE_NO_SLIPPI)
   slippi::online::set_squad_standard_copy(squad_standard_copy);
 #endif
