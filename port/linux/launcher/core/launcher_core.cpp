@@ -91,6 +91,7 @@ bool g_save_replays = true;
 bool g_replay_months = false;     // launcher.ini replaymonths=1: the game saves new replays in <replay folder>/2026-12
 bool g_compress_replays = false;  // launcher.ini compressreplays=1: the game keeps earlier replays as .slpz
 bool g_yg_extension = false;      // launcher.ini ygextension=1: explicitly opt into the YouGame extension
+std::atomic<bool> g_yg_restoring{false};   // the saved sign-in is being checked at start-up
 bool g_lobby_beta = false;        // launcher.ini lobbybeta=1: "Beta: new lobby system" (launcher_beta.h, owner 12-04)
 #ifdef __APPLE__
 bool g_lobby_beta_chosen = false; // preserve an explicit opt-out as lobbybeta=0
@@ -483,8 +484,13 @@ bool start_process(const std::vector<std::string>& argv, pid_t* foreground = nul
   // goes to the app's own channel instead, as it does with the extension on; it keeps looking for the app,
   // so Connect pressed after the game started is found too. The bridge serves only a sign-in of this
   // launcher's own, when there is one.
+  // Play pressed while the saved sign-in is still being checked (ZETETIK 01-01: "doesn't connect to YouGame if you
+  // press play early, you have to quit, wait a bit and reopen"): the game keeps for its whole run what it is given
+  // here. The check ends at once with nothing saved, so this waits only for a player who has a sign-in; one that
+  // takes longer still gets the bridge, which names the player as soon as the check is done.
+  for (int i = 0; i < 100 && g_yg_restoring.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
   const launcher::yougame::Account yg_account = launcher::yougame::account();
-  const bool own_sign_in = yg_account.signed_in && !yg_account.app;
+  const bool own_sign_in = g_yg_restoring.load() || (yg_account.signed_in && !yg_account.app);
   if (!own_sign_in && !g_yg_extension) {
     // The switch below the YouGame line is off: the game starts without YouGame (Slippi and the by-code lobby only).
     std::fprintf(stderr, "yougame: extension off: the game starts without YouGame\n");
@@ -1230,7 +1236,6 @@ void play_mod(const ModDisc& mod) {
 // YouGame (the Melee Unlocked page on the YouGame site, in the browser).
 std::atomic<bool> g_yg_save{false};
 std::atomic<bool> g_yg_busy{false};
-std::atomic<bool> g_yg_restoring{false};   // the saved sign-in is being checked at start-up
 std::mutex g_yg_mutex;
 std::string g_yg_status;
 launcher::room_snapshot::Lobby current_game_friends_room() {

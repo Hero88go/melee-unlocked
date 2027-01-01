@@ -1584,6 +1584,7 @@ RECT g_yg_link[3] = {};   // Connect/Disconnect, Open YouGame, the extension che
 std::atomic<bool> g_yg_connecting{false};   // Connect is asking the YouGame app or showing the sign-in window
 std::atomic<bool> g_yg_installing{false};   // Connect is installing Microsoft's WebView2 for the sign-in window (~1 min)
 std::atomic<bool> g_yg_start_check{false};   // the launcher's own check at start runs (it holds g_yg_connecting)
+std::atomic<bool> g_yg_ask_again{false};     // a saved sign-in got no answer then (a busy PC, Play pressed early): asked again
 bool g_yg_connect_queued = false;            // Connect pressed meanwhile: it runs once that check is done
 uint64_t g_yg_closed_at = 0;                // GetTickCount64 when the sign-in window last closed
 bool g_yg_hot = false;
@@ -3650,6 +3651,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (!declined && launcher::yougame::sign_in_app(false, version, &detail) == launcher::yougame::AppSignIn::kSignedIn)
               how = "the YouGame app's account (" + detail + ")";
             else how = "not connected: " + why + "; by code: " + why_code + "; YouGame app: " + detail;
+            g_yg_ask_again = why.find("did not answer") != std::string::npos;
           }
           how += " (" + std::to_string((GetTickCount64() - asked) / 1000) + " s)";
           log_line("yougame: at start: %s", how.c_str());
@@ -4257,6 +4259,22 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       // hears about a changed Game Build, setup or Mods folder within two seconds.
       launcher::lobby::tick_ui();
       lunar_tick();
+      // The saved sign-in that got no answer at start: once more every 10 seconds until YouGame answers, either way.
+      // A game already open asks this launcher again by itself, so it is signed in without being restarted.
+      static ULONGLONG own_asked = GetTickCount64();
+      if (!g_launcher_test && !vanilla_active() && g_yg_ask_again && GetTickCount64() - own_asked >= 10000 &&
+          !g_yg_connecting.exchange(true)) {
+        own_asked = GetTickCount64();
+        std::thread([] {
+          std::string why;
+          const bool in = launcher::yougame::account().signed_in || launcher::yougame::resume_web(&why, false);
+          g_yg_ask_again = !in && why.find("did not answer") != std::string::npos;
+          if (in) log_line("yougame: the saved sign-in answered on a later try");
+          else if (!g_yg_ask_again) log_line("yougame: the saved sign-in, asked again: %s", why.c_str());
+          g_yg_connecting = false;
+          PostMessageW(g_main, WM_APP_YOUGAME, 0, 0);
+        }).detach();
+      }
       // The player may sign in to the app after opening this launcher.
       static ULONGLONG app_account_checked = 0;
       if (!g_launcher_test && !vanilla_active() && !launcher::yougame::account().signed_in &&
