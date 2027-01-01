@@ -1093,6 +1093,8 @@ enum gen_option
     OPTGEN_FRAME,
     OPTGEN_HMNPCNT,
     OPTGEN_HMNPCNTLOCK,
+    OPTGEN_HMNSHIELD,
+    OPTGEN_HMNSHIELDHEALTH,
     OPTGEN_CAM,
     OPTGEN_OVERLAYS_HMN,
     OPTGEN_OVERLAYS_CPU,
@@ -1107,6 +1109,17 @@ enum gen_option
 
     OPTGEN_COUNT
 };
+
+// The player's own version of the CPU menu's Infinite Shields.
+enum hmn_inf_shield {
+    HMNINFSHIELD_SAME_AS_CPU,
+    HMNINFSHIELD_OFF,
+    HMNINFSHIELD_UNTIL_HIT,
+    HMNINFSHIELD_ON,
+
+    HMNINFSHIELD_COUNT
+};
+static const char *LabValues_PlayerShield[HMNINFSHIELD_COUNT] = {"Same as CPU", "Off", "On Until Hit", "On"};
 
 static const char *LabOptions_CamMode[] = {"Normal", "Zoom", "Fixed", "Advanced", "Static"};
 static const char *LabOptions_ShowInputs[] = {"Off", "HMN", "CPU", "HMN and CPU"};
@@ -1133,6 +1146,26 @@ static EventOption LabOptions_General[OPTGEN_COUNT] = {
         .name = "Lock Player Percent",
         .desc = {"Locks Player percent to current percent"},
         .OnChange = Lab_ChangePlayerLockPercent,
+    },
+    {
+        .kind = OPTKIND_STRING,
+        .value_num = HMNINFSHIELD_COUNT,
+        .name = "Player Infinite Shields",
+        .desc = {"Adjust how the player's shield deteriorates.",
+                 "On Until Hit starts over on a savestate load,",
+                 "or a second after the player stops shielding."},
+        .values = LabValues_PlayerShield,
+        .OnChange = Lab_ChangePlayerShield,
+    },
+    {
+        .kind = OPTKIND_INT,
+        .disable = 1, // the CPU's value is used until Player Infinite Shields is set
+        .val = 60,
+        .value_num = 61,
+        .name = "Player Shield Health",
+        .format = "%i",
+        .desc = {"Adjust the player's shield health when using",
+                 "Player Infinite Shields."},
     },
     {
         .kind = OPTKIND_STRING,
@@ -2368,7 +2401,9 @@ static EventOption LabOptions_CPU[OPTCPU_COUNT] = {
         .value_num = sizeof(LabValues_Shield) / sizeof(*LabValues_Shield),
         .val = 1,
         .name = "Infinite Shields",
-        .desc = {"Adjust how shield health deteriorates."},
+        .desc = {"Adjust how shield health deteriorates.",
+                 "The player's shield follows this too, unless",
+                 "it has its own setting in General."},
         .values = LabValues_Shield,
     },
     {

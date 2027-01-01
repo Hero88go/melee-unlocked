@@ -84,6 +84,9 @@ their executable patches.
 - On TM-CE's Event Select screen, press L for global on-screen-display toggles. X/Y changes
   their position; B or Start saves and returns to Event Select. The Training Lab also has
   the d2 Display Options presets and separate Controls menu.
+- The Training Lab's **General** page has the player's own **Player Infinite Shields** (Same as CPU, Off, On
+  Until Hit, On) and **Player Shield Health**. The CPU page's Infinite Shields sets both fighters while the
+  player's is on Same as CPU, and its On Until Hit never ends during a played-back CPU recording; the player's does.
 
 The event menu, exercise entry and pause-menu crash reproduction have been tested. That is
 not exhaustive validation of every exercise condition, score-saving path or TE switch.

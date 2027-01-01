@@ -447,6 +447,7 @@ void Lab_FreezeCPU(GOBJ *menu_gobj);
 void Lab_ChangeDPadOption(GOBJ *menu_gobj, int value);
 void Lab_ChangePlayerPercent(GOBJ *menu_gobj, int value);
 void Lab_ChangePlayerLockPercent(GOBJ *menu_gobj, int value);
+void Lab_ChangePlayerShield(GOBJ *menu_gobj, int value);
 void Lab_ChangeCharacterRng_Turnip(GOBJ *menu_gobj, int value);
 void Lab_ChangeCharacterRng_PeachFSmash(GOBJ *menu_gobj, int value);
 void Lab_ChangeCharacterRng_Hammer(GOBJ *menu_gobj, int value);

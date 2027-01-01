@@ -62,6 +62,13 @@ static int stc_powershield_timer = -1;
 static float cpu_locked_percent = 0;
 static float hmn_locked_percent = 0;
 
+// Player Infinite Shields, "On Until Hit": set once the player's shield is hit.
+static int stc_hmn_hitshield = false;
+static int stc_hmn_unshielded_frames = 0;
+
+// Yoshi's own GuardOn. His five shield states follow in the order of the common ones.
+#define YOSHI_GUARDON 341
+
 // We need to know if an lcancel was hit for the overlays.
 // There is no flag in the game that stores the lcancel state,
 // so we calculate it on the first frame of landing and store it here. 
@@ -337,6 +344,13 @@ void Lab_ChangePlayerLockPercent(GOBJ *menu_gobj, int value)
 
     if (value)
         hmn_locked_percent = fighter_data->dmg.percent;
+}
+
+void Lab_ChangePlayerShield(GOBJ *menu_gobj, int value)
+{
+    int is_used = value == HMNINFSHIELD_UNTIL_HIT || value == HMNINFSHIELD_ON;
+    LabOptions_General[OPTGEN_HMNSHIELDHEALTH].disable = !is_used;
+    stc_hmn_hitshield = false;
 }
 
 // CHARACTER RNG CHANGE CALLBACKS --------------------------------------------------------
@@ -1089,6 +1103,43 @@ static int IsHitlagVictim(GOBJ *character) {
 static int InShieldStun(int state) {
     return state == ASID_GUARDSETOFF;
 } 
+
+// The player's own infinite shield. Unlike the CPU's, whose hit check is part of CPUThink, this also works
+// while a recording plays or another port controls the CPU, and the first hit's damage counts.
+static void Lab_PlayerShieldThink(void) {
+    int mode = LabOptions_General[OPTGEN_HMNSHIELD].val;
+    if (mode != HMNINFSHIELD_UNTIL_HIT && mode != HMNINFSHIELD_ON)
+        return;
+
+    int shielding = false;
+    for (int ch = 0; ch < 2; ++ch) {
+        GOBJ *fighter = Fighter_GetSubcharGObj(0, ch);
+        if (fighter == 0) continue;
+        FighterData *data = fighter->userdata;
+        int state = data->state_id;
+
+        // Yoshi has his own shield states, in the same order
+        int guard_start = data->kind == FTKIND_YOSHI && state >= YOSHI_GUARDON ? YOSHI_GUARDON : ASID_GUARDON;
+        int guard = state - guard_start;
+        shielding |= guard >= 0 && guard <= ASID_GUARDREFLECT - ASID_GUARDON;
+        if (guard == ASID_GUARDSETOFF - ASID_GUARDON)
+            stc_hmn_hitshield = true;
+    }
+
+    stc_hmn_unshielded_frames = shielding ? 0 : stc_hmn_unshielded_frames + 1;
+    if (stc_hmn_unshielded_frames >= 60)
+        stc_hmn_hitshield = false;
+
+    if (mode == HMNINFSHIELD_UNTIL_HIT && stc_hmn_hitshield)
+        return;
+
+    for (int ch = 0; ch < 2; ++ch) {
+        GOBJ *fighter = Fighter_GetSubcharGObj(0, ch);
+        if (fighter == 0) continue;
+        FighterData *data = fighter->userdata;
+        data->shield.health = LabOptions_General[OPTGEN_HMNSHIELDHEALTH].val;
+    }
+}
 
 static int in_tumble_anim(int state) {
     return state == ASID_DAMAGEFALL || (ASID_DAMAGEFLYHI <= state && state <= ASID_DAMAGEFLYROLL);
@@ -4766,6 +4817,7 @@ void Record_Restart(Savestate_v1 *savestate, int flags) {
     
     if (mirror) flags |= Savestate_Mirror;
     event_vars->Savestate_Load_v1(savestate, flags);
+    stc_hmn_hitshield = false;
 }
 
 void Record_LoadSavestate(Savestate_v1 *savestate) {
@@ -6091,6 +6143,8 @@ void Event_Init(GOBJ *gobj)
     GObj_AddProc(gobj, Event_PostThink, 20);
     GObj_AddGXLink(gobj, HitboxTrails_GX, 5, 0);
 
+    stc_hmn_hitshield = false;
+
     // Init runtime options...
     
     // recovery options
@@ -6329,6 +6383,8 @@ void Event_Init(GOBJ *gobj)
 
         // When we load rwing savestates, we don't want infinite shields by default. This would cause desyncs galore.
         LabOptions_CPU[OPTCPU_SHIELD].val = CPUINFSHIELD_OFF;
+        LabOptions_General[OPTGEN_HMNSHIELD].val = HMNINFSHIELD_SAME_AS_CPU;
+        LabOptions_General[OPTGEN_HMNSHIELDHEALTH].disable = 1;
     }
 
     // Aitch: VERY nice for debugging. Please don't remove.
@@ -6808,7 +6864,8 @@ void Event_Think(GOBJ *event)
     if (inf_shield)
     {
         int health = LabOptions_CPU[OPTCPU_SHIELDHEALTH].val;
-        for (int i = 0; i < 6; i++)
+        int hmn_has_own = LabOptions_General[OPTGEN_HMNSHIELD].val != HMNINFSHIELD_SAME_AS_CPU;
+        for (int i = hmn_has_own ? 1 : 0; i < 6; i++)
         {
             for (int ch = 0; ch < 2; ++ch)
             {
@@ -6819,6 +6876,7 @@ void Event_Think(GOBJ *event)
             }
         }
     }
+    Lab_PlayerShieldThink();
     
     if (LabOptions_CPU[OPTCPU_SET_POS].OnSelect == Lab_FinishMoveCPU) {
         // set CPU position
