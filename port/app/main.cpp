@@ -877,6 +877,32 @@ static void profile_unwind(CONTEXT c, uint64_t* out, int depth) {
   }
 }
 
+// A closed game that never got to its own exit (a replay viewer, 12-30 report ed191881: nothing said where it stood):
+// where the game thread is, read while it is stopped and written once it runs again (it may hold the log's lock).
+static HANDLE g_game_thread = nullptr;
+static void log_stuck_game() {
+  uint64_t at[2][25] = {};
+  for (auto& stack : at) {
+    CONTEXT c{}; c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+    if (!g_game_thread || SuspendThread(g_game_thread) == (DWORD)-1) return;
+    if (GetThreadContext(g_game_thread, &c)) { stack[0] = c.Rip; profile_unwind(c, stack + 1, 24); }
+    ResumeThread(g_game_thread);
+    Sleep(200);
+  }
+  for (int pass = 0; pass < 2; ++pass)
+    for (int i = 0; i < 25 && at[pass][i]; ++i) {
+      HMODULE module = nullptr; char name[MAX_PATH] = "?";
+      if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)at[pass][i], &module))
+        GetModuleFileNameA(module, name, MAX_PATH);
+      const char* leaf = std::strrchr(name, '\\') ? std::strrchr(name, '\\') + 1 : name;
+      host::log("stuck %d.%02d: %s+0x%llX", pass, i, leaf, (unsigned long long)(at[pass][i] - (uint64_t)module));
+    }
+}
+static void watch_game_thread() {   // called on the game's own thread
+  DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_game_thread, 0, FALSE, DUPLICATE_SAME_ACCESS);
+  host::set_stuck_report(log_stuck_game);
+}
+
 // --profile: samples where the simulation thread is ~1000 times a second and logs the hottest
 // functions at exit. Translated game functions are named through the dispatch table, everything
 // else through the executable's debug symbols. The sample buffer is reserved up front: the sampler
@@ -3374,6 +3400,9 @@ static int melee_main(int argc, char** argv) {
   // into the match scene and waits there for it. Both Source Port builds; without those options
   // this returns at once and the run is what it was.
   source_p2p::start(hidden || headless || scripted);
+#ifdef _WIN32
+  watch_game_thread();
+#endif
   if (g_profile) g_profiler.start();   // the native game runs on this thread; shutdown() reports
   if (yougame::active()) {
     // Hello launches and pending manual relaunches enter before loading/running the game DLL.
@@ -3518,6 +3547,9 @@ static int melee_main(int argc, char** argv) {
   }
   host::log("boot: entering __start at %08X%s", 0x8000522Cu, host::startup_mark().c_str());
   int code = 0;
+#ifdef _WIN32
+  watch_game_thread();
+#endif
   if (g_profile) g_profiler.start();
   try {
     ppc::call(*host::cpu, host::ram, 0x8000522Cu);

@@ -1390,6 +1390,8 @@ constexpr int kStuckExitSeconds = 10;
 // Every way out arms it (the window's close, the menus' Quit, the launcher's), and it acts even once the shutdown
 // itself has begun: a shutdown that hung (a thread that never let go) left melee_source.exe in the background, to be
 // ended in Task Manager before the game would start again (Stache 12-17).
+static void (*g_stuck_report)() = nullptr;
+void set_stuck_report(void (*hook)()) { g_stuck_report = hook; }
 static void arm_exit_watchdog() {
   static std::atomic<bool> armed{false};
   if (armed.exchange(true)) return;
@@ -1398,6 +1400,7 @@ static void arm_exit_watchdog() {
     if (process_ending()) {
       std::this_thread::sleep_for(std::chrono::seconds(5));   // the shutdown's own saves: bounded, given a little more
       log("exit: the shutdown was still running %d s after it began; ending the process", kStuckExitSeconds + 5);
+      if (g_stuck_report) g_stuck_report();
       log_flush();
       std::fflush(nullptr);
       TerminateProcess(GetCurrentProcess(), (UINT)g_exit_code.load());
@@ -1405,6 +1408,7 @@ static void arm_exit_watchdog() {
     }
     log("exit: still running %d s after the game was asked to close (the game is stuck); ending the process so it "
         "lets go of the controllers", kStuckExitSeconds);
+    if (g_stuck_report) g_stuck_report();
     end_process(g_exit_code.load());
   }).detach();
 }
