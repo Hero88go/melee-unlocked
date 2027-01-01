@@ -17,4 +17,7 @@ Mac: macOS 14 or later.
 
 - **Pro AIs in doubles:** a pro that is out now takes a stock from a teammate who has two or more.
 - **Friends rooms:** "Sit out & watch" in the Z panel works again.
+- **YouGame after a quick start:** on Linux and Mac, pressing Play right after opening the launcher left the game signed out of YouGame until you restarted it. On Windows, the launcher now asks again when YouGame does not answer at first.
+- **Your own room:** if someone stayed in your room while you were gone, the game now tells you that they are its host.
+- **Training Lab:** custom DI uses the C-stick direction you set, percent goes up to 999, and Info Display can show stale moves. Fox and Falco CPUs can shorten their side special and shine stall in Edgeguard Training.
 - **Keyboard and box players:** a stick modifier percent saved in an older version gives the same push as it did then, so shield drops work again.
