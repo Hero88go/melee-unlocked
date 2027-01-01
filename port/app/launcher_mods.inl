@@ -131,7 +131,7 @@ std::vector<CatalogMod> default_catalog() {
       "patch_sha256": "16e07afc9625bbed2b66d2b348fee4d9390708524d4e4be74083ac1226eab5af",
       "output_md5": "1ea2f1de37952f333e40737fcd212147",
       "output_sha256": "585ac2c73e760d140b471c232b104d487b54bf8004a21ee881d13ee6770b57b9",
-      "note": "Runs on the Source Port."
+      "note": "Runs on the Source Port. The newer test builds (dev 3 and dev 4) change savestates, and are not supported yet."
     },
     {
       "id": "akaneia",
