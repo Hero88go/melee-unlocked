@@ -53,7 +53,7 @@ inline std::vector<Letter> letters(const std::string& s) {
 inline bool is_letter(uint32_t c) { return (c >= 'a' && c <= 'z') || c == '\'' || (c >= 0x80 && c != 0xB7 && c != 0x2022 && !(c >= 0x2010 && c <= 0x2018) && !(c >= 0x3008 && c <= 0x3011)); }   // (not a dot, dash or bracket of other alphabets)
 inline bool listed(const std::string& w, const char* const* list) { for (; *list; ++list) if (w == *list) return true; return false; }
 
-// A title wherever it stands in the name; the short ones are names too (Dev), so only set apart ("X - Dev", "[DEV] X") or last.
+// A title wherever it stands in the name; the short ones only set apart ("X - Dev", "[DEV] X"), last, or alone (not Dev: a first name).
 inline const char* const kTitles[] = {"moderator", "moderators", "moderador", "moderadora", "moderadores", "moderateur", "moderatrice", "moderatore",
   "admin", "admins", "administrator", "administrador", "administradora", "administrateur", "staff", "sysadmin", "developer", "desarrollador",
   "desarrolladora", "desenvolvedor", nullptr};
@@ -85,7 +85,7 @@ inline std::string without(const std::string& name, const std::string& instead =
   std::vector<bool> drop(l.size(), false);
   for (size_t k = 0; k < words.size(); ++k) {
     const Word& w = words[k];
-    if (!listed(w.text, kTitles) && !(listed(w.text, kShort) && words.size() > 1 && (apart(w) || k + 1 == words.size()))) continue;
+    if (!listed(w.text, kTitles) && !(listed(w.text, kShort) && (words.size() == 1 ? w.text != "dev" : apart(w) || k + 1 == words.size()))) continue;
     for (size_t i = w.from; i < w.to; ++i) drop[i] = true;
     cut = true;
   }
