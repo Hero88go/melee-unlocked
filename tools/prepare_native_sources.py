@@ -16,7 +16,7 @@ def prepare(decomp, archive=None):
                for name in ('melee-native.patch', 'meleevs-native.patch', 'movement-assists-native.patch',
                             'squad-falcon-20xx-native.patch', 'squad-random-stage-switches.patch',
                             'stagebuilder-native.patch', 'battlefield-background.patch',
-                            'native-crash-guards.patch')]
+                            'native-crash-guards.patch', 'ironman-native.patch')]
     patches = [p for p in patches if p.exists()]
     def git(*args):
         return subprocess.run(['git', '-C', str(decomp), *args], capture_output=True, text=True)

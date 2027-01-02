@@ -1,0 +1,516 @@
+diff --git a/src/melee/gm/forward.h b/src/melee/gm/forward.h
+index 9df736b..cd26a10 100644
+--- a/src/melee/gm/forward.h
++++ b/src/melee/gm/forward.h
+@@ -64,10 +64,11 @@ typedef enum GameModeKind {
+     /* 2C */ GM_SINGLE_BUTTON_VS,
+ #if MU_ROGUE  /* rogueMelee */
+     GM_ROGUE,
+-    GM_COUNT,
+-#else
+-    /* 2D */ GM_COUNT,
+ #endif
++#ifdef MU_NATIVE
++    GM_IRONMAN, /* game/ironman */
++#endif
++    GM_COUNT,
+ } GameModeKind;
+ 
+ /// Index into #gmm_x0_vsmodes::table.
+@@ -145,6 +146,9 @@ typedef enum GameSceneKind {
+     GS_ROGUE,
+ #endif
+     GS_SLIPPI_GAME_SETUP,
++#ifdef MU_NATIVE
++    GS_IRONMAN, /* game/ironman */
++#endif
+     GS_COUNT
+ } GameSceneKind;
+ 
+diff --git a/src/melee/gm/gmmenumode.c b/src/melee/gm/gmmenumode.c
+index 28a6f6a..9394e26 100644
+--- a/src/melee/gm/gmmenumode.c
++++ b/src/melee/gm/gmmenumode.c
+@@ -109,6 +109,10 @@ void onEnter(GameModeState* scene)
+         previous_mode = gm_801737D8();
+     }
+ #ifdef MU_NATIVE
++    if (previous_mode != GM_IRONMAN) {   /* a soft reset on Ironman's switch screen: the ordinary menus again */
++        extern void Iron_CloseSwitches(void);
++        Iron_CloseSwitches();
++    }
+     /* Slippi online menus: back from the online major, and the first menu after boot, open the
+      * online submenu (OnReturnFromOnline, boot.asm OnFirstMenuLoad). */
+     if (mu_slippi_menu_enter(previous_mode, &data->menu_kind, &data->hovered_selection)) {
+@@ -187,6 +191,12 @@ void onEnter(GameModeState* scene)
+         data->menu_kind = MENU_KIND_VS;
+         data->hovered_selection = SEL_VS_MELEE;
+         return;
++#ifdef MU_NATIVE
++    case GM_IRONMAN:
++        data->menu_kind = MENU_KIND_VS;
++        data->hovered_selection = SEL_VS_IRONMAN;
++        return;
++#endif
+     case GM_TOURNAMENT:
+         data->menu_kind = MENU_KIND_VS;
+         data->hovered_selection = SEL_VS_TOURNAMENT;
+diff --git a/src/melee/gm/gmscdata.c b/src/melee/gm/gmscdata.c
+index 2d3387b..4168580 100644
+--- a/src/melee/gm/gmscdata.c
++++ b/src/melee/gm/gmscdata.c
+@@ -3,6 +3,9 @@
+ #include <melee/rogue/platform/melee/rogue_mode.h>
+ #endif
+ 
++#ifdef MU_NATIVE
++#include <ironman/ironman.h>
++#endif
+ #include "gm_1A33.h"
+ #include "gm_unsplit.h"
+ #include "gmadventure.h"
+@@ -66,6 +69,9 @@
+ #include <melee/vi/vi1202.h>
+ 
+ static GameScene scenes[] = {
++#ifdef MU_NATIVE  /* Ironman */
++    { GS_IRONMAN, IronMode_Frame, IronMode_Enter, IronMode_Exit, NULL },
++#endif
+     { GS_SLIPPI_GAME_SETUP, mu_ranked_setup_think, mu_ranked_setup_load, mu_ranked_setup_exit, NULL },
+ #if MU_ROGUE  /* rogueMelee */
+     { GS_ROGUE, RogueMode_Frame, RogueMode_Enter, RogueMode_Exit, NULL },
+@@ -388,6 +394,9 @@ static GameScene scenes[] = {
+ };
+ 
+ static GameMode modes[] = {
++#ifdef MU_NATIVE  /* Ironman */
++    { false, GM_IRONMAN, IronMode_Load, NULL, NULL, IronMode_States },
++#endif
+ #if MU_ROGUE  /* rogueMelee */
+     { false, GM_ROGUE, RogueMode_Load, RogueMode_Unload, NULL, RogueMode_States },
+ #endif
+diff --git a/src/melee/gm/gmvs.c b/src/melee/gm/gmvs.c
+index 46bae12..6987900 100644
+--- a/src/melee/gm/gmvs.c
++++ b/src/melee/gm/gmvs.c
+@@ -1860,7 +1860,7 @@ void fn_8016D8AC(int arg0, struct PlayerInitData* arg1)
+         Player_SetPadPort(arg0, arg1->slot - 1);
+     }
+ #if MU_ROGUE  /* rogueMelee */
+-    if (!RogueRuntime_IsActive() && arg1->slot_type == Gm_PKind_Human &&
++    if (!RogueRuntime_IsActive() && gm_GetCurrentGameMode() != GM_IRONMAN && arg1->slot_type == Gm_PKind_Human &&
+ #else
+     if (arg1->slot_type == Gm_PKind_Human &&
+ #endif
+diff --git a/src/melee/mn/forward.h b/src/melee/mn/forward.h
+index 19f224a..ed829b5 100644
+--- a/src/melee/mn/forward.h
++++ b/src/melee/mn/forward.h
+@@ -172,6 +172,7 @@ typedef enum VsMenuSelection {
+ #else
+     SEL_VS_STAGEBUILDER = 5,
+ #endif
++    SEL_VS_IRONMAN = SEL_VS_STAGEBUILDER + 1, /* Ironman (game/ironman): the last row */
+ #endif
+ } VsMenuSelection;
+ 
+diff --git a/src/melee/mn/mnitemsw.c b/src/melee/mn/mnitemsw.c
+index 3ffae8d..c791b93 100644
+--- a/src/melee/mn/mnitemsw.c
++++ b/src/melee/mn/mnitemsw.c
+@@ -22,19 +22,55 @@
+ #include <sysdolphin/baselib/jobj.h>
+ #include <sysdolphin/baselib/memory.h>
+ #include <sysdolphin/baselib/sislib.h>
++#ifdef MU_NATIVE
++#include <ironman/ironman.h>
++#endif
+ 
+ u8 mnItemSw_804D6BEC;
+ HSD_GObj* mnItemSw_804D6BE8;
+ 
++/* The player's saved switches, or Ironman's own while its ruleset has this screen open (game/ironman). */
++static void itemsw_put(u8 item, u8 enable)
++{
++#ifdef MU_NATIVE
++    if (Iron_OpenSwitches() == IRON_SWITCH_ITEMS) { Iron_PutItem(item, enable); return; }
++#endif
++    mn_8022E978(item, enable);
++}
++static bool itemsw_get(u8 item)
++{
++#ifdef MU_NATIVE
++    if (Iron_OpenSwitches() == IRON_SWITCH_ITEMS) return Iron_GetItem(item);
++#endif
++    return gm_8016403C(item);
++}
++static void itemsw_put_freq(int freq)
++{
++#ifdef MU_NATIVE
++    if (Iron_OpenSwitches() == IRON_SWITCH_ITEMS) { *Iron_ItemFreq() = freq; return; }
++#endif
++    gmMainLib_GetGamePrefs()->item_freq = freq;
++}
++
+ extern StaticModelSyms MenMainCursorIs_Top;
+ extern StaticModelSyms MenMainConIs_Top;
+ 
++#ifdef MU_NATIVE
++/* The game reads its separate data blocks below as one table, which on the console they were: one after another.
++ * Compiled natively they are not, and the menu showed, read and saved the switches in an order taken from whatever
++ * came next in memory. Here the table points at the blocks. */
++struct MnItemSwTable {
++    f32* x30;
++    u8* item_order;
++};
++#else
+ struct MnItemSwTable {
+     /* 0x00 */ f32 x00[4][3];
+     /* 0x30 */ f32 x30[18];
+     /* 0x78 */ f32 items[32];
+     /* 0xF8 */ u8 item_order[32];
+ };
++#endif
+ 
+ static f32 mnItemSw_803ED340[4][3] = {
+     { 0.0f, 9.0f, -0.1f },
+@@ -88,7 +124,12 @@ static f32 mnItemSw_804D4BA0[2] = { 0.0f, 1.0f };
+ // Some routines address the adjacent data blocks as one table.
+ static inline struct MnItemSwTable* mnItemSw_GetTable(void)
+ {
++#ifdef MU_NATIVE
++    static struct MnItemSwTable table = { mnItemSw_AnimTable.x30, mnItemSw_803ED438 };
++    return &table;
++#else
+     return (struct MnItemSwTable*) mnItemSw_803ED340;
++#endif
+ }
+ 
+ s32 mnItemSw_80233A98(s32 arg0)
+@@ -215,9 +256,9 @@ void mnItemSw_80233B68(MnItemSwData* arg0, u32 arg1)
+ static inline void mnItemSw_CommitItems(MnItemSwData* data, s32 i, u8* order)
+ {
+     for (; i < 0x1F; i++, order++) {
+-        mn_8022E978(*order, data->items[i]);
++        itemsw_put(*order, data->items[i]);
+     }
+-    gmMainLib_GetGamePrefs()->item_freq = data->x21 - 1;
++    itemsw_put_freq(data->x21 - 1);
+ }
+ 
+ void fn_80233E10(HSD_GObj* gobj)
+@@ -233,6 +274,15 @@ void fn_80233E10(HSD_GObj* gobj)
+     buttons = mn_804A04F0.buttons = mn_80229624(4U);
+     i = 0;
+ 
++#ifdef MU_NATIVE
++    if (Iron_OpenSwitches() && (buttons & (MenuInput_Back | MenuInput_StartButton))) {
++        /* Ironman's: keep the choices and go back to its ruleset */
++        mnItemSw_CommitItems(data, 0, mnItemSw_GetTable()->item_order);
++        sfxBack();
++        mn_80229860(GM_IRONMAN);
++        return;
++    }
++#endif
+     if (buttons & MenuInput_Back) {
+         sfxBack();
+         mn_804A04F0.entering_menu = 0;
+@@ -260,9 +310,9 @@ void fn_80233E10(HSD_GObj* gobj)
+                 MnItemSwData* data2 =
+                     (MnItemSwData*) mnItemSw_804D6BE8->user_data;
+                 for (; j < 0x1F; j++, order2++) {
+-                    mn_8022E978(*order2, data2->items[j]);
++                    itemsw_put(*order2, data2->items[j]);
+                 }
+-                gmMainLib_GetGamePrefs()->item_freq = data2->x21 - 1;
++                itemsw_put_freq(data2->x21 - 1);
+             }
+             return;
+         }
+@@ -558,9 +608,9 @@ static inline void mnItemSw_SaveSettings(HSD_GObj* gobj)
+     MnItemSwData* data = gobj->user_data;
+ 
+     for (; i < 0x1F; i++, order++) {
+-        mn_8022E978(*order, data->items[i]);
++        itemsw_put(*order, data->items[i]);
+     }
+-    gmMainLib_GetGamePrefs()->item_freq = data->x21 - 1;
++    itemsw_put_freq(data->x21 - 1);
+ }
+ 
+ void fn_80234C24(HSD_GObj* gobj)
+@@ -651,6 +701,11 @@ void fn_80234C24(HSD_GObj* gobj)
+                         HSD_SisLib_803A5ACC(0, (s32) mn_804D6BB5, -14.9527f,
+                                             -4.6369f, 17.5f, 200.0f, 300.0f);
+                     data->jobjs[7] = (HSD_JObj*) text;
++#ifdef MU_NATIVE
++                    /* Slippi's SdMenu starts this column with 0x15 (restore the alignment) where the disc has 0x14
++                     * (align right): the names then sat left, under the icons. Right is the default either way. */
++                    text->default_alignment = 2;
++#endif
+                     text->font_size.x = 0.0521f;
+                     text->font_size.y = 0.0521f;
+                     HSD_SisLib_803A6368(text, 2);
+@@ -811,10 +866,13 @@ static inline void initUserData(MnItemSwData* user_data, s32 arg0,
+ 
+     order = tbl->item_order;
+     for (i = 0; (u8) i < 0x1F; order++, i++) {
+-        user_data->items[(u8) i] = gm_8016403C(*order);
++        user_data->items[(u8) i] = itemsw_get(*order);
+     }
+ 
+     user_data->x21 = gmMainLib_GetGamePrefs()->item_freq + 1;
++#ifdef MU_NATIVE
++    if (Iron_OpenSwitches() == IRON_SWITCH_ITEMS) user_data->x21 = *Iron_ItemFreq() + 1;
++#endif
+     user_data->x23 = (u8) arg0;
+ }
+ 
+diff --git a/src/melee/mn/mnmain.c b/src/melee/mn/mnmain.c
+index 6e2f277..37e9074 100644
+--- a/src/melee/mn/mnmain.c
++++ b/src/melee/mn/mnmain.c
+@@ -1,3 +1,6 @@
++#ifdef MU_NATIVE
++#include <ironman/ironman.h>
++#endif
+ #include "mnmain.h"
+ #ifdef MU_NATIVE
+ #include <mu_tmce_ess.h>
+@@ -332,6 +335,7 @@ static AnimLoopSettings mn_803EB48C[] = {
+ #endif
+ #ifdef MU_NATIVE  /* Stage Builder: SEL_VS_STAGEBUILDER previews the Melee character select too */
+     { 700, 749, 720 },
++    { 850, 899, 870 }, /* Ironman opens its rules, as Custom Rules does */
+ #endif
+ };
+ 
+@@ -380,11 +384,11 @@ static AnimLoopSettings mn_803EB5E8[] = {
+ static u16 mn_803EB660[] = { 0x81, 0x82, 0x83, 0x84, 0x85, 0x00 };
+ static u16 mn_803EB66C[] = { 0x86, 0x87, 0x88, 0x89, 0x8A, 0x00 };
+ #if MU_MELEEVS && defined(MU_NATIVE)  /* MeleeVS and the Stage Builder row: their words are replaced too */
+-static u16 mn_803EB678[] = { 0x8E, 0x8F, 0x90, 0x91, 0x92, 0x92, 0x92 };
++static u16 mn_803EB678[] = { 0x8E, 0x8F, 0x90, 0x91, 0x92, 0x92, 0x92, 0x92 };
+ #elif MU_MELEEVS  /* MeleeVS: the sixth row's words are replaced in mn_80229A7C; the stream must be a real one */
+ static u16 mn_803EB678[] = { 0x8E, 0x8F, 0x90, 0x91, 0x92, 0x92 };
+ #elif defined(MU_NATIVE)  /* the Stage Builder row's words are replaced in mn_80229A7C */
+-static u16 mn_803EB678[] = { 0x8E, 0x8F, 0x90, 0x91, 0x92, 0x92 };
++static u16 mn_803EB678[] = { 0x8E, 0x8F, 0x90, 0x91, 0x92, 0x92, 0x92 };
+ #else
+ static u16 mn_803EB678[] = { 0x8E, 0x8F, 0x90, 0x91, 0x92, 0x00 };
+ #endif
+@@ -446,8 +450,8 @@ MenuKindData mn_803EB6B0
+         mn_803EB48C,
+         40,
+         mn_803EB678,
+-#ifdef MU_NATIVE  /* the Stage Builder row is the last */
+-        SEL_VS_STAGEBUILDER + 1,
++#ifdef MU_NATIVE  /* the Ironman row is the last */
++        SEL_VS_IRONMAN + 1,
+ #elif MU_MELEEVS  /* MeleeVS: a sixth row, SEL_VS_MELEEVS */
+         0x06,
+ #else
+@@ -935,6 +939,7 @@ static void mn_80229A7C(MainMenuData* data, MenuKind menu_kind, int selection)
+         mu_meleevs_vs_describe(text, menu_kind, selection);   /* meleevs/mu_meleevs_menu.c */
+ #endif
+         sb_menu_vs_describe(text, menu_kind, selection);   /* mexstages/stagebuilder_fork/sb_menu.c */
++        iron_menu_vs_describe(text, menu_kind, selection);   /* ironman/iron_menu.c */
+ #endif
+     }
+ }
+@@ -1135,6 +1140,7 @@ void mn_80229F60(HSD_GObj* gp, HSD_JObj* root, MainMenuSelection selection)
+     mu_meleevs_vs_label(jobj, flow->cur_menu, selection);   /* the frame was asked for again: the native picture is back */
+ #endif
+     sb_menu_vs_label(jobj, flow->cur_menu, selection);
++    iron_menu_vs_label(jobj, flow->cur_menu, selection);
+ #endif
+     new_var = mn_8022F298(sp54[0]);
+     HSD_JObjReqAnimAll(sp54[0], mn_803EB360[1].start_frame +
+@@ -1198,6 +1204,7 @@ void mn_8022A440(HSD_GObj* gp, HSD_JObj* root, MainMenuSelection selection)
+     mu_meleevs_vs_label(r29, flow->cur_menu, selection);   /* the frame was asked for again: the native picture is back */
+ #endif
+     sb_menu_vs_label(r29, flow->cur_menu, selection);
++    iron_menu_vs_label(r29, flow->cur_menu, selection);
+ #endif
+     f = mn_8022F298(sp24[0]);
+     HSD_JObjReqAnimAll(sp24[0], (f - mn_803EB360[1].start_frame) +
+@@ -1729,6 +1736,7 @@ HSD_GObj* mn_8022B3A0(u8 state)
+             mu_meleevs_vs_label(jobj.value, menu_kind, i);   /* meleevs/mu_meleevs_menu.c */
+ #endif
+             sb_menu_vs_label(jobj.value, menu_kind, i);   /* mexstages/stagebuilder_fork/sb_menu.c */
++            iron_menu_vs_label(jobj.value, menu_kind, i);   /* ironman/iron_menu.c */
+ #endif
+             if (i == hovered_selection) {
+                 HSD_JObjReqAnimAll(
+@@ -2897,6 +2905,12 @@ void mn_8022D594(HSD_GObj* gp)
+             data->pending_mode = GM_VS;
+             gm_801A4B60();
+             break;
++        case SEL_VS_IRONMAN: /* Ironman: its ruleset screen, no character select */
++            sfxForward();
++            data = gm_GetCurrentSceneExitData();
++            data->pending_mode = GM_IRONMAN;
++            gm_801A4B60();
++            break;
+ #endif
+         }
+     } else if (buttons & MenuInput_Back) {
+@@ -2916,8 +2930,8 @@ void mn_8022D594(HSD_GObj* gp)
+     } else if (buttons & MenuInput_Up) {
+         sfxMove();
+         if ((VsMenuSelection) mn_804A04F0.hovered_selection == SEL_VS_MELEE) {
+-#ifdef MU_NATIVE  /* the Stage Builder row is the last */
+-            mn_804A04F0.hovered_selection = SEL_VS_STAGEBUILDER;
++#ifdef MU_NATIVE  /* the Ironman row is the last */
++            mn_804A04F0.hovered_selection = SEL_VS_IRONMAN;
+ #elif MU_MELEEVS  /* MeleeVS: the last row is the sixth */
+             mn_804A04F0.hovered_selection = SEL_VS_MELEEVS;
+ #else
+@@ -2929,8 +2943,8 @@ void mn_8022D594(HSD_GObj* gp)
+     } else if (buttons & MenuInput_Down) {
+         sfxMove();
+         if ((VsMenuSelection) mn_804A04F0.hovered_selection ==
+-#ifdef MU_NATIVE  /* the Stage Builder row is the last */
+-            SEL_VS_STAGEBUILDER
++#ifdef MU_NATIVE  /* the Ironman row is the last */
++            SEL_VS_IRONMAN
+ #elif MU_MELEEVS  /* MeleeVS: the last row is the sixth */
+             SEL_VS_MELEEVS
+ #else
+@@ -3396,6 +3410,16 @@ void mnMain_Scene_OnEnter(void* user_data)
+         mnHyaku_8024CD64(data->hovered_selection);
+         break;
+     default:
++#ifdef MU_NATIVE
++        if (Iron_OpenSwitches()) {   /* from Ironman's ruleset: straight to the game's own switch screen */
++            void mnItemSw_802358C0(void);
++            void mnStageSw_80237410(void);
++            mn_804A04F0.entering_menu = 1;
++            if (Iron_OpenSwitches() == IRON_SWITCH_ITEMS) mnItemSw_802358C0();
++            else mnStageSw_80237410();
++            break;
++        }
++#endif
+         temp_r3_8 = GObj_Create(0, 1, 0x80);
+         if (!(var_r4 = mn_803EB6B0[mn_804A04F0.cur_menu].think)) {
+             var_r4 = mn_8022DB10;
+diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
+index 61f0ae3..762c135 100644
+--- a/src/melee/mn/mnstagesel.c
++++ b/src/melee/mn/mnstagesel.c
+@@ -112,6 +112,9 @@ typedef struct MnSelectStageDataTable {
+ } DISC_STRUCT MnSelectStageDataTable;
+ 
+ static s8 mnStageSel_804D50A0 = -1;
++#ifdef MU_NATIVE
++#include <ironman/ironman.h>
++#endif
+ 
+ static SSSData* sss_data;
+ static HSD_Archive* mnStageSel_804D6C94;
+@@ -860,9 +863,24 @@ void mnStageSel_80259C28(void)
+         mnStageSel_804D6CAE = MNSTAGESEL_ID_GRPS;
+         goto skip_randomize;
+     }
++#endif
++#ifdef MU_NATIVE
++    if (Iron_PickingStage()) {   /* the choice is Random itself, drawn when a tie comes up */
++        lbAudioAx_80024030(1);
++        mnStageSel_804D6CAE = 0x1D;
++        mnStageSel_804D6CAF = 2;
++        return;
++    }
+ #endif
+     mnStageSel_804D6CAE = mnStageSel_802599EC();
+ skip_randomize:
++#ifdef MU_NATIVE
++    if (Iron_PickingStage()) {   /* a rule, not a match: no loading sign, no wait */
++        lbAudioAx_80024030(1);
++        mnStageSel_804D6CAF = 2;
++        return;
++    }
++#endif
+ #ifdef MU_NATIVE
+     if (mu_slippi_on_online_sss()) {
+         /* ExitSSSUponStageSelect: lock in with the picked stage, leave */
+@@ -2048,6 +2066,9 @@ void mnStageSel_Scene_OnExit(UNUSED void* exit_data)
+     {
+         SSSData* sss = sss_data;
+         sss->start_game = mnStageSel_804D6CAF == 2 ? true : false;
++#ifdef MU_NATIVE
++        if (Iron_PickingStage()) return;   /* nothing to load yet */
++#endif
+         if (sss->start_game) {
+             PreloadedGameModeState* cache = lbDvd_GetPreloadCacheScene();
+             cache->game_cache.stkind = sss->vs.start.rules.stkind;
+diff --git a/src/melee/mn/mnstagesw.c b/src/melee/mn/mnstagesw.c
+index 84d4ad7..29f8ca7 100644
+--- a/src/melee/mn/mnstagesw.c
++++ b/src/melee/mn/mnstagesw.c
+@@ -21,6 +21,9 @@
+ #include <sysdolphin/baselib/sislib.h>
+ 
+ #define RETAIL_STAGE_COUNT 29
++#ifdef MU_NATIVE
++#include <ironman/ironman.h>
++#endif
+ #if MU_SQUAD
+ #include <mu_squad.h>
+ #define NUM_STAGES 31
+@@ -36,6 +39,9 @@ static int active_stage_count(void)
+ 
+ static bool stage_switch_available(u8 bit)
+ {
++#ifdef MU_NATIVE
++    if (Iron_OpenSwitches() == IRON_SWITCH_STAGES) return bit < RETAIL_STAGE_COUNT;
++#endif
+ #if MU_SQUAD
+     if (bit >= RETAIL_STAGE_COUNT) return (squad_switches >> (bit - RETAIL_STAGE_COUNT)) & 1;
+ #endif
+@@ -169,6 +175,12 @@ static void mnStageSw_8023593C(HSD_GObj* gobj)
+     for (i = 0; i < active_stage_count(); i++) {
+         p = mnStageSw_803ED4C4 + (u8) i;
+         if (stage_switch_available(*p)) {
++#ifdef MU_NATIVE
++            if (Iron_OpenSwitches() == IRON_SWITCH_STAGES) {   /* Ironman's own stages, not the saved ones */
++                Iron_PutStage(mnStageSw_803ED4C4[i], user_data[i + 2]);
++                continue;
++            }
++#endif
+             gm_801641E4(mnStageSw_803ED4C4[i], user_data[i + 2]);
+         }
+     }
+@@ -463,6 +475,14 @@ static void fn_80235F80(HSD_GObj* gobj)
+             return;
+         }
+     }
++#endif
++#ifdef MU_NATIVE
++    if (Iron_OpenSwitches() && (buttons & (0x20 | 0x100))) {
++        sfxBack();
++        mnStageSw_8023593C(mnStageSw_804D6BF0);
++        mn_80229860(GM_IRONMAN);
++        return;
++    }
+ #endif
+     if (buttons & 0x20) {
+         sfxBack();
+@@ -841,6 +861,9 @@ static inline void mnStageSw_InitUserData(MnStageSwData* user_data, s8 state)
+ #endif
+         if (stage_switch_available(mnStageSw_803ED4C4[(u8) i])) {
+             user_data->x2[(u8) i] = gm_IsStageUnlocked(mnStageSw_803ED4C4[i]);
++#ifdef MU_NATIVE
++            if (Iron_OpenSwitches() == IRON_SWITCH_STAGES) user_data->x2[(u8) i] = Iron_GetStage(mnStageSw_803ED4C4[i]);
++#endif
+         } else {
+             user_data->x2[(u8) i] = 0;
+         }
+@@ -956,7 +979,7 @@ MU_NO_CONTRACT void mnStageSw_80237410(void)
+     mn_804A04F0.prev_menu = mn_804A04F0.cur_menu;
+     mn_804A04F0.cur_menu = 0x11;
+ #if MU_SQUAD
+-    squad_switches = mnStageSw_OsdMenu() ? 0 : gmSquad_AceRandomSwitches();
++    squad_switches = mnStageSw_OsdMenu() || Iron_OpenSwitches() ? 0 : gmSquad_AceRandomSwitches();
+ #endif
+     mn_804A04F0.hovered_selection = mnStageSw_80235C58(0);
+     mnStageSw_804D6BF4 = 1;

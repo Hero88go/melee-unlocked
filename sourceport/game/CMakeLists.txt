@@ -199,6 +199,10 @@ foreach(credits_variant native console)
 endforeach()
 
 if(NOT MU_NO_SLIPPI)   # tests the replay recording, which a MU_NO_SLIPPI tree does not have (option: see below)
+add_executable(mu_ironman_core_test EXCLUDE_FROM_ALL tests/ironman_core.c ironman/iron_core.c)
+target_compile_options(mu_ironman_core_test PRIVATE -UNDEBUG)
+add_test(NAME native_ironman_core COMMAND mu_ironman_core_test)
+
 add_executable(mu_record_start_test tests/record_start.c)
 set_target_properties(mu_record_start_test PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
 target_link_libraries(mu_record_start_test PRIVATE game_flags)
@@ -470,6 +474,12 @@ if(MU_ROGUE)
   file(GLOB_RECURSE MAKER_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/maker/*.c")
   list(APPEND SHIM_SOURCES ${MAKER_SOURCES})
 endif()
+
+# Ironman, a local VS mode with its own row in the VS Mode menu (ironman/; its edits to the game's source are in
+# sourceport/patches/ironman-native.patch).
+target_include_directories(game_flags INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
+file(GLOB IRONMAN_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ironman/*.c")
+list(APPEND SHIM_SOURCES ${IRONMAN_SOURCES})
 
 # MeleeVS's 2v2 Tag Battle, native (meleevs/): its own C under meleevs/melee/mod (the include root is
 # meleevs/, so <melee/mod/tag_assist.h> resolves), its edits to the game's source in

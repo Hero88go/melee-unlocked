@@ -148,6 +148,8 @@ unsigned int mu_game_options3(void);
 
 unsigned int mu_options3_offline(void)
 {
+    extern int Iron_Playing(void);
+    if (Iron_Playing()) return 0;   /* no CPU training options in Ironman (game/ironman) */
     const unsigned int word = mu_game_options3();
     if (word == 0 || (mu_game_options() & MU_OPTION_VANILLA) || te_in_tmce_event()) {
         return 0;
