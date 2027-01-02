@@ -41,6 +41,13 @@ int main() {
   CHECK(check(swap(game, "My Stage", "shapes")) == "name");                                     // the game looks for that word
   CHECK(check(swap(game, "-5.00", "-5e9")) == "range" && check(swap(game, "-5.00", "NaN")) == "damaged" && check(swap(game, "-5.00", "05")) == "damaged");
   CHECK(check(swap(game, "\"spin\"", "\"rocket\"")) == "unknown" && check(swap(game, "\"hold\": 20", "\"pivot\": [1, 2]")) == "unknown");   // another effect's field
+  // Start points for up to six players; lava, water and the ram (the Stage Builder since 1.1.25).
+  { const std::string four = "\"shapes\": [", six = "\"spawns\": [[-60, 10], [60, 10], [-20, 10], [20, 10], [-40, 10], [40, 10]],\n  \"shapes\": [";
+    const std::string plain = game.find("\"spawns\"") == std::string::npos ? game : game.substr(0, game.find("  \"spawns\"")) + game.substr(game.find('\n', game.find("\"spawns\"")) + 1);
+    CHECK(check(swap(plain, four, six)).empty() && check(swap(plain, four, swap(six, "[40, 10]]", "[40, 10], [0, 10]]"))) == "many"); }
+  for (const char* k : {"lava", "water", "ram"}) CHECK(check("{\"shapes\": [{\"x\": 1}, {\"x\": 2, \"behaviour\": {\"type\": \"" + std::string(k) + "\", \"period\": 60}}]}").empty());
+  CHECK(check("{\"shapes\": [{\"x\": 1, \"behaviour\": {\"type\": \"ram\", \"dir\": \"left\"}}]}").empty() && check("{\"shapes\": [{\"x\": 1, \"behaviour\": {\"type\": \"ram\", \"dir\": \"up\"}}]}") == "unknown" &&
+        check("{\"shapes\": [{\"x\": 1, \"behaviour\": {\"type\": \"lava\", \"dir\": \"left\"}}]}") == "unknown");
   CHECK(check(swap(game, "\"host\": \"battlefield\"", "\"host\": \"pokefloats\"")) == "unknown");
   CHECK(check(game + game) == "damaged" && check(game.substr(0, game.size() / 2)) == "damaged" && check("") == "size" && check(std::string(40000, ' ')) == "size");
   { std::string deco = game; for (const char* k : {"\"solidity\": \"solid\"", "\"solidity\": \"platform\""}) deco = swap(deco, k, "\"solidity\": \"deco\""); CHECK(check(deco) == "floor"); }

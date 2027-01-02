@@ -33,7 +33,8 @@ inline const std::vector<Effect> kEffects{
     {"bounce", {"period", "power"}}, {"conveyor", {"period", "speed"}}, {"breakable", {"period"}}, {"swing", {"period", "angle", "length"}},
     {"pendulum", {"period", "angle", "length"}}, {"seesaw", {"period", "tilt"}}, {"bridge", {"period", "chain"}}, {"cannon", {"apex", "hold", "flight"}},
     {"loop", {"period", "width", "height"}}, {"topple", {"period", "damage", "falls"}}, {"portal", {"period", "pair", "mirror", "exit"}}, {"vine", {"period"}},
-    {"log", {"period"}}, {"sand", {"period", "pit"}}, {"crater", {"period", "switch"}}, {"bumper", {"period", "up"}}, {"orb", {"period"}}};
+    {"log", {"period"}}, {"sand", {"period", "pit"}}, {"crater", {"period", "switch"}}, {"bumper", {"period", "up"}}, {"orb", {"period"}},
+    {"lava", {"period"}}, {"water", {"period"}}, {"ram", {"period", "dir"}}};
 // Every field name there is: the stage's own name may be none of them (the game would find it first).
 inline const Names kFields{"name", "host", "background", "backgrounds", "music", "light", "title_card", "bake_id", "camera_distance", "blast", "camera", "spawns", "respawn", "items", "shapes", "props", "objects",
                            "kind", "solidity", "texture", "tint", "points", "behaviour", "type", "item", "mirror", "ledges", "pivot", "apex"};
@@ -111,7 +112,7 @@ struct Reader {
           if (k == "hold" || k == "flight") return number(0, 120);
           if (k == "width" || k == "height") return number(-1000, 1000);
           if (k == "damage") return number(0, 999);
-          if (k == "falls") return name_of({"left", "right"});
+          if (k == "falls" || k == "dir") return name_of({"left", "right"});
           if (k == "pair") return number(0, 7);
           return no("unknown");
         })) return false;
@@ -172,7 +173,7 @@ struct Reader {
           if (k == "bake_id") { std::string id; if (!text(&id, 31)) return false; for (unsigned char c : id) if (!std::isalnum(c) && c != '-' && c != '_' && c != '.') return no("unknown"); return true; }
           if (k == "camera_distance") return list(2, 2, [&] { return number(0, 100000); });
           if (k == "blast" || k == "camera") return list(4, 4, [&] { return number(-20000, 20000); });
-          if (k == "spawns") return list(4, 4, [&] { return pair(); });
+          if (k == "spawns") return list(4, 6, [&] { return pair(); });   // up to six players
           if (k == "respawn") return pair();
           if (k == "items") return list(0, 20, [&] { return pair(); });
           if (k == "shapes") return next(1) && list(1, 64, [&] { return shape(s); }, &s->shapes);
