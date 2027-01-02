@@ -2136,7 +2136,7 @@ static int melee_main(int argc, char** argv) {
       for (int t = 0; t < 8; ++t) if (wanted == tabs[t]) gx::settings_set_initial_tab(t);
     }
     if (arg == "--load-settings") load_settings = true;
-    if (arg == "--vanilla-only") host::gameplay::vanilla_only_session = !online_start || std::getenv("MELEE_TEST_KEEP_VANILLA");   // tests: a Vanilla game in a room
+    if (arg == "--vanilla-only") host::gameplay::vanilla_only_session = !online_start || host::test_env::getenv("MELEE_TEST_KEEP_VANILLA");   // tests: a Vanilla game in a room
     if (arg == "--card-dir") explicit_card_dir = true;
     if (arg == "--replay-dir") explicit_replay_dir = true;
     // The Lossless adapter's lag test (port/runtime/host/lag_test_codes.h), set before the settings

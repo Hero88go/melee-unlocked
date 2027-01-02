@@ -25,6 +25,8 @@ static int mu_online_active() { return native_online; }
 static int mu_online_pending() { return native_pending; }
 static int mu_online_match_20xx() { return 0; }   // an online match with 20XX CPUs (Arena bots): none here
 static int mu_replay_abi_active() { return native_replay; }
+static bool native_ironman;
+static int Iron_Playing() { return native_ironman; }
 static int mu_option2_offline(unsigned) { return native_option && !native_online && !native_pending; }
 static constexpr unsigned MU_TE2_20XX_CPUS = MU_GAME_OPTION2_TE_20XX_CPUS;
 #include "mu_native_test_policy.inc"
@@ -49,6 +51,7 @@ static int native_ai_test(const std::string& mode) {
   native_online = true; CHECK(!mu_20xx_ai_enabled()); native_online = false;
   native_pending = true; CHECK(!mu_20xx_ai_enabled()); native_pending = false;
   native_replay = true; CHECK(!mu_20xx_ai_enabled()); native_replay = false;
+  native_ironman = true; CHECK(!mu_20xx_ai_enabled()); native_ironman = false;   // Ironman's CPUs are the game's own
   set_env("MELEE_TEST_20XX_AI", nullptr); return 0;
 }
 static void write(const fs::path& path, const std::vector<uint8_t>& bytes) {
