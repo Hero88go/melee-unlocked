@@ -81,6 +81,8 @@ int g_replay_hot=-1, g_replay_hot_zone=0;   // hovered row, and 1 over its Stats
 int g_stats_scroll=0, g_stats_height=0;
 void report_launch_error(DWORD,const std::string&,const std::string&);
 HWND make(const wchar_t* cls,const wchar_t* text,DWORD style,int x,int y,int w,int h,int id,HFONT font=nullptr,DWORD ex=0);
+void place(HWND h,int x,int y,int w,int height);
+void draw_moved();
 namespace crash_report { bool newer_than_launch(const std::string&); }   // launcher_crash.inl, below
 
 struct ReplayScan { unsigned gen=0; std::vector<std::filesystem::path> files; std::vector<launcher::replay::Info> info; int selected=-1; };
@@ -88,8 +90,9 @@ struct ReplayLoaded { unsigned gen=0; size_t index=0; launcher::replay::Info inf
 
 HFONT replay_font(int px,int weight,const wchar_t* face=L"Segoe UI") {
   static std::map<std::tuple<int,int,std::wstring>,HFONT> fonts;
-  auto& f=fonts[{px,weight,face}];
-  if(!f) f=CreateFontW(-S(px),0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,face);
+  const int tall=font_px(px);   // the pages' scale changes with the window
+  auto& f=fonts[{tall,weight,face}];
+  if(!f) f=CreateFontW(-tall,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,face);
   return f;
 }
 HFONT replay_symbols(int px) { return replay_font(px,FW_NORMAL,L"Segoe UI Symbol"); }
@@ -721,6 +724,8 @@ void refresh_replays(const std::filesystem::path& selected={}) {
 }
 void stats_changed();
 void replay_layout();
+void replay_place();
+void stats_changed();
 void replays_listed(ReplayScan* scan) {
   std::unique_ptr<ReplayScan> own(scan);
   if(scan->gen!=g_replay_gen) return;
@@ -761,6 +766,45 @@ void replay_loaded(ReplayLoaded* loaded) {
 }
 
 // ---------------------------------------------------------------------------- layout
+// The page fills the window beside the sidebar: the list takes the room, the buttons stay at its right and bottom edges.
+int replay_right() { RECT c{}; GetClientRect(g_main,&c); return std::max(960,units(c.right)-20); }
+int replay_height() { RECT c{}; GetClientRect(g_main,&c); return std::max(540,units(c.bottom)); }
+void replay_place() {
+  if(!g_main||!g_replay_stats||g_tab!=3) return;   // laid out when it is opened (lay_out_page)
+  const int x=CX, right=replay_right(), h=replay_height(), wide=right-x;
+  place(g_replays[7],x,h-32,470,24);
+  if(g_replay_view>=0) {   // one replay's stats
+    place(g_replays[2],right-160,22,158,38);
+    place(g_replays[4],x,26,36,34);
+    place(g_replays[5],right-160,68,30,26);
+    place(g_replays[6],right-32,68,30,26);
+    place(g_replay_stats,x,112,wide+8,h-150);
+  } else {
+    place(g_replays[0],x,128,wide,h-218);
+    place(g_replays[1],x,h-78,120,34);
+    place(g_replays[2],right-152,h-78,150,34);
+    place(g_replays[3],x+128,h-78,100,34);
+    place(g_replays[8],x+10,96,300,18);
+    place(g_replays[9],x+330,90,200,30);
+    place(g_replays[10],x+542,93,206,24);
+    place(g_replays[11],right-152,h-38,150,30);
+    place(g_replays[12],right-262,h-38,102,30);
+    place(g_replays[13],x+244,h-73,200,24);
+    place(g_replays[14],right-296,h-78,136,34);
+    place(g_replays[15],right-152,26,150,30);
+    place(g_replays[16],right-310,26,150,30);
+    place(g_replays[17],right-530,31,210,24);
+  }
+  draw_moved();
+}
+// Another scale: the cards' height with it, the list still at the same replay.
+void replay_rescale() {
+  if(!g_replays[0]) return;
+  const LRESULT top=SendMessageW(g_replays[0],LB_GETTOPINDEX,0,0);
+  SendMessageW(g_replays[0],LB_SETITEMHEIGHT,0,S(84));
+  SendMessageW(g_replays[0],LB_SETTOPINDEX,top,0);
+  if(g_replay_view>=0) stats_changed();
+}
 void replay_layout() {
   const bool on=g_tab==3, stats=on&&g_replay_view>=0, list=on&&!stats;
   // Typing must not reach a search box that is no longer shown.
@@ -770,9 +814,8 @@ void replay_layout() {
   for(int i:{4,5,6}) if(g_replays[i]) ShowWindow(g_replays[i],stats?SW_SHOW:SW_HIDE);
   if(g_replays[7]) { ShowWindow(g_replays[7],on?SW_SHOW:SW_HIDE); replay_trace_changed(); }
   if(g_replay_stats) ShowWindow(g_replay_stats,stats?SW_SHOW:SW_HIDE);
+  replay_place();
   if(g_replays[2]) {
-    RECT r=stats?LR(800,22,158,38):LR(808,622,150,34);
-    SetWindowPos(g_replays[2],nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOZORDER|SWP_NOACTIVATE);
     SetWindowTextW(g_replays[2],stats?L"\x25B6  Watch replay":L"Watch Replay");
     ShowWindow(g_replays[2],on?SW_SHOW:SW_HIDE);
   }
@@ -1199,16 +1242,23 @@ void draw_replay(DRAWITEMSTRUCT* item) {
   // (player report 11-28, a queue of several). The card is drawn off screen and copied in one step.
   RECT r=item->rcItem; IntersectRect(&r,&r,&client);
   const int w=r.right-r.left, h=r.bottom-r.top;
+  // One canvas for every card, kept: each card made its own as big as the list, most of a card's cost.
+  static HBITMAP canvas=nullptr; static SIZE canvas_size{};
+  if(!canvas||client.right>canvas_size.cx||client.bottom>canvas_size.cy) {
+    if(canvas) DeleteObject(canvas);
+    canvas_size={std::max(canvas_size.cx,client.right),std::max(canvas_size.cy,client.bottom)};
+    canvas=CreateCompatibleBitmap(dc,canvas_size.cx,canvas_size.cy);
+  }
   HDC md=w>0&&h>0?CreateCompatibleDC(dc):nullptr;
   // A bitmap as big as the list, drawn at the list's own coordinates: the card's rounded clip regions are in
   // device units, so no viewport shift.
-  HBITMAP bm=md?CreateCompatibleBitmap(dc,client.right,client.bottom):nullptr;
+  HBITMAP bm=md?canvas:nullptr;
   if(!bm) { if(md) DeleteDC(md); if(w>0&&h>0) draw_replay_card(item,dc); RestoreDC(dc,saved); return; }
   HGDIOBJ old=SelectObject(md,bm);
   DRAWITEMSTRUCT copy=*item; copy.hDC=md;
   draw_replay_card(&copy,md);
   BitBlt(dc,r.left,r.top,w,h,md,r.left,r.top,SRCCOPY);
-  SelectObject(md,old); DeleteObject(bm); DeleteDC(md);
+  SelectObject(md,old); DeleteDC(md);
   RestoreDC(dc,saved);
 }
 void draw_replay_card(DRAWITEMSTRUCT* item,HDC dc) {
@@ -1742,17 +1792,18 @@ void create_replay_controls() {
 
 // ---------------------------------------------------------------------------- page chrome
 void paint_replays(HDC dc) {
+  const int left=CX, right=replay_right(), wide=right-left;
   if(g_replay_view>=0&&g_replay_view<(int)g_replay_info.size()) {
     const auto& r=g_replay_info[g_replay_view];
     const int count=(int)std::min<size_t>(4,r.players.size());
     const bool two_rows=count>2;
-    int x=S(262);
+    int x=S(left+50);
     const int columns=std::min(2,count);
-    const int available=S(790)-x-S(34)*std::max(0,columns-1)-S(84)*columns;
+    const int available=S(right-170)-x-S(34)*std::max(0,columns-1)-S(84)*columns;
     for(int i=0;i<count;++i) {
       const auto& p=r.players[i];
       const int cy=two_rows ? S(i<2 ? 29 : 61) : S(42);
-      if(i==2) x=S(262);
+      if(i==2) x=S(left+50);
       if(i%2) { draw_text(dc,r.players.size()==2?L"vs":L"\x00B7",RECT{x,cy-S(12),x+S(30),cy+S(12)},replay_font(14,FW_SEMIBOLD),C_DIM,DT_CENTER|DT_VCENTER|DT_SINGLELINE); x+=S(34); }
       char_icon(dc,p.character,x,cy-S(16),S(32),p.costume); x+=S(38);
       const auto name=replay_player_name(p);
@@ -1773,31 +1824,33 @@ void paint_replays(HDC dc) {
     for(size_t i=0;i<r.marks.size()&&i<4;++i) line+=(i?L", ":L"      \x2691 ")+replay_clock(r.marks[i]);   // when each mark is
     if(!r.stage.empty()) line+=L"      \x25B2 "+widen(r.stage);
     if(!r.played_on.empty()) line+=L"      "+widen(r.played_on);
-    draw_text(dc,line,LR(214,two_rows ? 83 : 70,600,two_rows ? 18 : 24),replay_font(12,FW_NORMAL),RGB(0xC4,0xCD,0xDD),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    draw_text(dc,line,LR(left+2,two_rows ? 83 : 70,wide-148,two_rows ? 18 : 24),replay_font(12,FW_NORMAL),RGB(0xC4,0xCD,0xDD),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     // Where this replay stands in the list as it is shown, which is what the arrows beside it walk.
     if(const int row=replay_row_of(g_replay_view);row>=0)
-      draw_text(dc,std::to_wstring(row+1)+L" / "+std::to_wstring(g_replay_visible.size()),LR(830,two_rows ? 80 : 68,98,two_rows ? 22 : 26),replay_font(12,FW_SEMIBOLD),C_TEXT,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-    fill(dc,LR(212,104,760,2),C_ACC_LO);
+      draw_text(dc,std::to_wstring(row+1)+L" / "+std::to_wstring(g_replay_visible.size()),LR(right-130,two_rows ? 80 : 68,98,two_rows ? 22 : 26),replay_font(12,FW_SEMIBOLD),C_TEXT,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    fill(dc,LR(left,104,wide+12,2),C_ACC_LO);
     return;
   }
-  if(brawl_pages()) launcher::skin::heading(dc,g_main,L"Replays",S(214),S(14));   // the look's heading
-  else draw_text(dc,L"Replay Viewer",LR(214,24,420,32),g_font_big,C_TEXT,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+  const int under=brawl_pages()?63:58;   // the line under the title
+  if(brawl_pages()) launcher::skin::heading(dc,g_main,L"Replays",S(left),S(24));   // the look's heading
+  else draw_text(dc,L"Replay Viewer",LR(left+2,24,420,32),g_font_big,C_TEXT,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
   // The status shows under the title, where nothing covers it. It used to sit in the button row,
   // under the "Save replays" box and the Watch live button, so "Waiting for a live game..." was hidden
   // and pressing Watch live looked like it did nothing.
   if(g_replay_status.empty())
-    draw_text(dc,L"Relive your matches and see the details that matter.",LR(214,58,740,22),g_font,C_DIM,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+    draw_text(dc,L"Relive your matches and see the details that matter.",LR(left+2,under,wide-8,22),g_font,C_DIM,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
   else
-    draw_text(dc,widen(g_replay_status),LR(214,58,740,22),g_font,g_live_watch?C_TEXT:C_DIM,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-  round_rect(dc,LR(212,90,320,30),7,C_FIELD,C_FIELD,C_FIELD_BORDER);   // the search box
+    draw_text(dc,widen(g_replay_status),LR(left+2,under,wide-8,22),g_font,g_live_watch?C_TEXT:C_DIM,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+  round_rect(dc,LR(left,90,320,30),7,C_FIELD,C_FIELD,C_FIELD_BORDER);   // the search box
   if(g_replay_visible.empty()) {
     // The list box is hidden while it has no rows (replay_view_build), so this shows in its place.
-    round_rect(dc,LR(212,128,748,482),12,C_FIELD,C_FIELD,C_FIELD_BORDER);
+    const int tall=replay_height()-218, middle=128+tall/2;
+    round_rect(dc,LR(left,128,wide,tall),12,C_FIELD,C_FIELD,C_FIELD_BORDER);
     const bool loading=g_replay_status.rfind("Loading",0)==0, none=g_replay_files.empty();
-    draw_text(dc,!none?L"No replays match":(loading?L"Loading replays...":L"No replays yet"),LR(212,316,748,34),g_font_big,C_TEXT,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-    if(!none) draw_text(dc,L"Try another search, or untick Hide short games.",LR(212,354,748,28),g_font,C_DIM,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    draw_text(dc,!none?L"No replays match":(loading?L"Loading replays...":L"No replays yet"),LR(left,middle-53,wide,34),g_font_big,C_TEXT,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    if(!none) draw_text(dc,L"Try another search, or untick Hide short games.",LR(left,middle-15,wide,28),g_font,C_DIM,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
 #ifndef MELEE_NO_SLIPPI
-    else if(!loading) draw_text(dc,L"Play a match or browse for a .slp file.",LR(212,354,748,28),g_font,C_DIM,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    else if(!loading) draw_text(dc,L"Play a match or browse for a .slp file.",LR(left,middle-15,wide,28),g_font,C_DIM,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
 #endif
   }
 }

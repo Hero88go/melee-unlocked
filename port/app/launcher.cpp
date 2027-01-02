@@ -137,7 +137,8 @@ const int LOBBY_W = 980, LOBBY_H = 768;
 const int REPLAY_W = 980, REPLAY_H = 700;
 const int MODS_W = 980, MODS_H = 860;
 const int RAIL_W = 190;                 // left rail: wordmark, page nav, Bailey
-const int CX = 212, CW = 486;           // content column
+const int CONTENT_X = 212, CW = 486;    // content column
+int CX = CONTENT_X;                     // where it starts now: further right beside the newer look's wider sidebar (refit)
 // NAV_Y leaves room for the whole mark. At 104 the page nav started on top of it and cut the
 // MELEE UNLOCKED line off the bottom of the logo.
 const int NAV_Y = 152, NAV_H = 34, NAV_GAP = 38;
@@ -201,7 +202,7 @@ std::string g_notes_seen;   // launcher.ini notesseen=: the version whose What's
 // player's vanilla disc for the reference code, and a memory card folder of its own.
 std::string g_mod_launch_iso, g_mod_launch_key, g_mod_launch_engine, g_mod_launch_kind;
 bool g_launcher_test = std::getenv("MELEE_LAUNCHER_TEST") != nullptr;
-namespace mod_manager { std::string summary(); void test_get();
+namespace mod_manager { void fit(bool scaled); std::string summary(); void test_get();
   struct PlayDisc { std::string key, name; bool on = false; };   // an installed mod disc the Play button can start
   std::vector<PlayDisc> play_discs(const std::string& selected);
   void choose_play_disc(const std::string& selected, const std::string& key);
@@ -298,7 +299,8 @@ bool g_slippi_missing = false;
 int g_tab = 0, g_nav_hot = -1;
 int g_seg_hot = -1;              // the GAME BUILD segment under the mouse, when a click would pick it
 bool g_tracking = false;
-int g_dpi = 96;
+int g_dpi = 96;       // the scale the pages are laid out at (S): the monitor's, or the newer look's for this window size (refit)
+int g_win_dpi = 96;   // the monitor the window is on
 constexpr COLORREF kDefaultSkinColor = RGB(0x4C, 0x5F, 0xD5);
 constexpr COLORREF kVioletSkinColor = RGB(0x96, 0x61, 0xF5);   // measured on the owner's launcher mockup (PF13): the default
 COLORREF edition_color() {
@@ -313,6 +315,10 @@ std::atomic<COLORREF> g_skin_color{kDefaultSkinColor};  // committed colour, als
 std::atomic<bool> g_skin_color_saved{false};
 int g_skin_w = 0, g_skin_h = 0;   // client size at 96 dpi, 0 = the mockup's 1264 x 711
 int S(int v) { return MulDiv(v, g_dpi, 96); }
+int P(int v) { return MulDiv(v, g_win_dpi, 96); }   // the window itself: its size, never the pages' scale
+int units(int px) { return MulDiv(px, 96, g_dpi); }
+// A font's height for S(): letters stop shrinking at 9 px, the smallest that reads.
+int font_px(int v) { return std::max(S(v), std::min(P(v), P(9))); }
 
 std::wstring widen(const std::string& s) { int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0); std::wstring w(n ? n - 1 : 0, 0); if (n) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, w.data(), n); return w; }
 std::string narrow(const std::wstring& w) { int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr); std::string s(n ? n - 1 : 0, 0); if (n) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, s.data(), n, nullptr, nullptr); return s; }
@@ -1243,52 +1249,69 @@ COLORREF content_bg_at(int y) {
   return lerp(C_CONTENT_TOP, C_CONTENT_BOT, y, S(WIN_H) - 1);
 }
 
-// A rounded rectangle with an optional vertical gradient fill and a 1px border, supersampled 3x so
-// the corners come out smooth. The destination is stretched into the scratch bitmap first, which is
-// what lets the corners keep whatever is already painted underneath them.
+// A rounded rectangle with an optional vertical gradient fill and a 1px border. Its corners are supersampled 3x so they
+// come out smooth: the destination is stretched into the scratch bitmap first, which is what lets them keep whatever is
+// already painted underneath. Only the corners: a replay card drawn whole at nine times its size took 15 ms.
 void round_rect(HDC dc, RECT r, int radius, COLORREF top, COLORREF bot, COLORREF border) {
   const int SS = 3;
-  int w = r.right - r.left, h = r.bottom - r.top;
+  const int w = r.right - r.left, h = r.bottom - r.top;
   if (w <= 0 || h <= 0) return;
   if (top != NO_FILL) { top = bo(top); bot = bo(bot); }
   if (border != NO_FILL) border = bo(border);
-  HDC md = CreateCompatibleDC(dc);
-  HBITMAP bmp = CreateCompatibleBitmap(dc, w * SS, h * SS);
-  HGDIOBJ oldb = SelectObject(md, bmp);
-  SetStretchBltMode(md, COLORONCOLOR);
-  StretchBlt(md, 0, 0, w * SS, h * SS, dc, r.left, r.top, w, h, SRCCOPY);
-  HRGN rgn = CreateRoundRectRgn(0, 0, w * SS + 1, h * SS + 1, radius * 2 * SS, radius * 2 * SS);
+  // One part of it, supersampled: x, y, width and height inside the rectangle.
+  auto smooth = [&](int px, int py, int pw, int ph) {
+    BITMAPINFO bi{}; bi.bmiHeader = {sizeof(BITMAPINFOHEADER), pw * SS, -ph * SS, 1, 32, BI_RGB};
+    uint32_t* bits = nullptr;
+    HDC md = CreateCompatibleDC(dc);
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, reinterpret_cast<void**>(&bits), nullptr, 0);
+    if (!bmp) { DeleteDC(md); return; }
+    HGDIOBJ oldb = SelectObject(md, bmp);
+    SetStretchBltMode(md, COLORONCOLOR);
+    StretchBlt(md, 0, 0, pw * SS, ph * SS, dc, r.left + px, r.top + py, pw, ph, SRCCOPY);
+    HRGN rgn = CreateRoundRectRgn(0, 0, w * SS + 1, h * SS + 1, radius * 2 * SS, radius * 2 * SS);
+    OffsetRgn(rgn, -px * SS, -py * SS);
+    if (top != NO_FILL) {
+      SelectClipRgn(md, rgn);
+      if (top == bot) { RECT all{0, 0, pw * SS, ph * SS}; fill(md, all, top); }
+      else for (int y = 0; y < ph * SS; ++y) { RECT row{0, y, pw * SS, y + 1}; fill(md, row, lerp(top, bot, py * SS + y, h * SS - 1)); }
+      SelectClipRgn(md, nullptr);
+    }
+    if (border != NO_FILL) { HBRUSH b = CreateSolidBrush(border); FrameRgn(md, rgn, b, SS, SS); DeleteObject(b); }
+    DeleteObject(rgn);
+    // Each pixel the plain average of its nine (Windows' own shrink brightens a border and leaves a dark line by it).
+    // Written over the front of the same bitmap: a pixel's nine are never read after it is written.
+    GdiFlush();
+    for (int y = 0; y < ph; ++y) for (int x = 0; x < pw; ++x) {
+      uint32_t red = 0, green = 0, blue = 0;
+      for (int j = 0; j < SS; ++j) for (int i = 0; i < SS; ++i) {
+        const uint32_t p = bits[(y * SS + j) * pw * SS + x * SS + i]; red += p >> 16 & 255; green += p >> 8 & 255; blue += p & 255;
+      }
+      bits[y * pw * SS + x] = (red + 4) / 9 << 16 | (green + 4) / 9 << 8 | (blue + 4) / 9;
+    }
+    BitBlt(dc, r.left + px, r.top + py, pw, ph, md, 0, 0, SRCCOPY);
+    SelectObject(md, oldb); DeleteObject(bmp); DeleteDC(md);
+  };
+  const int c = radius + 2;   // a corner
+  if (w <= 2 * c || h <= 2 * c) { smooth(0, 0, w, h); return; }
+  for (int y : {0, h - c}) for (int x : {0, w - c}) smooth(x, y, c, c);
   if (top != NO_FILL) {
-    SelectClipRgn(md, rgn);
-    RECT all{0, 0, w * SS, h * SS};
-    if (top == bot) fill(md, all, top); else vgrad(md, all, top, bot);
-    SelectClipRgn(md, nullptr);
+    if (top == bot) {
+      for (const RECT& part : {RECT{r.left + c, r.top, r.right - c, r.top + c}, RECT{r.left, r.top + c, r.right, r.bottom - c}, RECT{r.left + c, r.bottom - c, r.right - c, r.bottom}}) fill(dc, part, top);
+    } else for (int y = 0; y < h; ++y) {
+      const int in = y < c || y >= h - c ? c : 0;
+      fill(dc, RECT{r.left + in, r.top + y, r.right - in, r.top + y + 1}, lerp(top, bot, y, h - 1));
+    }
   }
   if (border != NO_FILL) {
     HBRUSH b = CreateSolidBrush(border);
-    FrameRgn(md, rgn, b, SS, SS);
+    for (const RECT& edge : {RECT{r.left + c, r.top, r.right - c, r.top + 1}, RECT{r.left + c, r.bottom - 1, r.right - c, r.bottom},
+                             RECT{r.left, r.top + c, r.left + 1, r.bottom - c}, RECT{r.right - 1, r.top + c, r.right, r.bottom - c}}) FillRect(dc, &edge, b);
     DeleteObject(b);
   }
-  DeleteObject(rgn);
-  SetStretchBltMode(dc, HALFTONE);
-  SetBrushOrgEx(dc, 0, 0, nullptr);
-  StretchBlt(dc, r.left, r.top, w, h, md, 0, 0, w * SS, h * SS, SRCCOPY);
-  SelectObject(md, oldb);
-  DeleteObject(bmp);
-  DeleteDC(md);
 }
 
 void draw_text(HDC dc, const std::wstring& s, RECT r, HFONT f, COLORREF col, UINT fmt, int tracking = 0) {
-  if (brawl_pages()) {   // the Play page's sizes, and no spread letters
-    tracking = 0;
-    static HFONT body = nullptr, small_ = nullptr;
-    if (!body) {
-      LOGFONTW lf{}; GetObjectW(g_font, sizeof lf, &lf);
-      lf.lfHeight = -S(13); body = CreateFontIndirectW(&lf);
-      lf.lfHeight = -S(12); small_ = CreateFontIndirectW(&lf);
-    }
-    (void)body; (void)small_;   // the pages lay their text out for their own sizes: those stay
-  }
+  if (brawl_pages()) tracking = 0;   // no spread letters there
   HGDIOBJ old = SelectObject(dc, f);
   SetBkMode(dc, TRANSPARENT);
   SetTextColor(dc, bo(col));
@@ -1397,6 +1420,7 @@ RECT version_text_rect() { const PlayLayout l = play_layout(); return LR(CX + 15
 // only under the colour wheel and hard to find from the Classic looks (owner 11-25).
 constexpr int kLookLinkW = 110;
 RECT look_link_rect() { const PlayLayout l = play_layout(); return LR(CX + CW - kLookLinkW, ui_fix_status() ? l.mods_y : 260, kLookLinkW, 17); }
+RECT version_status_rect() { return LR(CX, play_layout().buttons_y, CW, 60); }   // the bottom buttons and the line under them
 RECT drop_sub_rect() { return LR(CX, 86, CW, 20); }
 
 const wchar_t* HINT_TEXT =
@@ -1494,15 +1518,15 @@ std::string rail_image_path() {
 void load_rail_art() {
   // One box for Bailey and for a player's picture: it fits under the page list in the shortest
   // window, so no picture can ever reach the nav text.
-  const int box_w = S(RAIL_W - 24), box_h = S(480 - (NAV_Y + 5 * NAV_GAP + NAV_H + 10) - 12);
+  const int box_w = P(RAIL_W - 24), box_h = P(480 - (NAV_Y + 5 * NAV_GAP + NAV_H + 10) - 12);
   if (g_dog) { DeleteObject(g_dog); g_dog = nullptr; } g_dog_fit_of = nullptr;
   const std::string custom = rail_image_path();
   // A player's picture loads at the size the roomiest place shows it (the newer look's space between the pages
   // and the card, about 175x300 at 100%, twice that for sharp high-DPI screens); each look scales it down to fit.
-  if (!custom.empty()) g_dog = load_art_file(widen(custom), S(360), S(600), g_dog_w, g_dog_h);
+  if (!custom.empty()) g_dog = load_art_file(widen(custom), P(360), P(600), g_dog_w, g_dog_h);
   if (!g_dog) g_dog = load_art(IDB_BAILEY, box_w, box_h, g_dog_w, g_dog_h);
   launcher::skin::set_rail_art(g_dog, g_dog_w, g_dog_h);
-  g_wordmark = load_art(IDB_MELEE_MARK, S(RAIL_W - 44), S(NAV_Y - 22), g_wordmark_w, g_wordmark_h);
+  g_wordmark = load_art(IDB_MELEE_MARK, P(RAIL_W - 44), P(NAV_Y - 22), g_wordmark_w, g_wordmark_h);
 }
 
 void paint_rail(HDC dc) {
@@ -1879,8 +1903,8 @@ struct HoldDrawing {
     RedrawWindow(g_main, nullptr, nullptr, RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
   }
 };
-// The Brawl Online look's window can be resized (from 980 x 560) and maximised; it keeps the size it was given.
-// Classic and the pages beside the skin's sidebar keep their fixed sizes.
+// The newer look's window can be resized (from 980 x 560) and maximised, and keeps the size it was given on every page.
+// Classic's pages have their fixed sizes.
 constexpr LONG kFixedFrame = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 // The work area of the monitor the launcher is on (B-1688: the primary one's pulled a launcher kept on a second
 // monitor back to the main one on every tab switch).
@@ -1898,17 +1922,32 @@ void set_resizable(bool on) {
   if (!on && IsZoomed(g_main)) ShowWindow(g_main, SW_RESTORE);
   if (want != st) { SetWindowLongPtrW(g_main, GWL_STYLE, want); SetWindowPos(g_main, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED); }
 }
+// A window's outer size for a client size (at 96 DPI) on this monitor.
+SIZE outer_size(int w, int h, DWORD style) {
+  RECT r{0, 0, P(w), P(h)}; AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_win_dpi);
+  return {r.right - r.left, r.bottom - r.top};
+}
+void refit();
+// Its full pages (Play, Spectate, Stages). The window keeps the size and place it has: only at the start, or coming from
+// Classic's fixed pages, does it take the size the player gave it last.
 void show_skin() {
   HoldDrawing hold;
+  const bool fixed = !(GetWindowLongPtrW(g_main, GWL_STYLE) & WS_THICKFRAME);
   set_resizable(true);
-  RECT size{0, 0, S(g_skin_w ? g_skin_w : 1264), S(g_skin_h ? g_skin_h : 711)}; AdjustWindowRect(&size, kFixedFrame | WS_THICKFRAME | WS_MAXIMIZEBOX, FALSE);
-  const RECT work = launcher_work_area();
-  int w = size.right - size.left, h = size.bottom - size.top;
-  if (work.right > work.left) { w = std::min(w, int(work.right - work.left)); h = std::min(h, int(work.bottom - work.top)); }
-  RECT cur{}; GetWindowRect(g_main, &cur);
-  SetWindowPos(g_main, nullptr, cur.left, cur.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+  if (fixed) {
+    const SIZE size = outer_size(g_skin_w ? g_skin_w : 1264, g_skin_h ? g_skin_h : 711, kFixedFrame | WS_THICKFRAME | WS_MAXIMIZEBOX);
+    const RECT work = launcher_work_area();
+    RECT cur{}; GetWindowRect(g_main, &cur);
+    int x = cur.left, y = cur.top, w = size.cx, h = size.cy;
+    if (work.right > work.left) {
+      w = std::min(w, int(work.right - work.left)); h = std::min(h, int(work.bottom - work.top));
+      x = std::clamp(x, int(work.left), int(work.right - w)); y = std::clamp(y, int(work.top), int(work.bottom - h));
+    }
+    SetWindowPos(g_main, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+  }
   launcher::yglobby::hide();
   launcher::skin::show();
+  refit();
 }
 // A look picked: saved, and the window changed to it in one paint.
 void apply_look(int look) {
@@ -2309,7 +2348,7 @@ void paint(HWND hwnd, HDC target, RECT dirty) {
 
   RECT content{S(RAIL_W), 0, cr.right, cr.bottom};
   vgrad(dc, content, C_CONTENT_TOP, C_CONTENT_BOT);
-  paint_rail(dc);
+  if (!launcher::skin::shown()) paint_rail(dc);   // the newer look's sidebar covers it
   if (g_tab == 0) paint_play(dc); else if (g_tab == 1) paint_build(dc); else if(g_tab==3) paint_replays(dc);
 
   BitBlt(target, dirty.left, dirty.top, dirty.right - dirty.left, dirty.bottom - dirty.top, dc, dirty.left, dirty.top, SRCCOPY);
@@ -2410,9 +2449,12 @@ void settings_standby_start();
 void settings_standby_stop();
 void choose_rail_image();
 
+void lay_out_page(int page);
 void select_tab(int idx) {
   const int previous = g_tab;
   g_tab = idx;
+  refit();
+  if (idx != 2) lay_out_page(idx);   // before it shows: as it is to look at this size
   for (HWND h : g_play) if (h && h != g_update_btn) {
     // The sidebar already owns the beta switch, including on the Game page.
     const bool duplicate = (GetDlgCtrlID(h) == ID_BETA_SWITCH || GetDlgCtrlID(h) == ID_SB_DOWNLOADS) && (g_lobby_beta || launcher::skin::shown());
@@ -2424,31 +2466,20 @@ void select_tab(int idx) {
   if (idx != 2) launcher::yglobby::hide();
   const bool skin_full = launcher::skin::shown() && !launcher::skin::is_compact();
   if (previous != idx) log_line("page: %d -> %d%s", previous, idx, launcher::skin::shown() ? (skin_full ? " (Brawl Online look)" : " (beside its sidebar)") : "");   // what opened which page
-  if (g_main && previous != idx) {
-    // Beside the skin's sidebar the window keeps its frame too: a thinner one would change the page's size.
-    if (!(g_lobby_beta || launcher::skin::shown())) set_resizable(false);
+  // The newer look's pages all share one window: changing page never touches its size or its place. Classic's have
+  // their own sizes.
+  if (g_main && previous != idx && !(g_lobby_beta || launcher::skin::shown())) {
+    set_resizable(false);
     RECT size{0,0,S(idx==2?LOBBY_W:(idx==3?REPLAY_W:(idx==4?MODS_W:WIN_W))),S(idx==2?LOBBY_H:(idx==3?REPLAY_H:(idx==4?MODS_H:WIN_H)))};
-    AdjustWindowRect(&size,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,FALSE);
+    AdjustWindowRectExForDpi(&size,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,FALSE,0,g_win_dpi);
     int width=size.right-size.left, height=size.bottom-size.top;
     // The hidden test launcher (MELEE_LAUNCHER_TEST) stays off the desktop at its full size.
     const RECT work = launcher_work_area();
+    RECT current{}; GetWindowRect(g_main,&current);
+    int x=current.left,y=current.top;
     if(work.right>work.left && work.bottom>work.top) {
       width=std::min(width,int(work.right-work.left));
       height=std::min(height,int(work.bottom-work.top));
-    }
-    RECT current{}; GetWindowRect(g_main,&current);
-    // Owner 12-14 ("clicking different buttons the menu and text gets smaller and more cramped; needs to all be
-    // consistent"): beside the skin's sidebar every page keeps the window's size (never below what the page needs), so
-    // the sidebar is laid out the same on every page.
-    if (g_lobby_beta || launcher::skin::shown()) {   // the skin is hidden for a moment while pages change
-      // Owner 12-15 ("still scaling issues when pressing different categories"): the window the Play page has (its
-      // own size, or the one the player gave it) is kept exactly; the pages lay out inside it.
-      width = int(current.right - current.left);
-      height = int(current.bottom - current.top);
-      if (work.right > work.left && work.bottom > work.top) { width = std::min(width, int(work.right - work.left)); height = std::min(height, int(work.bottom - work.top)); }
-    }
-    int x=current.left,y=current.top;
-    if(work.right>work.left && work.bottom>work.top) {
       x=std::clamp(x,int(work.left),int(work.right-width));
       y=std::clamp(y,int(work.top),int(work.bottom-height));
     }
@@ -2922,7 +2953,7 @@ void launch_game_now() {
       host::updater::compat_build_download(active_dir());
     g_launch_after_compat = true;
     g_replay_after_compat.clear();
-    invalidate(LR(398, 348, 300, 32));
+    invalidate(version_status_rect());
     return;
   }
   std::string cwd = work_dir();
@@ -3342,14 +3373,14 @@ void show_changelog() {
   }
   RECT m{}; GetWindowRect(g_main, &m);
   window = CreateWindowExW(0, L"MeleeUnlockedChangelog", launcher::lang::txw(L"What's new").c_str(), WS_OVERLAPPEDWINDOW,
-                           m.left + S(30), m.top + S(30), S(640), S(520), g_main, nullptr, GetModuleHandleW(nullptr), nullptr);
+                           m.left + P(30), m.top + P(30), P(640), P(520), g_main, nullptr, GetModuleHandleW(nullptr), nullptr);
   HWND edit = CreateWindowExW(0, L"EDIT", L"",
                               WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
                               0, 0, 10, 10, window, (HMENU)(INT_PTR)1, GetModuleHandleW(nullptr), nullptr);
   SendMessageW(edit, EM_SETLIMITTEXT, 0, 0);   // the whole history is longer than the 32K default
   SetWindowTextW(edit, changelog_text().c_str());
   SendMessageW(edit, WM_SETFONT, (WPARAM)g_font, TRUE);
-  SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(S(12), S(12)));
+  SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(P(12), P(12)));
   RECT c{}; GetClientRect(window, &c); MoveWindow(edit, 0, 0, c.right, c.bottom, TRUE);
   ShowWindow(window, SW_SHOW);
 }
@@ -3467,11 +3498,93 @@ void choose_version() {
   }
 }
 
+// The Game and Build pages' controls, where they belong in layout units (x from the content column).
+struct Placed { HWND h; int page, x, y, w, h_; };
+std::vector<Placed> g_placed;
+bool g_moved = false;   // place() moved something: the page is drawn again once it is all in place (draw_moved)
+HDWP g_moving = nullptr;   // the moves so far: Windows makes them all at once, much cheaper than one by one
+void place(HWND h, int x, int y, int w, int height) {   // in layout units; only when that changes something
+  if (!h) return;
+  const RECT r = LR(x, y, w, height);
+  RECT now{}; GetWindowRect(h, &now); MapWindowPoints(nullptr, GetParent(h), reinterpret_cast<POINT*>(&now), 2);
+  if (EqualRect(&now, &r)) return;
+  const UINT how = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS;
+  if (!g_moving) g_moving = BeginDeferWindowPos(24);
+  if (g_moving) g_moving = DeferWindowPos(g_moving, h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, how);
+  else SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, how);
+  g_moved = true;
+}
+void draw_moved() {
+  if (HDWP all = std::exchange(g_moving, nullptr)) EndDeferWindowPos(all);
+  if (std::exchange(g_moved, false)) RedrawWindow(g_main, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
+}
 HWND make(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int w, int h, int id, HFONT font, DWORD ex) {
   const std::wstring shown = launcher::lang::txw(text ? text : L"");
   HWND hw = CreateWindowExW(ex, cls, shown.c_str(), WS_CHILD | WS_VISIBLE | style, S(x), S(y), S(w), S(h), g_main, (HMENU)(INT_PTR)id, GetModuleHandleW(nullptr), nullptr);
   SendMessageW(hw, WM_SETFONT, (WPARAM)(font ? font : g_font), TRUE);
+  if (id < ID_REPLAY_LIST || id > ID_REPLAY_LUNAR) g_placed.push_back({hw, id == ID_BUILD || id == ID_WARM_CACHE || id == ID_LOG ? 1 : 0, x - CX, y, w, h});   // replay_place lays the Replays page out
   return hw;
+}
+// The launcher's own fonts at the pages' scale. Made again, every control that had one gets the new one.
+void make_fonts() {
+  static const LOGFONTW base = [] {
+    NONCLIENTMETRICSW ncm{sizeof ncm}; SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
+    LOGFONTW lf = ncm.lfMessageFont; lf.lfQuality = CLEARTYPE_QUALITY; return lf;
+  }();
+  struct Font { HFONT* font; int px; LONG weight; };
+  static const Font fonts[] = {{&g_font, 12, base.lfWeight}, {&g_font_small, 11, base.lfWeight}, {&g_font_nav, 14, FW_SEMIBOLD},
+                               {&g_font_label, 10, FW_BOLD}, {&g_font_big, 21, FW_BOLD}, {&g_font_mark, 19, FW_BOLD}, {&g_font_mono, 11, FW_NORMAL}};
+  std::map<HFONT, HFONT> changed;
+  for (const Font& f : fonts) {
+    LOGFONTW lf = base; lf.lfHeight = -font_px(f.px); lf.lfWeight = f.weight;
+    const HFONT was = *f.font;
+    *f.font = f.font == &g_font_mono ? CreateFontW(-font_px(f.px), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, L"Consolas")
+                                     : CreateFontIndirectW(&lf);
+    if (was) changed[was] = *f.font;
+  }
+  if (changed.empty()) return;
+  auto swap = [](HWND h, LPARAM p) -> BOOL {
+    const auto& fonts = *reinterpret_cast<const std::map<HFONT, HFONT>*>(p);
+    const auto it = fonts.find(reinterpret_cast<HFONT>(SendMessageW(h, WM_GETFONT, 0, 0)));
+    if (it != fonts.end()) SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(it->second), FALSE);   // the page is drawn again anyway
+    return TRUE;
+  };
+  static WNDENUMPROC each = nullptr; each = swap;
+  EnumThreadWindows(GetCurrentThreadId(), [](HWND h, LPARAM p) -> BOOL { each(h, p); EnumChildWindows(h, each, p); return TRUE; }, reinterpret_cast<LPARAM>(&changed));
+  for (const auto& f : changed) DeleteObject(f.first);
+}
+// The page's controls and letters for the window as it is now. Only the page on screen is laid out while the window is
+// dragged; the others catch up when they are opened (select_tab).
+void lay_out_page(int page) {
+  static int fonts_for = 0, page_dpi[5] = {}, page_x[5] = {};
+  if (page < 0 || page > 4) return;
+  const bool new_fonts = fonts_for != g_dpi;
+  if (new_fonts) { make_fonts(); fonts_for = g_dpi; }
+  const bool moved = page_dpi[page] != g_dpi || page_x[page] != CX, scaled = page_dpi[page] != g_dpi;
+  page_dpi[page] = g_dpi; page_x[page] = CX;
+  if (page == 0 || page == 1) {
+    if (!moved) return;
+    for (const Placed& c : g_placed) if (c.page == page) place(c.h, CX + c.x, c.y, c.w, c.h_);
+    g_moved = true; draw_moved();
+    if (page == 0) place_play_children();
+  } else if (page == 3) {
+    // The list draws its cards at every step of this (its letters, their height, its size): held, then drawn once.
+    HWND list = g_replays[0];
+    const bool shown = list && (GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE);
+    if (shown) SendMessageW(list, WM_SETREDRAW, FALSE, 0);
+    if (scaled) replay_rescale();
+    replay_place();
+    if (shown) { SendMessageW(list, WM_SETREDRAW, TRUE, 0); RedrawWindow(list, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME); }
+  } else if (page == 4) mod_manager::fit(scaled);
+}
+// One layout for every page (owner 01-01: changing page moved and rescaled everything). Beside the newer look's sidebar
+// the Game, Replays, Mods and Build pages are drawn at its scale, start where its own pages do and follow the window's size.
+void refit() {
+  if (!g_main) return;
+  const bool side = launcher::skin::shown();
+  g_dpi = side ? launcher::skin::fit_dpi() : g_win_dpi;
+  CX = side ? 244 : CONTENT_X;   // 244: where Play, Spectate and Stages start
+  if (!side || launcher::skin::is_compact()) lay_out_page(g_tab);   // else one of the look's own pages covers them
 }
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   switch (msg) {
@@ -3504,6 +3617,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_lang_btn = CreateWindowExW(0, L"BUTTON", current ? current->native : L"English", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                                      S(lang_x), S(348), S(lang_w), S(32), hwnd, (HMENU)(INT_PTR)ID_LANGUAGE, GetModuleHandleW(nullptr), nullptr);
         SendMessageW(g_lang_btn, WM_SETFONT, (WPARAM)g_font, TRUE);
+        g_placed.push_back({g_lang_btn, 0, lang_x - CX, 348, lang_w, 32});
         g_play[i++] = g_lang_btn;
       }
       // In the bottom row where a second Mods button was (the rail and the mods line open Mods):
@@ -3668,7 +3782,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         std::thread([path = std::string(script)] {
           auto log = [](const std::string& s) { if (FILE* f = std::fopen("launcher-script.log", "ab")) { std::fprintf(f, "%s\n", s.c_str()); std::fclose(f); } };
           auto at = [](int x, int y, POINT* local) {   // the deepest visible child under a client point, as a click finds it
-            HWND w = g_main; POINT p{MulDiv(x, g_dpi, 96), MulDiv(y, g_dpi, 96)};
+            HWND w = g_main; POINT p{MulDiv(x, g_win_dpi, 96), MulDiv(y, g_win_dpi, 96)};
             for (;;) { HWND c = ChildWindowFromPointEx(w, p, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT); if (!c || c == w) break; MapWindowPoints(w, c, &p, 1); w = c; }
             *local = p; return w;
           };
@@ -3715,14 +3829,30 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             else if (op == "look") { int l = 0; ss >> l; SendMessageW(g_main, WM_APP + 74, l, 0); Sleep(500); }
             else if (op == "size") {   // the client area becomes w x h (96 dpi px), as a player dragging the border
-              int w = 0, h = 0; ss >> w >> h; RECT r{0, 0, MulDiv(w, g_dpi, 96), MulDiv(h, g_dpi, 96)};
-              AdjustWindowRectExForDpi(&r, (DWORD)GetWindowLongPtrW(g_main, GWL_STYLE), FALSE, (DWORD)GetWindowLongPtrW(g_main, GWL_EXSTYLE), g_dpi);
+              int w = 0, h = 0; ss >> w >> h; RECT r{0, 0, P(w), P(h)};
+              AdjustWindowRectExForDpi(&r, (DWORD)GetWindowLongPtrW(g_main, GWL_STYLE), FALSE, (DWORD)GetWindowLongPtrW(g_main, GWL_EXSTYLE), g_win_dpi);
               SetWindowPos(g_main, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); Sleep(400);
             }
+            else if (op == "drag") {   // the border dragged to w x h in n steps with no pause, and how long that took
+              int w = 0, h = 0, n = 1; ss >> w >> h >> n; RECT c{}; GetClientRect(g_main, &c);
+              const ULONGLONG from = GetTickCount64();
+              for (int i = 1; i <= n; ++i) {
+                const SIZE z = outer_size(MulDiv(c.right + (P(w) - c.right) * i / n, 96, g_win_dpi), MulDiv(c.bottom + (P(h) - c.bottom) * i / n, 96, g_win_dpi), (DWORD)GetWindowLongPtrW(g_main, GWL_STYLE));
+                SetWindowPos(g_main, nullptr, 0, 0, z.cx, z.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                RedrawWindow(g_main, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
+              }
+              log("  drag " + std::to_string(n) + " steps " + std::to_string(GetTickCount64() - from) + " ms"); Sleep(300);
+            }
+            else if (op == "dpi") {   // the window moved to a monitor with this scaling (Windows' own message and size)
+              int d = 96; ss >> d; RECT r{}; GetWindowRect(g_main, &r);
+              r.right = r.left + MulDiv(r.right - r.left, d, g_win_dpi); r.bottom = r.top + MulDiv(r.bottom - r.top, d, g_win_dpi);
+              SendMessageW(g_main, WM_DPICHANGED, MAKEWPARAM(d, d), (LPARAM)&r); Sleep(400);
+            }
+            else if (op == "max") { ShowWindow(g_main, SW_SHOWMAXIMIZED); Sleep(400); }
             else if (op == "min") { ShowWindow(g_main, SW_SHOWMINNOACTIVE); Sleep(400); }
             else if (op == "restore") { ShowWindow(g_main, SW_SHOWNOACTIVATE); Sleep(400); }
             else if (op == "wheel") {
-              int x = 0, y = 0, d = 0; ss >> x >> y >> d; POINT p{MulDiv(x, g_dpi, 96), MulDiv(y, g_dpi, 96)}; POINT local{}; HWND w = at(x, y, &local);
+              int x = 0, y = 0, d = 0; ss >> x >> y >> d; POINT p{MulDiv(x, g_win_dpi, 96), MulDiv(y, g_win_dpi, 96)}; POINT local{}; HWND w = at(x, y, &local);
               ClientToScreen(g_main, &p); PostMessageW(w, WM_MOUSEWHEEL, MAKEWPARAM(0, d), MAKELPARAM(p.x, p.y)); Sleep(300);
             }
             else if (op == "stats") {   // leak check: GDI and USER objects, private memory, handles
@@ -3845,28 +3975,35 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case wii_setup::done: wii_setup::finish(hwnd, wp != 0); return 0;
     case WM_APP + 71: show_skin(); return 0;   // the launcher opens in the Brawl Online look
     case WM_SIZE:
+      if (wp == SIZE_MINIMIZED) break;   // nothing to lay out, and it comes back as it was
+      refit();
       launcher::skin::fit(); launcher::yglobby::fit(); hub::resize();
-      if (wp == SIZE_RESTORED && launcher::skin::shown() && !launcher::skin::is_compact() && (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_THICKFRAME)) {
-        g_skin_w = MulDiv(LOWORD(lp), 96, g_dpi); g_skin_h = MulDiv(HIWORD(lp), 96, g_dpi);
+      if (wp == SIZE_RESTORED && launcher::skin::shown() && (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_THICKFRAME)) {   // on any page
+        g_skin_w = MulDiv(LOWORD(lp), 96, g_win_dpi); g_skin_h = MulDiv(HIWORD(lp), 96, g_win_dpi);
         SetTimer(hwnd, 0x5A1E, 1200, nullptr);   // saved once the drag settles
       }
       break;
+    case WM_DPICHANGED: {   // onto a monitor with another scaling: the same size to the eye, laid out again for it
+      g_win_dpi = HIWORD(wp); launcher::skin::set_monitor_dpi(g_win_dpi);
+      const RECT& r = *reinterpret_cast<const RECT*>(lp);
+      SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+      refit(); launcher::skin::fit(); launcher::yglobby::fit(); hub::resize();
+      RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+      return 0;
+    }
     case WM_GETMINMAXINFO:
+      // Never smaller than its layout can shrink to (owner 11-29, player report: past about three quarters of its size
+      // its letters stop shrinking, so a smaller window crowded them and garbled the lists). On a screen smaller than
+      // that, the screen.
       if (g_main && (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_THICKFRAME)) {
-        RECT m{0, 0, S(980), S(560)}; AdjustWindowRect(&m, kFixedFrame | WS_THICKFRAME | WS_MAXIMIZEBOX, FALSE);
-        auto* mm = (MINMAXINFO*)lp; mm->ptMinTrackSize = {m.right - m.left, m.bottom - m.top}; return 0;
-      }
-      // The launcher's own look: never smaller than its layout can shrink to (owner 11-29, player report: past about
-      // three quarters of its size its letters stop shrinking, so a smaller window crowded them, cut "Check for
-      // updates" to "Ch..." and garbled the lists). Not the sidebar-only form beside a classic page.
-      if (g_main && launcher::skin::shown() && !launcher::skin::is_compact()) {
-        RECT m{0, 0, S(948), S(420)}; AdjustWindowRect(&m, (DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE), FALSE);
-        auto* mm = (MINMAXINFO*)lp; mm->ptMinTrackSize = {m.right - m.left, m.bottom - m.top}; return 0;
+        SIZE least = outer_size(980, 560, kFixedFrame | WS_THICKFRAME | WS_MAXIMIZEBOX);
+        if (const RECT work = launcher_work_area(); work.right > work.left) { least.cx = std::min(least.cx, work.right - work.left); least.cy = std::min(least.cy, work.bottom - work.top); }
+        ((MINMAXINFO*)lp)->ptMinTrackSize = {least.cx, least.cy}; return 0;
       }
       break;   // the skin covers the whole window at any size
     case WM_PAINT: {
       PAINTSTRUCT ps; HDC dc = BeginPaint(hwnd, &ps);
-      paint(hwnd, dc, ps.rcPaint);
+      if (!launcher::skin::shown() || launcher::skin::is_compact()) paint(hwnd, dc, ps.rcPaint);   // else the look's own page covers all of it
       EndPaint(hwnd, &ps);
       return 0;
     }
@@ -4442,13 +4579,13 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       }
 #endif
       refresh_updater();
-      if (g_tab == 0 && host::updater::rollback_state() == host::updater::RollbackState::Downloading) invalidate(LR(398, 348, 300, 32));
+      if (g_tab == 0 && host::updater::rollback_state() == host::updater::RollbackState::Downloading) invalidate(version_status_rect());
       {
         // The build for this processor: repainted while it downloads, and a start that waited for it
         // goes ahead once it is in place (or gives up and shows why).
         static host::updater::ModelState last = host::updater::ModelState::Present;
         const host::updater::ModelState now = host::updater::compat_build_state(active_dir());
-        if (g_tab == 0 && (now == host::updater::ModelState::Downloading || now != last)) invalidate(LR(398, 348, 300, 32));
+        if (g_tab == 0 && (now == host::updater::ModelState::Downloading || now != last)) invalidate(version_status_rect());
         last = now;
         if (!g_replay_after_compat.empty() && now == host::updater::ModelState::Present) {
           const auto file = g_replay_after_compat;
@@ -4472,7 +4609,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // The DLSS 5 download's line: repainted while it runs and once when it ends.
         static host::updater::ModelState last = host::updater::ModelState::Missing;
         const host::updater::ModelState now = host::updater::dlss5_model_state(g_dir);
-        if (g_tab == 0 && (now == host::updater::ModelState::Downloading || now != last)) invalidate(LR(398, 348, 300, 32));
+        if (g_tab == 0 && (now == host::updater::ModelState::Downloading || now != last)) invalidate(version_status_rect());
         last = now;
       }
       return 0;
@@ -4582,20 +4719,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
   g_dir = narrow(exe); g_dir.resize(g_dir.find_last_of("\\/"));
   SetCurrentDirectoryW(widen(g_dir).c_str());
   SetUnhandledExceptionFilter(launcher_crash_filter);
-  g_dpi = (int)GetDpiForSystem();
-  NONCLIENTMETRICSW ncm{sizeof ncm}; SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
-  LOGFONTW lf = ncm.lfMessageFont;
-  lf.lfQuality = CLEARTYPE_QUALITY;
-  lf.lfHeight = -S(12); g_font = CreateFontIndirectW(&lf);
-  lf.lfHeight = -S(11); g_font_small = CreateFontIndirectW(&lf);
-  lf.lfHeight = -S(14); lf.lfWeight = FW_SEMIBOLD; g_font_nav = CreateFontIndirectW(&lf);
-  lf.lfHeight = -S(10); lf.lfWeight = FW_BOLD; g_font_label = CreateFontIndirectW(&lf);
-  lf.lfHeight = -S(21); g_font_big = CreateFontIndirectW(&lf);
-  lf.lfHeight = -S(19); g_font_mark = CreateFontIndirectW(&lf);
+  g_dpi = g_win_dpi = (int)GetDpiForSystem();
+  make_fonts();
   // Loaded at the size it is drawn at, so Windows picks the right image out of the .ico rather than
   // scaling a mismatched one.
   g_mark = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(IDI_MELEE_MARK), IMAGE_ICON, S(84), S(84), LR_DEFAULTCOLOR);
-  g_font_mono = CreateFontW(-S(11), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, L"Consolas");
   launcher::theme::skin_shown = [] { return launcher::skin::shown(); };   // the Brawl Online look keeps its own palette
   g_br_field = CreateSolidBrush(C_FIELD);
   g_br_log = CreateSolidBrush(C_LOG_BG);
@@ -4607,6 +4735,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
   RECT r{0, 0, S(WIN_W), S(WIN_H)}; AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
   std::wstring title = widen(std::string("Melee Unlocked Launcher ") + MELEE_PORT_VERSION);
   HWND hwnd = CreateWindowExW(0, wc.lpszClassName, title.c_str(), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
+  g_win_dpi = (int)GetDpiForWindow(hwnd);   // it may have opened on another monitor than the main one
+  launcher::skin::set_monitor_dpi(g_win_dpi);
+  refit();
   launcher::lobby::init(hwnd, g_dir);
   // Play unranked / ranked / 2v2 start the game straight into that mode's search (owner 11-29: the plain start left
   // him on the online menu), as Walter's Play links do.

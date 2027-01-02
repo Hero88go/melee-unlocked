@@ -1091,18 +1091,18 @@ HWND g_folder_btn = nullptr, g_link_btn = nullptr, g_rescan_btn = nullptr;
 int g_top = 0;
 bool g_tools_ok = true;
 // Layout units (S() turns them into pixels), relative to the panel's client area.
-constexpr int kPad = 20, kHeader = 78, kCardH = 126, kCardGap = 8, kFooter = 84;
+constexpr int kCardH = 126, kCardGap = 8, kFooter = 84;
+int g_pad = 20, g_header = 78;   // beside the newer look's sidebar: its pages' left edge and title (fit)
 #define C_CARD launcher::theme::surface(RGB(0x14, 0x1C, 0x2C))
 #define C_CARD_BORDER launcher::theme::surface(RGB(0x27, 0x31, 0x4A))
 enum { STYLE_ACCENT = 1, STYLE_ON = 2 };
-int units(int px) { return MulDiv(px, 96, g_dpi); }
 int visible_rows() {
   RECT r{}; if (g_window) GetClientRect(g_window, &r);
-  return std::max(1, (units(r.bottom) - kHeader - kFooter + kCardGap) / (kCardH + kCardGap));
+  return std::max(1, (units(r.bottom) - g_header - kFooter + kCardGap) / (kCardH + kCardGap));
 }
 RECT card_rect(int slot) {
   RECT r{}; GetClientRect(g_window, &r);
-  return LR(kPad, kHeader + slot * (kCardH + kCardGap), units(r.right) - 2 * kPad, kCardH);
+  return LR(g_pad, g_header + slot * (kCardH + kCardGap), units(r.right) - 2 * g_pad, kCardH);
 }
 bool is_busy(const std::string& id) { std::lock_guard<std::mutex> lock(g_mutex); return g_jobs.count(id) != 0; }
 bool same_version(std::string a, std::string b) {
@@ -1284,19 +1284,23 @@ void refresh_window() {
   SendMessageW(g_window, WM_SETREDRAW, FALSE, 0);
   SCROLLINFO scroll{sizeof scroll, SIF_RANGE | SIF_PAGE | SIF_POS}; scroll.nMax = (int)g_rows.size() - 1; scroll.nPage = shown; scroll.nPos = g_top;
   SetScrollInfo(g_window, SB_VERT, &scroll, TRUE);
+  HDWP moves = BeginDeferWindowPos(40);   // all at once, much cheaper than one by one
   for (size_t i = 0; i < g_buttons.size(); ++i) {
     HWND controls[] = {g_buttons[i], g_updates[i], g_removes[i], g_toggles[i], g_skins[i]};
     const bool visible = i < g_rows.size() && (int)i >= g_top && (int)i < g_top + shown;
     if (!visible) { for (HWND h : controls) set_shown(h, false); continue; }
     for (int k = 0; k < 5; ++k) {
       const ButtonPlan& b = plan[i][k];
-      MoveWindow(controls[k], b.place.left, b.place.top, b.place.right, b.place.bottom, FALSE);
+      const UINT how = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS;
+      if (moves) moves = DeferWindowPos(moves, controls[k], nullptr, b.place.left, b.place.top, b.place.right, b.place.bottom, how);
+      else SetWindowPos(controls[k], nullptr, b.place.left, b.place.top, b.place.right, b.place.bottom, how);
       set_label(controls[k], b.label);
       SetWindowLongPtrW(controls[k], GWLP_USERDATA, b.style);
       EnableWindow(controls[k], b.enabled);
       set_shown(controls[k], b.shown);
     }
   }
+  if (moves) EndDeferWindowPos(moves);
   SendMessageW(g_window, WM_SETREDRAW, TRUE, 0);
   RedrawWindow(g_window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
@@ -1361,10 +1365,10 @@ void paint_page(HDC dc) {
   auto draw_text = [&](HDC d, const std::wstring& s, RECT r, HFONT f, COLORREF c, UINT fmt, int tracking = 0) { ::draw_text(d, s, r, f, col(c), fmt, tracking); };
   if (bo) launcher::skin::page_background(dc, g_window, client); else vgrad(dc, client, C_CONTENT_TOP, C_CONTENT_BOT);
   const int width = units(client.right), height = units(client.bottom);
-  if (bo) launcher::skin::heading(dc, g_window, L"Mods", S(kPad), S(12));
-  else draw_text(dc, L"MODS", LR(kPad, 26, width - 2 * kPad, 18), g_font_label, C_FAINT, DT_LEFT | DT_SINGLELINE | DT_VCENTER, S(1));
+  if (bo) launcher::skin::heading(dc, g_window, L"Mods", S(244) - launcher::skin::sidebar_px(), S(24));
+  else draw_text(dc, L"MODS", LR(g_pad, 26, width - 2 * g_pad, 18), g_font_label, C_FAINT, DT_LEFT | DT_SINGLELINE | DT_VCENTER, S(1));
   draw_text(dc, L"Get downloads each mod from its official release and builds it from your own Melee disc.",
-            LR(kPad, bo ? 52 : 46, width - 2 * kPad, 18), g_font_small, C_DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            LR(g_pad, bo ? 61 : 46, width - 2 * g_pad, 18), g_font_small, C_DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
   std::map<std::string, std::string> status; std::map<std::string, int> percent;
   { std::lock_guard<std::mutex> lock(g_mutex); status = g_status; percent = g_percent; }
   const View current = view();
@@ -1481,7 +1485,7 @@ void paint_page(HDC dc) {
   COLORREF note_color = C_FAINT;
   if (status.count("drop")) { note = tx(status["drop"]); note_color = C_TEXT; }
   else if (!g_tools_ok) { note = tx("The mod tools are missing (tools\\xdelta3.exe, tools\\7zr.exe). Reinstall Melee Unlocked to use Get."); note_color = C_WARN; }
-  draw_text(dc, widen(note), LR(kPad, height - kFooter + 10, width - 2 * kPad, 30), g_font_small, note_color, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
+  draw_text(dc, widen(note), LR(g_pad, height - kFooter + 10, width - 2 * g_pad, 30), g_font_small, note_color, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
 }
 void draw_item_direct(DRAWITEMSTRUCT* di);
 // A button is drawn whole in memory and then copied to the screen at once: drawn straight onto the
@@ -1547,9 +1551,9 @@ void layout_footer() {
   if (!g_window) return;
   RECT client{}; GetClientRect(g_window, &client);
   const int h = units(client.bottom);
-  MoveWindow(g_folder_btn, S(kPad), S(h - 42), S(150), S(30), TRUE);
-  MoveWindow(g_link_btn, S(kPad + 158), S(h - 42), S(150), S(30), TRUE);
-  MoveWindow(g_rescan_btn, S(kPad + 316), S(h - 42), S(100), S(30), TRUE);
+  MoveWindow(g_folder_btn, S(g_pad), S(h - 42), S(150), S(30), TRUE);
+  MoveWindow(g_link_btn, S(g_pad + 158), S(h - 42), S(150), S(30), TRUE);
+  MoveWindow(g_rescan_btn, S(g_pad + 316), S(h - 42), S(100), S(30), TRUE);
 }
 void choose_link() {
   wchar_t file[32768]{}; OPENFILENAMEW ofn{sizeof ofn}; ofn.hwndOwner = g_main;
@@ -1716,6 +1720,18 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
   }
   return DefWindowProcW(w, msg, wp, lp);
 }
+// The page fills the window beside the sidebar and follows its size.
+void fit(bool scaled) {
+  if (!g_window || !(GetWindowLongPtrW(g_window, GWL_STYLE) & WS_VISIBLE)) return;
+  RECT client{}, now{}; GetClientRect(g_main, &client); GetWindowRect(g_window, &now); MapWindowPoints(nullptr, g_main, (POINT*)&now, 2);
+  const int x = launcher::skin::shown() ? launcher::skin::sidebar_px() : S(RAIL_W);
+  const RECT want{x, 0, std::max<LONG>(x + 1, client.right), client.bottom};
+  const bool moved = !EqualRect(&now, &want), side = launcher::skin::shown();
+  g_pad = side ? 28 : 20; g_header = side ? 82 : 78;
+  const bool sized = now.right - now.left != want.right - want.left || now.bottom - now.top != want.bottom - want.top;
+  if (moved) SetWindowPos(g_window, HWND_TOP, want.left, 0, want.right - want.left, want.bottom, SWP_NOACTIVATE | SWP_NOCOPYBITS);   // WM_SIZE lays it out
+  if (!sized && (scaled || moved)) { g_buttons_drawn.clear(); layout_footer(); refresh_window(); }
+}
 // The page is a child of the launcher window over the content column, shown while Mods is selected.
 void show_page(bool show) {
   if (!show) { if (g_window) { ShowWindow(g_window, SW_HIDE); KillTimer(g_window, 1); } return; }
@@ -1735,10 +1751,8 @@ void show_page(bool show) {
     g_tools_ok = tools_present();
     if (!g_launcher_test) std::thread(refresh_catalog).detach();
   }
-  RECT client{}; GetClientRect(g_main, &client);
-  SetWindowPos(g_window, HWND_TOP, S(RAIL_W), 0, client.right - S(RAIL_W), client.bottom, SWP_SHOWWINDOW | SWP_NOACTIVATE);
-  g_buttons_drawn.clear();   // shown again: lay the buttons out afresh
-  layout_footer(); refresh_window();
+  ShowWindow(g_window, SW_SHOWNA);
+  fit(true);   // shown again: lay the buttons out afresh
   SetTimer(g_window, 1, 2000, nullptr);
   std::thread(rescan).detach();
 }

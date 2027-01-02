@@ -54,7 +54,9 @@ void set_color(COLORREF theme);   // the theme colour the palette is made from
 void set_beta(bool on);
 void set_logo(HBITMAP bitmap, int w, int h);   // the MU logo at the top of the sidebar in the two MU looks
 void set_over(int page);   // a page beside the sidebar: 10 Leaderboard, 7 Friends, 8 Match history, 0 none
-int sidebar_px();
+int sidebar_px();   // its width now, the same on every page
+int fit_dpi();      // the scale the whole launcher window is drawn at
+void set_monitor_dpi(int dpi);   // at the start, and when the window moves to a monitor with another scaling
 bool beta();
 // Owner 12-14 ("make it not have GPU, GPU acceleration an option like Discord"): off = Direct2D draws in software
 // (no GPU round trip per text pass); on = the GPU. Read once at the first paint: a change shows after a restart.

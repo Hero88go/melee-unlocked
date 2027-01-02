@@ -219,11 +219,18 @@ void track_value(const Track& track,int x) {
   drag_value=std::clamp(r.min+((offset*(r.max-r.min)+width*r.step/2)/(width*r.step))*r.step,r.min,r.max);
 }
 void repaint(){if(page) InvalidateRect(page,nullptr,FALSE);}
+// Leaderboard and Friends: the search box at the right, beside the buttons, as on Spectate.
+int search_left(){RECT c{};GetClientRect(g_main,&c);return units(c.right-skin::sidebar_px())-30-(category==10?455:259);}
 void resize(){
   if(!page)return;
   RECT c{}; GetClientRect(g_main,&c);
   const int x0=alone?skin::sidebar_px():0;
-  if(search){ if(alone)MoveWindow(search,S(262),S(21),S(150),S(19),TRUE); else MoveWindow(search,S(22),S(21),S(c.right<S(920)?114:150),S(19),TRUE); }
+  if(static int made=0;search && (made!=font_px(14)||!font)) {   // the search box's letters at the page's scale
+    made=font_px(14); const HFONT was=font;
+    font=CreateFontW(-made,0,0,0,FW_MEDIUM,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    SendMessageW(search,WM_SETFONT,(WPARAM)font,TRUE); if(was)DeleteObject(was);
+  }
+  if(search){ if(alone)MoveWindow(search,S(search_left()+10),S(35),S(150),S(19),TRUE); else MoveWindow(search,S(22),S(21),S(c.right<S(920)?114:150),S(19),TRUE); }
   SetWindowPos(page,HWND_TOP,x0,0,std::max(1L,c.right-x0),c.bottom,SWP_NOACTIVATE);
   if(panel && IsWindow(panel)) MoveWindow(panel,0,S(54),c.right,std::max(1L,c.bottom-S(54)),TRUE);
 }
@@ -254,7 +261,7 @@ void draw(HWND w,HDC dc){
   if(classic){p.page=C_CONTENT_TOP;p.raised=C_NAV_ON;p.line=C_FIELD_BORDER;p.accent=C_ACC_HI;}
   const COLORREF surface=classic?C_FIELD:lerp(p.page,RGB(0,0,0),27,100);
   const COLORREF ink=RGB(246,244,251), muted=RGB(182,180,200);
-  int nav=alone?0:width<920?158:194, left=nav+24, right=width-30;
+  int nav=alone?0:width<920?158:194, left=nav+(alone?28:24), right=width-30, head=alone?28:14;   // beside the sidebar: the title and edges of its other pages
   hits.clear();tracks.clear();
   auto rect=[](int x,int y,int a,int b){return RECT{S(x),S(y),S(x+a),S(y+b)};};
   auto box=[&](int x,int y,int a,int b,COLORREF color,int radius=0,COLORREF edge=CLR_INVALID) {
@@ -296,7 +303,7 @@ void draw(HWND w,HDC dc){
     if(waiting) label(L"Loading game controls...",30,92,width-60,muted);
     return;
   }
-  if(alone){ if(category!=8)box(252,14,170,33,p.page,7,p.line); }
+  if(alone){ if(category!=8)box(search_left(),head,170,33,p.page,7,p.line); }
   else {
   box(0,0,nav,height,surface);box(nav-1,0,1,height,p.line);
   box(12,14,nav-24,33,p.page,7,p.line);
@@ -322,18 +329,19 @@ void draw(HWND w,HDC dc){
   wchar_t q[128]={}; GetWindowTextW(search,q,128);
   bool people=category==7||category==10, find=*q&&!people;
   auto matches=[&](const W& s){return !*q || FindStringOrdinal(FIND_FROMSTART,s.c_str(),-1,q,-1,TRUE)>=0;};
-  label(find?L"Search settings":tabs[category],left,19,right-left-100,ink,30);
-  button(L"Close",right-77,14,77,[]{close();});
-  box(left,56,right-left,1,p.line);
-  int top=70,bottom=height-42;
+  if(alone)skin::heading(dc,w,tabs[category],S(244)-skin::sidebar_px(),S(24));
+  else label(find?L"Search settings":tabs[category],left,19,right-left-100,ink,30);
+  button(L"Close",right-77,head,77,[]{close();});
+  box(left,alone?76:56,right-left,1,p.line);
+  int top=alone?88:70,bottom=height-42;
   if(!people && category!=8 && category!=6 && category!=11) {
     const char* more[]={"game","video","controls","audio","game","game","","","","audio",""};
     std::string tab=more[category];
     button(find?L"All settings":L"More options",right-224,14,137,[tab,find]{advanced(find?"":tab);},true);
   }
   if(category==10){
-    button(L"All",right-273,14,64,[]{friends_only=false;scroll=0;},!friends_only);
-    button(L"Friends",right-202,14,100,[]{friends_only=true;scroll=0;},friends_only);
+    button(L"All",right-273,head,64,[]{friends_only=false;scroll=0;},!friends_only);
+    button(L"Friends",right-202,head,100,[]{friends_only=true;scroll=0;},friends_only);
   }
   int save=SaveDC(dc); IntersectClipRect(dc,S(left),S(top),S(right),S(bottom));
   int y=top-scroll;
@@ -650,8 +658,7 @@ void open(int n){
     if(!page)return;
     RECT c{};GetClientRect(g_main,&c);
     search=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,S(22),S(21),S(c.right<S(920)?114:150),S(19),page,nullptr,wc.hInstance,nullptr);
-    font=CreateFontW(-S(14),0,0,0,FW_MEDIUM,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-    SendMessageW(search,WM_SETFONT,(WPARAM)font,FALSE);SendMessageW(search,EM_LIMITTEXT,120,0);
+    SendMessageW(search,EM_LIMITTEXT,120,0);
     SetTimer(page,34,1800,nullptr);
     resize();ShowWindow(page,SW_SHOWNA);
   }
