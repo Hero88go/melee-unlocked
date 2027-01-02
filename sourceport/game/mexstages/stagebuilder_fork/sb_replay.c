@@ -10,7 +10,8 @@
  * Slippi Dolphin's RestoreGameInfo zeroes on playback, beside the movement assists' word at 0x5C:
  *
  *   0x40  'S' 'B'         tag (a console address there starts with 0x80, so a Dolphin replay never matches)
- *   0x42  1               version
+ *   0x42  3               version (1: recorded up to 1.1.17, before stages kept their own scale, start points and
+ *                         limits, and played without them, sb_play_legacy; 2: GHCANX's build 1.1.10.1)
  *   0x43  stage id        the host stage: 31 Battlefield, 32 Final Destination, 28 Dream Land, 8 Yoshi's Story,
  *                         2 Fountain of Dreams (sb_editor.c's hosts)
  *   0x44  8 bytes         the stage's key, big-endian: as online play agrees on it (sb_online.c, sb_on_file_key)
@@ -39,6 +40,8 @@ int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...); /* the 
 uint64_t sb_online_file_key(const char* path);                          /* sb_online.c */
 int sb_online_find_copy(uint64_t key, char* out, __SIZE_TYPE__ cap);    /* sb_online.c */
 int sb_online_replay_stage(uint64_t key, char* out, __SIZE_TYPE__ cap); /* sb_online.c: the replay's own copy */
+void sb_online_key_version(int v);                                      /* sb_online.c */
+void sb_play_legacy(int on);                                            /* stagebuilder/mu_gr_stagebuilder.c */
 void sb_online_record_stage(const char* path);                          /* sb_online.c */
 int sb_base_ready(int stage);                                           /* sb_base.c */
 /* On the heap, as sb_play.c: the game's image must stay inside the console's address window. */
@@ -46,7 +49,7 @@ void* sb_r_malloc(__SIZE_TYPE__ n) __asm__("malloc");
 void sb_r_free(void* p) __asm__("free");
 
 #define SB_RP_AT 0x40u
-#define SB_RP_VERSION 1u
+#define SB_RP_VERSION 3u
 #define SB_RP_NAME 16u
 #define SB_RP_SIZE (12u + SB_RP_NAME)
 
@@ -131,7 +134,7 @@ void sb_replay_stamped(const unsigned char* info)
 static uint64_t sb_rp_read(const unsigned char* info, int* host, char* name)
 {
     const unsigned char* t = info + SB_RP_AT;
-    if (t[0] != 'S' || t[1] != 'B' || t[2] != SB_RP_VERSION || sb_editor_host_of_stage(t[3]) < 0) {
+    if (t[0] != 'S' || t[1] != 'B' || t[2] < 1 || t[2] > SB_RP_VERSION || sb_editor_host_of_stage(t[3]) < 0) {
         return 0;
     }
     uint64_t key = 0;
@@ -164,7 +167,11 @@ void sb_replay_load(const unsigned char* info)
     s_loaded = 0;
     sb_play_end();
     char path[96];
-    if (!sb_online_find_copy(key, path, sizeof(path)) && !sb_online_replay_stage(key, path, sizeof(path))) {
+    const int first = info[SB_RP_AT + 2] == 1;
+    sb_online_key_version(info[SB_RP_AT + 2]);
+    const int found = sb_online_find_copy(key, path, sizeof(path)) || sb_online_replay_stage(key, path, sizeof(path));
+    sb_online_key_version(0);
+    if (!found) {
         OSReport("sb_replay: played on custom stage \"%s\" (key %08X%08X), which is not in the replay or in "
                  "Mods/StageBuilder (exports, imports, downloads): plain stage %d\n",
                  name, (unsigned) (key >> 32), (unsigned) key, host);
@@ -178,5 +185,6 @@ void sb_replay_load(const unsigned char* info)
     s_loaded = key;
     sb_replay_note(path);
     sb_play_begin(path);
+    sb_play_legacy(first);
     OSReport("sb_replay: custom stage %s on stage %d\n", path, host);
 }

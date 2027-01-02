@@ -66,6 +66,7 @@ int main() {
   CHECK(!named(start.data(), start.size()));
   start[0x44] = 'S'; start[0x45] = 'B'; start[0x46] = 1;
   CHECK(named(start.data(), start.size()) && !named(start.data(), 0x50) && !named(nullptr, 0x2F8));
+  for (int v = 0; v <= 4; ++v) { start[0x46] = (uint8_t)v; CHECK(named(start.data(), start.size()) == (v >= 1 && v <= 3)); }
   std::puts("sb_replay_stage_test: ok");
   return 0;
 }

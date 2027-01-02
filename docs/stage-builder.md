@@ -39,6 +39,11 @@ The archive's `StageBuilder/` folder (the base stage overlays, data only) stays 
   D-Pad Up/Down picks, A plays it on its host with your VS rules (time, stocks, items), B closes. The editor is shut
   during the match and your own editor stage is left alone. The camera limits and blast zone are the stage's own.
   (`mexstages/stagebuilder_fork/sb_play.c`, hooks in `mnstagesel.c` via `stagebuilder-native.patch`).
+- **Start points**: a custom stage's own `spawns` (4 to 6 points, in left and right pairs) place the fighters, up to
+  six of them, before the game's own tables or the neutral start code (`sb_spawn_player`, called from `gmvs.c`). Two
+  teams of up to three start on a side each. Its respawn and item points, blast lines and camera come from the file
+  too. A stage file is played at the size it was drawn; before, it took on the host stage's scale, so what was drawn
+  and what was active (barrels, portals) did not line up.
 - **Custom stage online** (Slippi Direct, 1v1): the same tile on the online stage select. The match is played on the
   custom stage only if both players have the very same `.sbstage` (exports, imports or `Mods/StageBuilder/downloads`)
   and the same Stage Builder release; otherwise both play the plain host stage, and the tile's hint on the next stage
@@ -70,7 +75,8 @@ The archive's `StageBuilder/` folder (the base stage overlays, data only) stays 
   its name, in the Game Info block's callback slots, which this game always records as zero and Slippi Dolphin zeroes
   on playback. The launcher's replay card shows `<name> (Battlefield)`, and Watch and Export video play the replay on
   that stage: from a copy with the same key in `Mods/StageBuilder` (exports, imports or downloads), else from the
-  recording itself (next point). With neither, the replay plays on the plain host stage and `melee_port.log` names the
+  recording itself (next point). A replay recorded before stages used their own points (stamp version 1) is played the
+  old way; the reworked behaviours can still make it drift. With neither, the replay plays on the plain host stage and `melee_port.log` names the
   missing stage. Stage Builder sessions
   (the editor) are not stamped, and replays recorded before this change name no stage.
 - **The stage travels in the recording** (`port/runtime/hle/sb_replay_stage.h`): right after Game Start and the code

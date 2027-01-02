@@ -1,3 +1,29 @@
+diff --git a/libs/dolphin/src/dolphin/gx/GXGeometry.c b/libs/dolphin/src/dolphin/gx/GXGeometry.c
+index 1aabc0a..fb7391f 100644
+--- a/libs/dolphin/src/dolphin/gx/GXGeometry.c
++++ b/libs/dolphin/src/dolphin/gx/GXGeometry.c
+@@ -108,11 +108,21 @@ void GXEnableTexOffsets(GXTexCoordID coord, u8 line_enable, u8 point_enable)
+     gx->bpSent = 0;
+ }
+ 
++#ifdef MU_NATIVE
++/* Stage Builder's Gravity Flip: set while a camera drawn upside down is current (cobj.c), front and back swap. */
++int mu_gx_cull_swap = 0;
++#endif
++
+ void GXSetCullMode(GXCullMode mode)
+ {
+     GXCullMode hwMode;
+ 
+     CHECK_GXBEGIN(0x21D, "GXSetCullMode");
++#ifdef MU_NATIVE
++    if (mu_gx_cull_swap && (mode == GX_CULL_FRONT || mode == GX_CULL_BACK)) {
++        mode = mode == GX_CULL_FRONT ? GX_CULL_BACK : GX_CULL_FRONT;
++    }
++#endif
+     switch (mode) {
+     case GX_CULL_FRONT:
+         hwMode = GX_CULL_BACK;
 diff --git a/src/melee/gm/gm_1601.c b/src/melee/gm/gm_1601.c
 index 94f61ae..e071740 100644
 --- a/src/melee/gm/gm_1601.c
@@ -51,6 +77,21 @@ index 675cb8c..29b42ba 100644
  #endif
      if (!gmMainLib_8046B0F0.resetting) {
          if (state->on_exit != NULL) {
+diff --git a/src/melee/gm/gmvs.c b/src/melee/gm/gmvs.c
+index 46bae12..94cf6e1 100644
+--- a/src/melee/gm/gmvs.c
++++ b/src/melee/gm/gmvs.c
+@@ -2400,7 +2400,9 @@ void fn_8016E2BC(void)
+ #ifdef MU_NATIVE
+                 /* Triples: five or six players start at the Triples neutral points (always, as
+                  * the Triples build did); four or fewer keep the General Codes' own. */
+-                if (mu_triples_spawn(i, controller.start.is_teams)) {
++                extern int sb_spawn_player(int slot, int is_teams); /* mexstages/stagebuilder_fork/sb_spawn.c */
++                if (sb_spawn_player(i, controller.start.is_teams)) {
++                } else if (mu_triples_spawn(i, controller.start.is_teams)) {
+                 } else if (mu_general_codes() && mu_replay_allows(MU_RC_NEUTRAL_SPAWN)) {
+                     mu_neutral_spawn(i, controller.start.is_teams);
+                 }
 diff --git a/src/melee/gr/grbattle.c b/src/melee/gr/grbattle.c
 index 70dd5e3..2c0a799 100644
 --- a/src/melee/gr/grbattle.c
@@ -101,7 +142,7 @@ index b726578..1258e95 100644
  
  void grIzumi_OnLoad(void)
 diff --git a/src/melee/gr/grlast.c b/src/melee/gr/grlast.c
-index 97ded94..7174aa0 100644
+index 97ded94..44341be 100644
 --- a/src/melee/gr/grlast.c
 +++ b/src/melee/gr/grlast.c
 @@ -257,6 +257,12 @@ static void grLast_OnInit(void)
@@ -121,14 +162,13 @@ index 97ded94..7174aa0 100644
          break;
      case 9:
          aobj = grAnime_801C8318(gp->u.map.lv_gobj[3], grNLa_803E8010[3][2], 7);
--        HSD_ASSERT(0x3F4, aobj);
 +#ifdef MU_NATIVE
 +        if (aobj == NULL) {   /* 1.0.95 report (Linux, online, Final Destination): the backdrop's animation was missing */
 +            result = 10;
 +            break;
 +        }
 +#else
-+        HSD_ASSERT(0x3F4, aobj);
+         HSD_ASSERT(0x3F4, aobj);
 +#endif
          if (aobj->curr_frame == 100) {
              result = 10;
@@ -153,7 +193,7 @@ index fa8ff0a..075ebf2 100644
  
  void grOldPupupu_80210884(void) {}
 diff --git a/src/melee/gr/ground.c b/src/melee/gr/ground.c
-index 7bd89cc..d3e7055 100644
+index 6326d68..c3d8045 100644
 --- a/src/melee/gr/ground.c
 +++ b/src/melee/gr/ground.c
 @@ -218,9 +218,17 @@ static StageData* stage_datas[] = {
@@ -174,7 +214,7 @@ index 7bd89cc..d3e7055 100644
      return stage_datas[grkind];
  }
  #define GR_STAGE(grkind) mu_stage_data(grkind)
-@@ -1445,6 +1453,8 @@ static const int BGM_Undefined = -1;
+@@ -1451,6 +1459,8 @@ static const int BGM_Undefined = -1;
  static bool Ground_801C24F8(StKind stkind, u32 arg1, s32* arg2)
  {
  #ifdef MU_NATIVE
@@ -183,7 +223,7 @@ index 7bd89cc..d3e7055 100644
      /* m-ex (codes.gct, the code at Ground_801C24F8, 416 bytes), mod view only: for a stkind up to
       * 0x20 (every VS stage) or from 0x120 (every added stage) the MxDt playlist of the internal id
       * decides, when it has songs. One HSD_Randi(sum of the chances), then the first song whose
-@@ -1724,6 +1734,13 @@ void Ground_801C28CC(s32* arg0, StKind stkind)
+@@ -1730,6 +1740,13 @@ void Ground_801C28CC(s32* arg0, StKind stkind)
      ssize_t count = stage_info.param->stage_param_count;
      ssize_t i;
  
@@ -197,6 +237,23 @@ index 7bd89cc..d3e7055 100644
      for (i = 0; i < count; i++) {
          if (param->stkind == stkind) {
              s32 j;
+@@ -1847,6 +1864,16 @@ bool Ground_801C2D24(enum_t arg0, Vec3* arg1)
+     Vec3 sp20;
+     Vec3 sp14;
+     u32 _;
++#ifdef MU_NATIVE
++    {
++        /* Stage Builder fork: a custom stage's own points (mexstages/stagebuilder/mu_gr_stagebuilder.c) */
++        extern int sb_stage_point(int type, Vec3* out);
++        const int own = sb_stage_point(arg0, arg1);
++        if (own >= 0) {
++            return own;
++        }
++    }
++#endif
+     if (arg0 == 8) {
+         Ground_801C2D24(4, arg1);
+         Ground_801C2D24(5, &sp20);
 diff --git a/src/melee/gr/grstory.c b/src/melee/gr/grstory.c
 index f14f2c9..f9b2176 100644
 --- a/src/melee/gr/grstory.c
@@ -249,10 +306,10 @@ index ef91db0..19f224a 100644
  
  typedef enum SpecialVsMenuSelection {
 diff --git a/src/melee/mn/mncharsel.c b/src/melee/mn/mncharsel.c
-index bd81702..b26edc5 100644
+index 68c965c..fb0f914 100644
 --- a/src/melee/mn/mncharsel.c
 +++ b/src/melee/mn/mncharsel.c
-@@ -4666,8 +4666,9 @@ void fn_80262F44(HSD_GObj* gobj)
+@@ -4672,8 +4672,9 @@ void fn_80262F44(HSD_GObj* gobj)
          }
  
  #ifdef MU_NATIVE
@@ -265,7 +322,7 @@ index bd81702..b26edc5 100644
          if (valid_count >= 2) {
  #endif
 diff --git a/src/melee/mn/mnmain.c b/src/melee/mn/mnmain.c
-index a9a2bef..ebcac54 100644
+index a4bebc5..6e2f277 100644
 --- a/src/melee/mn/mnmain.c
 +++ b/src/melee/mn/mnmain.c
 @@ -330,6 +330,9 @@ static AnimLoopSettings mn_803EB48C[] = {
@@ -536,35 +593,11 @@ index 014f5c7..02902cc 100644
          }
  
          {
-diff --git a/libs/dolphin/src/dolphin/gx/GXGeometry.c b/libs/dolphin/src/dolphin/gx/GXGeometry.c
---- a/libs/dolphin/src/dolphin/gx/GXGeometry.c
-+++ b/libs/dolphin/src/dolphin/gx/GXGeometry.c
-@@ -108,11 +108,21 @@
-     gx->bpSent = 0;
- }
- 
-+#ifdef MU_NATIVE
-+/* Stage Builder's Gravity Flip: set while a camera drawn upside down is current (cobj.c), front and back swap. */
-+int mu_gx_cull_swap = 0;
-+#endif
-+
- void GXSetCullMode(GXCullMode mode)
- {
-     GXCullMode hwMode;
- 
-     CHECK_GXBEGIN(0x21D, "GXSetCullMode");
-+#ifdef MU_NATIVE
-+    if (mu_gx_cull_swap && (mode == GX_CULL_FRONT || mode == GX_CULL_BACK)) {
-+        mode = mode == GX_CULL_FRONT ? GX_CULL_BACK : GX_CULL_FRONT;
-+    }
-+#endif
-     switch (mode) {
-     case GX_CULL_FRONT:
-         hwMode = GX_CULL_BACK;
 diff --git a/src/sysdolphin/baselib/cobj.c b/src/sysdolphin/baselib/cobj.c
+index a2115fa..5d8c0c5 100644
 --- a/src/sysdolphin/baselib/cobj.c
 +++ b/src/sysdolphin/baselib/cobj.c
-@@ -460,17 +460,44 @@
+@@ -460,17 +460,44 @@ static bool setupBottomHalfCamera(HSD_CObj* cobj)
      return true;
  }
  
@@ -610,7 +643,7 @@ diff --git a/src/sysdolphin/baselib/cobj.c b/src/sysdolphin/baselib/cobj.c
          HSD_WObjClearFlags(cobj->eyepos, 2);
          HSD_WObjClearFlags(cobj->interest, 2);
          HSD_CObjClearFlags(cobj, 0x40000000);
-@@ -579,6 +606,10 @@
+@@ -579,6 +606,10 @@ MU_NO_CONTRACT bool HSD_CObjSetCurrent(HSD_CObj* cobj)
          HSD_CObjSetupViewingMtx(cobj);
  #ifdef MU_NATIVE
          HSD_CObjNativeEmitSemantics(cobj, render_pass);
@@ -621,7 +654,7 @@ diff --git a/src/sysdolphin/baselib/cobj.c b/src/sysdolphin/baselib/cobj.c
  #endif
          return true;
      }
-@@ -588,6 +619,12 @@
+@@ -588,6 +619,12 @@ void HSD_CObjEndCurrent(void)
  {
      _HSD_ZListSort();
      _HSD_ZListDisp();
@@ -634,3 +667,23 @@ diff --git a/src/sysdolphin/baselib/cobj.c b/src/sysdolphin/baselib/cobj.c
  }
  
  HSD_WObj* HSD_CObjGetInterestWObj(HSD_CObj* cobj)
+@@ -861,6 +898,9 @@ MtxPtr HSD_CObjGetViewingMtxPtr(HSD_CObj* cobj)
+     Vec3 eyepos;
+     PAD_STACK(24);
+ 
++#ifdef MU_NATIVE
++    HSD_CObjSetupViewingMtx(cobj); /* Stage Builder fork: the flipped view too (MU_COBJ_FLIP_Y), so the code below has nothing left to do */
++#endif
+     if (!(cobj->flags & 2) && HSD_CObjMtxIsDirty(cobj)) {
+         HSD_CObjGetEyePosition(cobj, &eyepos);
+         get_up_vector_for_viewing_mtx(cobj, &up_vec);
+@@ -881,6 +921,9 @@ MtxPtr HSD_CObjGetInvViewingMtxPtr(HSD_CObj* cobj)
+     Vec3 eyepos;
+     PAD_STACK(24);
+ 
++#ifdef MU_NATIVE
++    HSD_CObjSetupViewingMtx(cobj); /* Stage Builder fork: the flipped view too (MU_COBJ_FLIP_Y), so the code below has nothing left to do */
++#endif
+     if (!(cobj->flags & 2) && HSD_CObjMtxIsDirty(cobj)) {
+         HSD_CObjGetEyePosition(cobj, &eyepos);
+         get_up_vector_for_viewing_mtx(cobj, &up_vec);
