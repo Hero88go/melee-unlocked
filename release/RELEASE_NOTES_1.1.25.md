@@ -17,3 +17,4 @@ Mac: macOS 14 or later.
 - **Launcher window:** it keeps the size you gave it on every page, and the sidebar, titles and text no longer change size between pages. Replays and Mods use the whole window.
 - **Uploading a stage:** the stage you have in the Stage Builder shows up in the launcher's Upload window by itself. You no longer have to export it first.
 - **Names:** words such as "Moderator" or "Admin" typed into a display name are no longer shown.
+- **Item Switch in VS Mode:** the item names no longer cover the pictures, and the frequency shown is the one you have set. By paperking64.
