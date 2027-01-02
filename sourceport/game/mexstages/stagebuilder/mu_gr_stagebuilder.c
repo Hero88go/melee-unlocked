@@ -166,7 +166,8 @@ static int s_session; /* a Stage Builder session is on (sb_session_begin, below)
  * keeps its own VS rules; the editor stays shut and nothing is saved. */
 static char s_play_path[160];
 
-/* A replay recorded before stages kept their own scale, points and limits (sb_play_legacy): played as it was then. */
+/* A replay recorded before stages kept their own scale, points and limits (sb_play_legacy): sb_attach_common hands it to
+ * the stage code of then, ../stagebuilder_v1. */
 static int s_play_legacy;
 /* Where the match's stage starts and respawns players and drops items, from its file (sb_stage_point). */
 static struct { int on; float spawns[6][2]; float respawn[2]; int items; float item_pts[SB_ED_MAX_ITEM_SPAWNS][2]; } s_points;
@@ -2013,7 +2014,9 @@ static void sb_proc(HSD_GObj* gobj) {
         sn->hitbox_count = 0;
         for (int h = 0; h < SB_MAX_HITBOXES; h++) {
             const HitCapsule* hc = &fp->x914[h];
-            if (hc->state != HitCapsule_Disabled) {
+            /* A hitbox that came out this frame has no position yet: the game gives it one after the stages have run
+             * (Fighter_procCollPos). Until then it holds whatever was there before, not the same on two PCs. */
+            if (hc->state != HitCapsule_Disabled && hc->state != HitCapsule_Enabled) {
                 SbHitboxSnapshot* hb = &sn->hitboxes[sn->hitbox_count++];
                 hb->x = hc->x4C.x; /* the hitbox's world position (b_offset is relative to its bone) */
                 hb->y = hc->x4C.y;
@@ -2146,7 +2149,18 @@ static void sb_apply_doc_ranges(const SbEdDoc* d) {
              (int)c[3], (int)c[2], (int)b[0], (int)b[1], (int)b[3], (int)b[2]);
 }
 
+/* ../stagebuilder_v1: the stage code such a replay was recorded with. */
+void sb1_play_begin(const char* path);
+void sb1_attach_runtime_host(int mover_map_id, int host, unsigned flags);
+
 static void sb_attach_common(int mover_map_id, int host, unsigned flags, bool always_attach) {
+    if (s_play_path[0] && s_play_legacy) {
+        s_points.on = 0;
+        OSReport("sb_attach: an older recording, on the stage code it was made with\n");
+        sb1_play_begin(s_play_path);
+        sb1_attach_runtime_host(mover_map_id, host, flags);
+        return;
+    }
     s_view_flipped = false; /* a new match: its camera starts the right way up */
     HSD_Archive* archive = grDatFiles_801C6330(0)->unk0;
     const uint8_t* sbb = archive ? (const uint8_t*)HSD_ArchiveGetPublicAddress(archive, "sb_behaviours") : NULL;

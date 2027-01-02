@@ -10,8 +10,9 @@
  * Slippi Dolphin's RestoreGameInfo zeroes on playback, beside the movement assists' word at 0x5C:
  *
  *   0x40  'S' 'B'         tag (a console address there starts with 0x80, so a Dolphin replay never matches)
- *   0x42  3               version (1: recorded up to 1.1.17, before stages kept their own scale, start points and
- *                         limits, and played without them, sb_play_legacy; 2: GHCANX's build 1.1.10.1)
+ *   0x42  3               version (1: recorded with 1.1.17 to 1.1.24, before stages kept their own scale, start points
+ *                         and limits: played on the stage code of then, ../stagebuilder_v1, sb_play_legacy; 2:
+ *                         GHCANX's build 1.1.10.1)
  *   0x43  stage id        the host stage: 31 Battlefield, 32 Final Destination, 28 Dream Land, 8 Yoshi's Story,
  *                         2 Fountain of Dreams (sb_editor.c's hosts)
  *   0x44  8 bytes         the stage's key, big-endian: as online play agrees on it (sb_online.c, sb_on_file_key)

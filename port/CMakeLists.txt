@@ -560,6 +560,7 @@ add_test(NAME port_coin_flags COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_S
 add_test(NAME port_hookshot_short_model COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/hookshot_short_model_test.py")
 add_test(NAME port_fighter_script_command COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/fighter_script_command_test.py")
 add_test(NAME port_controls_wiring COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/controls_wiring_test.py")
+add_test(NAME port_sb_recordings_wiring COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/sb_recordings_wiring_test.py")
 add_test(NAME port_pro_ai_takes_stock COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/pro_ai_takes_stock_wiring_test.py")
 add_test(NAME port_friends_panel_rows COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/friends_panel_rows_test.py")
 add_test(NAME port_stadium_lab_leftover COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/stadium_lab_leftover_test.py")
