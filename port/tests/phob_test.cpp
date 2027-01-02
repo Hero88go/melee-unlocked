@@ -405,6 +405,70 @@ int main() {
     CHECK(most > -10);
   }
 
+  // Snapback Guard (player report 12-31: a 500 Hz adapter, calibrated, Smart Snapback 10, and snapback still came
+  // through consistently). Simulated quick flicks to each side, level and slanting down, at 500 Hz.
+  {
+    struct Flick { float push, over, hz; int hold; float y; };   // y: how far down the flick points
+    auto raw = [&](float x, float y) { return at(0.51f + x / 100 * 0.37f * 1.05f, 0.49f + y / 100 * 0.37f * 0.95f); };
+    auto flick_at = [](const Flick& f, float ms) {
+      const float w = 2 * kPi * f.hz, decay = -std::log(f.over) * w / kPi, out = 8, t = (ms - out - f.hold) / 1000;
+      if (ms < out) return f.push * ms / out;
+      return t < 0 ? f.push : f.push * std::exp(-decay * t) * (std::cos(w * t) + decay / w * std::sin(w * t));
+    };
+    // Flicks whose bounce reaches Melee's 23 the other way.
+    auto turned = [&](int snapback, int guard, int side) {
+      Settings f = s; f.x_snapback = f.y_snapback = snapback; f.x_guard = f.y_guard = guard;
+      Prepared pf; prepare(f, pf);
+      int bad = 0;
+      for (float push : {50.0f, 75.0f, 100.0f}) for (float over : {0.3f, 0.45f, 0.6f}) for (float hz : {20.0f, 30.0f, 45.0f})
+        for (int hold : {0, 8, 30}) for (float y : {0.0f, -0.5f}) {
+          const Flick k{push, over, hz, hold, y};
+          PortState sf; step(pf, sf, raw(0, 0), 100);
+          int worst = 0;
+          for (int ms = 0; ms < 240; ms += 2) {
+            const float v = flick_at(k, (float)ms);
+            worst = std::min(worst, side * step(pf, sf, raw(side * v, k.y * v), 2).stick_x);
+          }
+          bad += worst <= -23;
+        }
+      return bad;
+    };
+    const int today = turned(kSnapbackMax, 0, 1);
+    std::printf("quick flicks at 500 Hz that turn round, of 162: Smart Snapback 10 %d, with the guard at 80 %d\n", today, turned(kSnapbackMax, 80, 1));
+    CHECK(today > 40);
+    for (int side : {1, -1}) for (int snapback : {0, kSnapbackMax}) CHECK(turned(snapback, 80, side) == 0);
+
+    // When the output first reads `want` to the left, from 100 to the right, for a stick moved by `path`.
+    auto first = [&](int guard, int want, auto path) {
+      Settings f = s; f.x_snapback = f.y_snapback = 0; f.x_guard = f.y_guard = guard;
+      Prepared pf; prepare(f, pf); PortState sf;
+      step(pf, sf, raw(100, 0), 100);
+      for (int ms = 0; ms < 200; ++ms) { float x, y; path((float)ms, x, y); if (step(pf, sf, raw(x, y), 1).stick_x <= -want) return ms; }
+      return 999;
+    };
+    auto over_to = [](float x_end, float y_end, float ms_taken) {
+      return [=](float ms, float& x, float& y) { const float u = std::min(1.0f, ms / ms_taken); x = 100 + (x_end - 100) * u; y = y_end * u; };
+    };
+    // A dash the other way (64) counts as soon as the stick is past the size: at most 3 ms later than without the guard.
+    for (float taken : {10.0f, 20.0f, 30.0f}) CHECK(first(80, 64, over_to(-100, 0, taken)) - first(0, 64, over_to(-100, 0, taken)) <= 3);
+    // A steep push the other way (a wavedash down and back) is not taken for a bounce once it is near the rim.
+    CHECK(first(80, 30, over_to(-38, -92, 14)) - first(0, 30, over_to(-38, -92, 14)) <= 4);
+    // A half tilt the other way straight after letting go waits, but no longer than the guard's window (30 ms).
+    const int tilt = first(80, 30, over_to(-45, 0, 12)) - first(0, 30, over_to(-45, 0, 12));
+    CHECK(tilt > 0 && tilt <= 31);
+    // Brought over slowly it never waits, and a stick at rest is not guarded.
+    CHECK(first(80, 30, over_to(-45, 0, 120)) == first(0, 30, over_to(-45, 0, 120)));
+    { Settings f = s; f.x_snapback = 0; f.x_guard = 80; Prepared pf; prepare(f, pf); PortState sf;
+      step(pf, sf, raw(0, 0), 50); CHECK(step(pf, sf, raw(-45, 0), 1).stick_x < -30); }
+
+    // Off by default, kept in the file, in range, and an older file without it leaves it off.
+    CHECK(Settings{}.x_guard == 0 && Settings{}.y_guard == 0);
+    Settings g; g.x_guard = 80; g.y_guard = 35;
+    Settings read; parse(serialize(g), read); CHECK(read.x_guard == 80 && read.y_guard == 35);
+    Settings high; parse("x_guard 500\ny_guard -5\n", high); CHECK(high.x_guard == kGuardMax && high.y_guard == 0);
+    Settings older; parse("enabled 1\nx_snapback 10\n", older); CHECK(older.x_snapback == 10 && older.x_guard == 0 && older.y_guard == 0);
+  }
+
   if (g_failures) std::printf("%d failure(s)\n", g_failures);
   else std::printf("phob: all checks passed\n");
   return g_failures ? 1 : 0;

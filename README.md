@@ -158,6 +158,8 @@ are included with Melee Unlocked.
   filter, trigger modes), with PhobScope and Phob Check: PC settings > Controls > adapter socket > PhobGCC > Open PhobGCC menu.
   Setups saves your settings under a name to load, overwrite, delete or share, on a PhobGCC and a stock
   controller alike, and Reset to Default puts every setting back (your stick calibration stays).
+  Snapback Guard (Stick Filter Settings > Left Stick Smart Snapback, off by default) removes the bounce a
+  quick flick leaves past the filter. Calibrate the stick first, then try 80.
 - Practice menu in Training (Start + D-pad Up + Z): your own CPU, Fight a pro, frame advance,
   save states, and searching for a match while you train. See [Practice](#practice).
 - Optional launcher with self-update

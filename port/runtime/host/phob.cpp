@@ -421,6 +421,7 @@ void clamp(Settings& s) {
   c(s.l_mode, kTriggerModeMin, kTriggerModeMax); c(s.r_mode, kTriggerModeMin, kTriggerModeMax);
   c(s.l_offset, kTriggerOffsetMin, kTriggerOffsetMax); c(s.r_offset, kTriggerOffsetMin, kTriggerOffsetMax);
   c(s.x_snapback, kSnapbackMin, kSnapbackMax); c(s.y_snapback, kSnapbackMin, kSnapbackMax);
+  c(s.x_guard, kGuardMin, kGuardMax); c(s.y_guard, kGuardMin, kGuardMax);
   c(s.ax_waveshaping, kWaveshapingMin, kWaveshapingMax); c(s.ay_waveshaping, kWaveshapingMin, kWaveshapingMax);
   c(s.cx_waveshaping, kWaveshapingMin, kWaveshapingMax); c(s.cy_waveshaping, kWaveshapingMin, kWaveshapingMax);
   c(s.ax_smoothing, kSmoothingMin, kSmoothingMax); c(s.ay_smoothing, kSmoothingMin, kSmoothingMax);
@@ -448,6 +449,7 @@ constexpr IntField kIntFields[] = {
     {"a_cardinal", &Settings::a_cardinal}, {"c_cardinal", &Settings::c_cardinal},
     {"a_scaler", &Settings::a_scaler}, {"c_scaler", &Settings::c_scaler},
     {"tourney", &Settings::tourney},
+    {"x_guard", &Settings::x_guard}, {"y_guard", &Settings::y_guard},
 };
 constexpr const char* kRemapKeys[REMAP_COUNT] = {"remap_a", "remap_b", "remap_du", "remap_l", "remap_r", "remap_x", "remap_y", "remap_z"};
 }  // namespace
@@ -575,9 +577,59 @@ void prepare(const Settings& s, Prepared& out) {
   recompute_gains(out.s, out.g);
 }
 
+// ---- Snapback Guard (not from the firmware) ----
+// Smart snapback damps a bounce, and on a quick flick a stock stick's bounce is large enough to stay past 23
+// through the strongest setting: the character turns round (player report 12-31, a 500 Hz adapter). A stick
+// let go of passes centre within a few ms and swings back; a stick pushed over goes on to the rim. So after a
+// push of kGuardPush or more comes back through centre within kGuardRelease, a reading on the other side
+// smaller than the guard's size is the bounce and reads as centre, for at most kGuardWindow. A reading past the
+// size is a push and counts from its first loop. A bounce that swings back is watched again, for the next one.
+namespace {
+constexpr float kGuardPush = 40, kGuardRebound = 12;
+constexpr int kGuardRelease = 20, kGuardWindow = 30;   // ms
+
+bool guard_opposite(const GuardAxis& a, float v) { return a.side != 0 && v * a.side < 0; }
+
+// True when this axis's reading is a bounce. `radius` is the whole stick's distance from centre: a push at an
+// angle (a wavedash after a dash the other way) is small on one axis and far out on the other.
+bool guard_axis(GuardAxis& a, float v, float radius, float size) {
+  if (size <= 0) { a = GuardAxis{}; return false; }
+  if (guard_opposite(a, v)) {
+    if (a.crossed < 0) {
+      if (a.since <= kGuardRelease) a.crossed = 0;
+      else a.side = 0;   // brought over slowly: the player's own movement
+    }
+    if (a.side != 0) {
+      if (++a.crossed <= kGuardWindow && radius < size) return true;
+      a.side = 0;
+    }
+  } else if (a.side != 0 && a.crossed >= 0) {
+    if (std::fabs(v) >= kGuardRebound) { a.crossed = -1; a.since = 0; }
+    else if (++a.crossed > kGuardWindow) a.side = 0;
+  }
+  if (std::fabs(v) >= kGuardPush) { a.side = v > 0 ? 1 : -1; a.since = 0; a.crossed = -1; }
+  else if (a.side != 0 && a.crossed < 0) a.since++;
+  return false;
+}
+
+void run_guard(const Settings& s, PortState& st, float& x, float& y) {
+  if (s.x_guard <= 0 && s.y_guard <= 0) { st.guard_x = st.guard_y = GuardAxis{}; return; }
+  const float radius = std::sqrt(x * x + y * y);
+  // Let go of at a diagonal, both axes bounce at once and the stick is further out than either.
+  const bool both = guard_opposite(st.guard_x, x) && st.guard_x.since <= kGuardRelease &&
+                    guard_opposite(st.guard_y, y) && st.guard_y.since <= kGuardRelease;
+  auto limit = [both](int size) { return both ? std::fmin(size * 1.25f, 95.0f) : (float)size; };
+  const bool bounce_x = guard_axis(st.guard_x, x, radius, limit(s.x_guard));
+  const bool bounce_y = guard_axis(st.guard_y, y, radius, limit(s.y_guard));
+  if (bounce_x) x = 0;
+  if (bounce_y) y = 0;
+}
+}  // namespace
+
 void filter_step(const Prepared& p, PortState& st, float lin_x, float lin_y) {
   const Settings& s = p.s;
   const Gains& g = p.g;
+  run_guard(s, st, lin_x, lin_y);
   run_kalman(st, lin_x, lin_y, s, g);
   float shaped_x = st.x_pos_filt, shaped_y = st.y_pos_filt;
   run_waveshaping(st.wave_a, shaped_x, shaped_y, shaped_x, shaped_y, s.ax_waveshaping, s.ay_waveshaping, g, true);

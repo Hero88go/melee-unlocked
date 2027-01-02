@@ -344,7 +344,19 @@ std::vector<Row> rows_for(int port, MenuState& m) {
                          page(ASMOOTH, std::to_string(s.ax_smoothing) + " / " + std::to_string(s.ay_smoothing)), page(CSNAPBACK, std::to_string(s.cx_smoothing) + " / " + std::to_string(s.cy_smoothing)),
                          page(CWAVE, signed_val(s.cx_waveshaping) + " / " + signed_val(s.cy_waveshaping))}; break;
     case ASNAPBACK: rows = {value("Left Stick X", &s.x_snapback, kSnapbackMin, kSnapbackMax, node(ASNAPBACK).about, signed_val),
-                            value("Left Stick Y", &s.y_snapback, kSnapbackMin, kSnapbackMax, node(ASNAPBACK).about, signed_val)}; break;
+                            value("Left Stick Y", &s.y_snapback, kSnapbackMin, kSnapbackMax, node(ASNAPBACK).about, signed_val)};
+      if (port < 4) {   // adapter sockets only: an Xbox controller has its own filter in Controls
+        static const char* kGuardAbout =
+            "Stops the bounce past centre when you let go of the stick, up to this size. Try 80. A push past this size counts at once; "
+            "a smaller one right after letting go can wait 0.03 s. Works on a calibrated stick.";
+        const auto guard_val = [](int v) { return v > 0 ? std::to_string(v) : std::string("Off"); };
+        for (int axis = 0; axis < 2; ++axis) {
+          Row g = value(axis ? "Snapback Guard Y" : "Snapback Guard X", axis ? &s.y_guard : &s.x_guard, kGuardMin, kGuardMax, kGuardAbout, guard_val);
+          g.step = kGuardStep;
+          rows.push_back(g);
+        }
+      }
+      break;
     case AWAVE: rows = {value("Left Stick X", &s.ax_waveshaping, kWaveshapingMin, kWaveshapingMax, node(AWAVE).about, signed_val),
                         value("Left Stick Y", &s.ay_waveshaping, kWaveshapingMin, kWaveshapingMax, node(AWAVE).about, signed_val)}; break;
     case ASMOOTH: rows = {value("Left Stick X", &s.ax_smoothing, kSmoothingMin, kSmoothingMax, node(ASMOOTH).about),
