@@ -38,7 +38,7 @@ namespace gecko_session { std::vector<uint8_t> lock_message() { return {}; } }
 namespace screen_label { void show(const char*, double) {} }
 namespace host::voice { void set_voice_on(int, bool) {} }
 namespace controls {
-std::vector<std::vector<uint8_t>> before_selection(bool) { return {}; } bool advertise() { return false; } bool engine_supported() { return false; } }
+std::vector<std::vector<uint8_t>> before_selection(bool) { return {}; } bool advertise(bool) { return false; } bool engine_supported() { return false; } }
 namespace chat { bool offered() { return false; } }
 namespace lcancel { bool automatic_active_online() { return false; } }
 namespace mu_plugin { bool media_loaded() { return false; } }

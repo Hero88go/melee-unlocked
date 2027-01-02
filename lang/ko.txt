@@ -749,3 +749,4 @@ lobby.alone = 플레이어를 찾는 중입니다. 상대도 온라인으로 전
 @On in matches = 대전에서 켬
 @On in matches and replays = 대전과 리플레이에서 켬
 @On + replays = 켬 + 리플레이
+Close the game that is open, then try again. = 열려 있는 게임을 닫고 다시 시도하세요.

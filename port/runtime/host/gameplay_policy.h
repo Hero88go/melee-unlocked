@@ -10,6 +10,12 @@ inline bool vanilla_only_session = false;
 inline bool mod_autodetect_disabled = false;
 inline bool vanilla_only() { return vanilla_only_session; }
 
+// A start that asks for a YouGame room or mode. It needs the online menus and the room's rules, so the Vanilla flags a
+// launcher sent with it are left out.
+inline bool asks_for_online(std::string_view arg) {
+  return arg == "--join-friends-room" || arg == "--create-friends-room" || arg == "--join-lobby" || arg == "--invite-code" ||
+         arg == "--public-lobby" || arg == "--launcher-room" || arg == "--watch-room" || arg == "--open-mode";
+}
 inline bool conflicts_with_vanilla(std::string_view arg) {
   return arg == "--mod-base-iso" || arg == "--mod-profile" || arg == "--mod-iso" ||
          arg == "--mod-dir" || arg == "--mod-gci" || arg == "--scan-mods" ||

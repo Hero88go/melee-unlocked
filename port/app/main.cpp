@@ -2114,6 +2114,8 @@ static int melee_main(int argc, char** argv) {
   bool explicit_card_dir = false, explicit_replay_dir = false;
   unsigned long settings_standby = 0;   // the launcher's process id: start hidden, show when it asks
   std::string launcher_room_invite;
+  bool online_start = false;   // a YouGame room or mode was asked for: it plays with the online menus, never as Vanilla
+  for (int i = 1; i < argc; ++i) online_start |= host::gameplay::asks_for_online(argv[i]);
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
     if (arg == "--hidden" || arg == "--headless") { automated = true; controls::set_test_run(true); }
@@ -2134,7 +2136,7 @@ static int melee_main(int argc, char** argv) {
       for (int t = 0; t < 8; ++t) if (wanted == tabs[t]) gx::settings_set_initial_tab(t);
     }
     if (arg == "--load-settings") load_settings = true;
-    if (arg == "--vanilla-only") host::gameplay::vanilla_only_session = true;
+    if (arg == "--vanilla-only") host::gameplay::vanilla_only_session = !online_start || std::getenv("MELEE_TEST_KEEP_VANILLA");   // tests: a Vanilla game in a room
     if (arg == "--card-dir") explicit_card_dir = true;
     if (arg == "--replay-dir") explicit_replay_dir = true;
     // The Lossless adapter's lag test (port/runtime/host/lag_test_codes.h), set before the settings
@@ -2642,7 +2644,7 @@ static int melee_main(int argc, char** argv) {
       host::g_game_language.store(value == "japanese" ? 1 : value == "english" ? 2 : 0);
     }
     else if (a == "--no-screen-shake") gecko::option_no_screen_shake = true;
-    else if (a == "--vanilla-game") o.vanilla_game = true;
+    else if (a == "--vanilla-game") o.vanilla_game = !online_start;
     else if (a == "--gecko-codes") { user_gecko::set_code_patches_allowed(!gfx.native_source); user_gecko::load(next(), {}, false); }   // scripted runs: that file's enabled codes
     // Experimental true 16:9: widens the frustum in the renderer, no game code. Mutually exclusive
     // with --widescreen, so whichever comes last on the command line wins rather than both applying.
@@ -2726,7 +2728,7 @@ static int melee_main(int argc, char** argv) {
     else if (a == "--record-native") _putenv_s("MELEE_SOURCE_RECORD", "1");
     else if (a == "--slippi-menus") { const std::string v = next();
       if (v != "on" && v != "off") { std::fprintf(stderr, "--slippi-menus on|off\n"); return 2; }
-      source_port::set_slippi_menus(v == "on"); }
+      source_port::set_slippi_menus(v == "on" || online_start); }
 #if MU_SQUAD
     // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
     else if (a == "--squad-test-invalid-lineup") squad_test_invalid_lineup = true;

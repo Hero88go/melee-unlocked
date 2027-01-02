@@ -38,8 +38,9 @@ unsigned own_bits();
 // Recomp never sets this: it neither applies them offline nor offers them online.
 void set_engine_supported(bool on);
 bool engine_supported();
-// This game takes part in online agreements at all (sent in the build message).
-bool advertise();
+// This game takes part in online agreements at all (sent in the build message). In a Friends room a Vanilla game does too:
+// it offers nothing of its own and plays the others' as agreed.
+bool advertise(bool friends_room = false);
 // Hidden or headless test runs only (main.cpp): lets MELEE_TEST_CONTROLS_YOUGAME make a local-peer pair
 // count as a YouGame match. Never set for a player's game, so no Slippi match can ever run these.
 void set_test_run(bool on);

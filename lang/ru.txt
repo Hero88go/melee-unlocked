@@ -749,3 +749,4 @@ lobby.alone = Поиск игроков. Другие появятся, когд
 @On in matches = Вкл. в матчах
 @On in matches and replays = Вкл. в матчах и повторах
 @On + replays = Вкл. + повторы
+Close the game that is open, then try again. = Закройте открытую игру и попробуйте снова.

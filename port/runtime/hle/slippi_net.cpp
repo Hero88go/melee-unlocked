@@ -1604,17 +1604,18 @@ void NetplayClient::SendBuild() {
   }
   // The fourth capability byte (MU_BUILD_CAPS4_*). Older builds stop reading at the port colours.
   // With the SHFFL plugin loaded (host/mu_plugin.h) it also says Together messages are taken; without it, as before.
-  *p << (uint8_t)((controls::advertise() ? MU_BUILD_CAPS4_CONTROLS | MU_BUILD_CAPS4_20XX103 : 0) | MU_BUILD_CAPS4_ARENA_STAGE_PICK |
+  const bool room_controls = controls::advertise(yougame::friends_lobby().open);
+  *p << (uint8_t)((room_controls ? MU_BUILD_CAPS4_CONTROLS : 0) | (controls::advertise() ? MU_BUILD_CAPS4_20XX103 : 0) | MU_BUILD_CAPS4_ARENA_STAGE_PICK |
                   (mu_plugin::media_loaded() ? MU_BUILD_CAPS4_MEDIA : 0) | (test_no_frozen_stadium() ? 0 : MU_BUILD_CAPS4_FROZEN_STADIUM) |
                   (chat::offered() ? MU_BUILD_CAPS4_CHAT : 0) | MU_BUILD_CAPS4_LOBBY_RULES | (voice ? MU_BUILD_CAPS4_VOICE : 0));
   // A separate byte keeps the existing capability assignments stable. Tests can impersonate a v38 peer.
-  const bool controls6 = controls::advertise() && !host::test_env::getenv("MELEE_TEST_NO_CONTROLS6");
+  const bool controls6 = room_controls && !host::test_env::getenv("MELEE_TEST_NO_CONTROLS6");
   // MeleeVS ships in every build (a runtime mode). Tests can impersonate a build without it: MELEE_TEST_NO_MELEEVS.
   const bool meleevs = !host::test_env::getenv("MELEE_TEST_NO_MELEEVS");
   *p << (uint8_t)((controls6 ? MU_BUILD_CAPS5_CONTROLS6 : 0) | (meleevs ? MU_BUILD_CAPS5_MELEEVS : 0) |
                   (added_fighters_advertised() ? MU_BUILD_CAPS5_ADDED_FIGHTERS : 0) |
                   (controls::engine_supported() ? MU_BUILD_CAPS5_MOVEMENT_ASSISTS : 0) |
-                  (controls::advertise() ? (MU_BUILD_CAPS5_PERSONAL_ROOM | MU_BUILD_CAPS5_BUFFER_DEPTH) : 0) |
+                  (room_controls ? (MU_BUILD_CAPS5_PERSONAL_ROOM | MU_BUILD_CAPS5_BUFFER_DEPTH) : 0) |
                   (sb_stage_advertised() ? MU_BUILD_CAPS5_SB_STAGE : 0) |
                   (pad_copies_advertised() ? MU_BUILD_CAPS5_PAD_COPIES : 0));
   host::log("slippi: sending build: %s%s%s", me.mod_view ? "mod " : "retail game", me.mod_view ? name.c_str() : "",

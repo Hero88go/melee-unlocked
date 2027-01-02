@@ -116,7 +116,7 @@ class HostWiring(unittest.TestCase):
         self.assertIn('remote_build_[pidx].controls6 = has_caps5 && (caps5 & MU_BUILD_CAPS5_CONTROLS6) != 0;', net)
         self.assertIn('((version == 2 || version == 4) && !remote_build_[i].controls6)', net)
         # 1.0.33: the arena stage pick bit rides the same byte, whatever the controls say.
-        self.assertIn('*p << (uint8_t)((controls::advertise() ? MU_BUILD_CAPS4_CONTROLS | MU_BUILD_CAPS4_20XX103 : 0) | MU_BUILD_CAPS4_ARENA_STAGE_PICK |', net)
+        self.assertIn('*p << (uint8_t)((room_controls ? MU_BUILD_CAPS4_CONTROLS : 0) | (controls::advertise() ? MU_BUILD_CAPS4_20XX103 : 0) | MU_BUILD_CAPS4_ARENA_STAGE_PICK |', net)
 
     def test_setup_hash_carries_the_decision_and_freezes_it(self):
         online = (HOST / 'hle/slippi_online.cpp').read_text(encoding='utf-8')

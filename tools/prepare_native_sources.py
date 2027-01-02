@@ -25,7 +25,7 @@ def prepare(decomp, archive=None):
         # The Falcon and stage-switch patches are tracked with LF in either case.
         whitespace = ['--ignore-space-change'] if patch.name in {
             'squad-falcon-20xx-native.patch', 'squad-random-stage-switches.patch', 'battlefield-background.patch',
-            'native-crash-guards.patch'
+            'native-crash-guards.patch', 'ironman-native.patch'
         } else []
         return git('apply', *whitespace, *options, str(patch))
     def applied(patch):

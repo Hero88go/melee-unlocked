@@ -749,3 +749,4 @@ lobby.alone = プレイヤーを検索中です。相手もオンラインにす
 @On in matches = 対戦でオン
 @On in matches and replays = 対戦とリプレイでオン
 @On + replays = オン + リプレイ
+Close the game that is open, then try again. = 開いているゲームを閉じてから、もう一度試してください。

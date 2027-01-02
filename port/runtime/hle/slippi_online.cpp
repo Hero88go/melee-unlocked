@@ -2200,7 +2200,7 @@ bool controls_yougame() {
 // Every machine runs the exchange here: this game offers it, every peer's build announced it with a
 // setup hash, and the mode allows it. Built only from what every machine knows alike.
 bool controls_expected() {
-  if (!g_netplay || !controls::advertise()) return false;
+  if (!g_netplay || !controls::advertise(yougame::friends_lobby().open)) return false;
   const bool six_port = triples_match();
   const int port_count = six_port ? PLAYER_COUNT_MAX : SLIPPI_PLAYER_MAX;
   const int remotes = bounded_remote_machine_count();
@@ -2955,19 +2955,29 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
       ? lobby_plan->rules_x[10] & MU_ASSIST_MASK : 0;
   bool lobby_rules_pending = false;
   bool lobby_rules_unsupported = (assists && !controls::engine_supported()) ||
-      (personal_rules && (!controls::advertise() || !controls_yougame()));
+      (personal_rules && (!controls::advertise(true) || !controls_yougame()));
+  std::string old_player; bool old_build = false;   // who it is, and whether it is the version or the picked game build
   for (int i = 0; lobby_rules && i < bounded_remote_machine_count(); ++i) {
     const auto rb = g_netplay->GetRemoteBuild(i);
+    const bool was = lobby_rules_unsupported;
     if (!rb.received) lobby_rules_pending = true;
     else if (!rb.lobby_rules || (assists && !rb.movement_assists) ||
              (personal_rules && (!rb.personal_room || !rb.controls || !rb.setup_hash ||
                  (lobby_plan->ports > 4 && !rb.controls6)))) lobby_rules_unsupported = true;
+    if (lobby_rules_unsupported && !was && g_matchmaking) {
+      old_player = shown_name(g_matchmaking->GetPlayerName((uint8_t)rb.port));
+      old_build = !rb.lobby_rules || rb.controls;   // without the controls it is a Vanilla or Static Recomp game
+    }
   }
   if (lobby_rules && lobby_rules_unsupported) {
-    host::log("slippi: a Friends peer cannot apply the frozen room rules; match not started");
+    host::log("slippi: a Friends peer cannot apply the frozen room rules (%s); match not started", old_player.empty() ? "this game" : old_build ? "an older version" : "Vanilla or Static Recomp");
     g_netplay->ForceDisconnect();
     cleanup_connection();
-    g_forced_error = "Every Friends player needs the current update. Match not started.";
+    // The line holds about 45 letters: the name first, then what that player has to change.
+    if (old_player.size() > 15) old_player = old_player.substr(0, 15);
+    g_forced_error = old_player.empty() ? std::string("Pick Source Port in the launcher, then join again.")
+                     : old_build ? old_player + " needs the newest Melee Unlocked."
+                                 : old_player + " must pick Source Port in the launcher.";
     prepare_online_match_state(q);
     return;
   }
@@ -3499,7 +3509,7 @@ void controls_pump() {
     if (!all && (since == 0 || now - since < kBuildWaitMs)) return;   // a build message may still come
     const bool yougame = controls_yougame();
     if (g_netplay->LocalPlayerPort() < 0 || g_netplay->LocalPlayerPort() >= port_count) capable = false;
-    if (all && capable && controls::advertise()) {
+    if (all && capable && controls::advertise(room.open)) {
       controls::session_begin(g_netplay->LocalPlayerPort(), others, (int)g_last_search.mode, yougame,
                               g_local_selections.is_character_selected != 0,
                               room_rules ? (six_port ? controls::wire::kRoomVersion6 : controls::wire::kRoomVersion)
@@ -3511,7 +3521,7 @@ void controls_pump() {
                   yougame ? "YouGame" : "not a YouGame match");
     } else {
       controls::session_end();
-      host::log("controls: no agreement in this match (%s)", !controls::advertise() ? "this game does not offer them"
+      host::log("controls: no agreement in this match (%s)", !controls::advertise(room.open) ? "this game does not offer them"
                                                             : !all ? "an opponent's build never came"
                                                                    : "an opponent's game does not take them");
     }

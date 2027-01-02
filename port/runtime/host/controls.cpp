@@ -121,7 +121,7 @@ unsigned own_bits_locked() {
 }
 
 unsigned own_offer_locked() {
-  unsigned bits = policy::offer_bits(own_bits_locked(), lcancel::automatic_enabled() && !host::gameplay::vanilla_only(), g.mode, g.yougame);
+  unsigned bits = policy::offer_bits(host::gameplay::vanilla_only() ? 0u : own_bits_locked(), lcancel::automatic_enabled() && !host::gameplay::vanilla_only(), g.mode, g.yougame);
   for (const auto& p : g.peers)
     if (!p.who.melee103) bits &= ~MU_CONTROL_20XX103;   // a build without 20XX would play the match without it
   if (wire::personal(g.state.version)) {
@@ -193,7 +193,7 @@ void evaluate_locked(Peer& p) {
 
 void offer_locked() {
   const unsigned bits = own_offer_locked();
-  const unsigned movement = wire::personal(g.state.version) ? mu_assist_room_offer(g_settings.room_movement, g.state.room, g.state.variable_buffer) : 0;
+  const unsigned movement = wire::personal(g.state.version) && !host::gameplay::vanilla_only() ? mu_assist_room_offer(g_settings.room_movement, g.state.room, g.state.variable_buffer) : 0;
   if (g.offer_sent && bits == g.offered && movement == g.offered_movement) return;
   g.offered = bits;
   g.offered_movement = movement;
@@ -230,7 +230,7 @@ unsigned own_bits() {
 }
 void set_engine_supported(bool on) { g_engine.store(on, std::memory_order_relaxed); }
 bool engine_supported() { return g_engine.load(std::memory_order_relaxed); }
-bool advertise() { return engine_supported() && !host::gameplay::vanilla_only(); }
+bool advertise(bool friends_room) { return engine_supported() && (friends_room || !host::gameplay::vanilla_only()); }
 std::atomic<bool> g_test_run{false};
 void set_test_run(bool on) { g_test_run.store(on, std::memory_order_relaxed); }
 bool test_run() { return g_test_run.load(std::memory_order_relaxed); }
@@ -255,8 +255,9 @@ uint32_t match_word() {
 }
 
 uint64_t match_word64() {
-  if (!engine_supported() || host::gameplay::vanilla_only()) return 0;
-  if (slippi::online::session_mode() >= 0) return g_frozen.load(std::memory_order_relaxed);
+  if (!engine_supported()) return 0;
+  if (slippi::online::session_mode() >= 0) return g_frozen.load(std::memory_order_relaxed);   // as agreed, on every machine
+  if (host::gameplay::vanilla_only()) return 0;
   // Offline the automatic L-cancel bit rides along too, so Start + D-pad Right can turn it off in a match.
   unsigned bits = own_bits() & MU_CONTROL_GAME_BITS;
   if (lcancel::automatic_enabled()) bits |= MU_CONTROL_AUTO_LCANCEL;

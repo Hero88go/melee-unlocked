@@ -749,3 +749,4 @@ lobby.alone = Suche nach Spielern. Andere erscheinen, wenn sie ebenfalls auf Onl
 @On in matches = An in Matches
 @On in matches and replays = An in Matches und Replays
 @On + replays = An + Replays
+Close the game that is open, then try again. = Schließe das offene Spiel und versuche es dann noch einmal.

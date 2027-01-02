@@ -551,9 +551,22 @@ int main() {
   host::gameplay::vanilla_only_session = true;
   CHECK(match_word() == 0);
   CHECK(!advertise());
+  // In a Friends room a Vanilla game takes part: nothing of its own, the others' as agreed (01-01: it was refused as outdated).
+  CHECK(advertise(true));
+  {
+    g_mode = 2;
+    session_begin(0, {Player{1, "id:B", "B", true}}, 2, true, true, wire::kRoomVersion, MU_ROOM_PERSONAL, true);
+    const auto sent = take_outgoing();
+    wire::Message own;
+    CHECK(session_active() && sent.size() == 1 && wire::decode(sent[0].data(), sent[0].size(), &own));
+    CHECK(own.bits == 0 && own.movement == 0 && own_bits() == (TJ | TS));   // the saved choice stays
+    session_end();
+    g_mode = -1;
+  }
+  CHECK(host::gameplay::asks_for_online("--join-friends-room") && host::gameplay::asks_for_online("--open-mode") && !host::gameplay::asks_for_online("--vanilla-only"));
   host::gameplay::vanilla_only_session = false;
   set_engine_supported(false);
-  CHECK(match_word() == 0 && !advertise());
+  CHECK(match_word() == 0 && !advertise() && !advertise(true));
   set_engine_supported(true);
   CHECK(advertise());
   set(false, false);

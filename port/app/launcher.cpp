@@ -406,6 +406,8 @@ bool game_process_running() {
 // the old launcher stops answering (yougame_link.cpp adopt_launcher_handoff) and talks to this one from then on.
 void log_line(const char* fmt, ...);
 bool vanilla_active();
+bool vanilla_launch();
+bool g_game_vanilla = false;   // the game this launcher started last plays as Vanilla: no online menus, no rooms
 void adopt_running_game() {
   if (vanilla_active()) return;
   HWND game = running_game_window();
@@ -2303,7 +2305,7 @@ void yougame_open_connect_from_game() {
 // starts when it closes, signed in or not. True when it opened (start_game waits for it).
 bool g_yg_play_after = false, g_yg_play_asked = false;
 bool yougame_sign_in_for_play() {
-  if (vanilla_active() || g_yg_play_asked || !launcher::yougame::account().app || launcher::yougame::listed_current()) return false;
+  if (vanilla_launch() || g_yg_play_asked || !launcher::yougame::account().app || launcher::yougame::listed_current()) return false;
   if (!launcher::yougame::web_sign_in_available() || g_yg_connecting.exchange(true)) return false;
   g_yg_play_asked = g_yg_play_after = true;
   log_line("yougame: Play: YouGame does not list this build yet; the launcher's own sign-in opens once so the game can play through the launcher");
@@ -2837,18 +2839,28 @@ void test_action(const char* what) { if (FILE* f = std::fopen("launcher-actions.
 // PLAY with a disc mod switched On (ACE...) starts that disc on the picked engine, as its Mods row's Play does (owner
 // 11-24). A lobby or YouGame start keeps its own game; Vanilla is the plain disc by choice. True when it picked one.
 bool watch_launch() { return g_open_mode_args.rfind(" --watch-room ", 0) == 0; }
+// A YouGame mode or room asked for here (Play ranked, Create room, Join, Challenge, Watch): it needs the Source Port and its
+// online menus, whatever the Game page has picked. With Vanilla picked the game started with those menus off, so Join did
+// nothing, and a Vanilla or Static Recomp game in a room had everyone told to update (two players, 01-01).
+bool online_launch() { return !g_open_mode_args.empty(); }
+bool vanilla_launch() { return vanilla_active() && !online_launch(); }
 std::string play_exe_for_request() {
-  if (watch_launch()) {
-    // Live replay playback belongs to Source Port, even if ordinary Play uses Static Recomp.
+  if (watch_launch() || (online_launch() && source_available())) {
+    // Live replay playback and YouGame belong to Source Port, even if ordinary Play uses Static Recomp.
     const std::string source_dir = source_exe_dir();
     return source_exe_in(source_dir.empty() ? active_dir() : source_dir);
   }
   return !g_mod_launch_iso.empty() ? (g_mod_launch_engine == "source" ? source_exe_in(source_exe_dir()) : static_recomp_exe()) : game_exe();
 }
 bool pick_on_disc() {
-  if (watch_launch() || !g_mod_launch_iso.empty() || !g_lobby_launch_args.empty() || !g_yougame_launch_args.empty() || vanilla_active()) return false;
-  return mod_manager::disc_for_play(g_engine == ENGINE_SOURCE ? "source" : "recomp", &g_mod_launch_iso, &g_mod_launch_key,
-                                    &g_mod_launch_kind, &g_mod_launch_engine);
+  if (watch_launch() || !g_mod_launch_iso.empty() || !g_lobby_launch_args.empty() || !g_yougame_launch_args.empty() || vanilla_launch()) return false;
+  const bool source = g_engine == ENGINE_SOURCE || (online_launch() && source_available());
+  const bool picked = mod_manager::disc_for_play(source ? "source" : "recomp", &g_mod_launch_iso, &g_mod_launch_key, &g_mod_launch_kind, &g_mod_launch_engine);
+  if (picked && online_launch() && source && g_mod_launch_engine != "source") {   // a mod only the Static Recomp plays: the room without it
+    g_mod_launch_iso.clear(); g_mod_launch_key.clear(); g_mod_launch_kind.clear(); g_mod_launch_engine.clear();
+    return false;
+  }
+  return picked;
 }
 // Every YouGame match goes through this launcher's own sign-in (owner 11-30: "it really needs to stop caring where
 // you launched it from"). YouGame keeps players who started from the YouGame app apart from players who started
@@ -2857,7 +2869,7 @@ bool pick_on_disc() {
 // refused both ways. Before a start, the launcher's own sign-in opens once; it is kept afterwards. True: wait for it.
 bool own_sign_in_first(const char* what) {
   const launcher::yougame::Account a = launcher::yougame::account();
-  if (!a.signed_in || !a.app || vanilla_active() || test_scripted()) return false;
+  if (!a.signed_in || !a.app || vanilla_launch() || test_scripted()) return false;
   // A saved sign-in by code is the launcher's own: it takes over from the app's account with no window.
   if (launcher::yougame::resume_token()) { log_line("yougame: %s: the launcher's sign-in by code replaces the YouGame app's account", what); return false; }
   log_line("yougame: %s: only the YouGame app's account here; the launcher's own sign-in opens once so matches go the same way for everyone", what);
@@ -2960,7 +2972,8 @@ void launch_game_now() {
   std::string exe = g_game_exe, args = game_args();
   // Vanilla, on a plain PLAY only: a lobby match is online and a mod launch is modded, so neither
   // takes the retail flags (the game would refuse --vanilla-only beside a mod argument anyway).
-  if (!watch_launch() && vanilla_active() && g_lobby_launch_args.empty() && g_mod_launch_iso.empty() && exe == game_exe())
+  const bool vanilla = vanilla_launch();
+  if (vanilla && g_lobby_launch_args.empty() && g_mod_launch_iso.empty() && exe == game_exe())
     args += launcher::vanilla_launch_args(g_vanilla);
   if (!g_mod_launch_iso.empty()) {
     exe = g_mod_launch_engine == "source" ? source_exe_in(source_exe_dir()) : static_recomp_exe();
@@ -3027,7 +3040,7 @@ void launch_game_now() {
   // Owner 11-30: "when i launch without yougame extension it still shows up". The switch decides alone: unticked is
   // no app channel and no extension, even when the account came from the YouGame app (matches then use the
   // launcher's own sign-in). via_app is kept for the log.
-  const bool hybrid = !vanilla_active() && launcher::yougame::extension();
+  const bool hybrid = !vanilla && launcher::yougame::extension();
   if (via_app && !hybrid) log_line("yougame: extension off: the YouGame app's account is not used; matches use this launcher's sign-in");
   // The extension needs this launcher's YouGame app (production since 0.9.993). Without it (only YouGame Staging
   // on the computer, player report 11-21) the player is told once a session and offered the download page; the
@@ -3060,12 +3073,12 @@ void launch_game_now() {
   SetEnvironmentVariableW(L"MELEE_YOUGAME_POOL", nullptr);   // the bridge's hello names the rooms (pool) now
 #ifdef MELEE_YOUGAME_COMING_SOON
   const std::string yougame_bridge;   // YouGame is not open yet: the game gets no bridge
-  const std::string yougame_decision = vanilla_active() ? std::string()
+  const std::string yougame_decision = vanilla ? std::string()
       : "YouGame: this launcher has no bridge in this build; the game looks for the YouGame app itself (" +
         (app_channel.empty() ? std::string("no app channel for this user now") : "the " + app_channel + " app is running") + ").";
 #else
-  const std::string yougame_bridge = vanilla_active() ? std::string() : launcher::yougame::bridge_url();
-  const std::string yougame_decision = vanilla_active() ? std::string()
+  const std::string yougame_bridge = vanilla ? std::string() : launcher::yougame::bridge_url();
+  const std::string yougame_decision = vanilla ? std::string()
       : hybrid ? "YouGame: the game uses the launcher's bridge for matches and the YouGame app's channel for the extension (" +
                      (app_channel.empty() ? std::string("the app is not running; it is started in the background (tray, no window) when installed") : "the " + app_channel + " app is running") + ")."
       : std::string("YouGame: the game uses the launcher's bridge (extension off: no YouGame app).");
@@ -3112,7 +3125,7 @@ void launch_game_now() {
   }
   CloseHandle(pi.hThread);
   crash_report::note_launch();
-  g_playing = true;
+  g_playing = true; g_game_vanilla = vanilla;
   launcher::skin::repaint();
   launcher::lobby::game_running(true); launcher::pad::game_running(true); launcher::yglobby::set_game_running(g_lobby_beta);
   launcher::melee_assets::set_disc(g_iso);
@@ -4749,8 +4762,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
       const std::string rules = launcher::yglobby::take_room_rules_want();   // the Create room dialog's (the beta)
       const std::string settings = launcher::yglobby::take_room_settings_want();   // privacy, size, password (12-08)
       if (g_playing || running_game_window()) {
-        if (!hand_friends_room_to_running_game(false, {}, 4, public_room, rules, settings))
-          log_line("Friends room: couldn't hand Create to the game already open");
+        if (g_game_vanilla || !running_game_window(true) || !hand_friends_room_to_running_game(false, {}, 4, public_room, rules, settings)) {
+          log_line("Friends room: couldn't hand Create to the game already open%s", g_game_vanilla ? " (it plays as Vanilla)" : "");
+          launcher::skin::toast_text(L"Close the game that is open, then try again.");
+        }
         return;
       }
       g_open_mode_args = public_room ? " --create-friends-room public" : " --create-friends-room private";
@@ -4765,8 +4780,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
       std::string pass_hex;
       for (unsigned char c : launcher::yglobby::take_join_friends_pass()) { char b[3]; std::snprintf(b, sizeof b, "%02x", c); pass_hex += b; }
       if (g_playing || running_game_window()) {
-        if (!hand_friends_room_to_running_game(true, code, seats, false, {}, {}, pass_hex))
-          log_line("Friends room: couldn't hand Join to the game already open");
+        if (g_game_vanilla || !running_game_window(true) || !hand_friends_room_to_running_game(true, code, seats, false, {}, {}, pass_hex)) {
+          log_line("Friends room: couldn't hand Join to the game already open%s", g_game_vanilla ? " (it plays as Vanilla)" : "");
+          launcher::skin::toast_text(L"Close the game that is open, then try again.");
+        }
         return;
       }
       g_open_mode_args = " --join-friends-room " + code + " " + std::to_string(seats);

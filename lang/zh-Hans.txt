@@ -749,3 +749,4 @@ lobby.alone = 正在搜索玩家。其他玩家也点击上线后才会出现，
 @On in matches = 对战中开启
 @On in matches and replays = 对战和回放中开启
 @On + replays = 开 + 回放
+Close the game that is open, then try again. = 请先关闭已打开的游戏，然后重试。

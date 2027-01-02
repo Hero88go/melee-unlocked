@@ -750,3 +750,4 @@ lobby.alone = Buscando jugadores. Los demás aparecen cuando también pulsan Con
 @On in matches = Activado en partidas
 @On in matches and replays = Activado en partidas y repeticiones
 @On + replays = Sí + repeticiones
+Close the game that is open, then try again. = Cierra el juego que está abierto y vuelve a intentarlo.
